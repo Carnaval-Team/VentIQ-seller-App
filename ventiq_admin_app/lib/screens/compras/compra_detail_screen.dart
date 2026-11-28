@@ -1311,7 +1311,24 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     );
   }
 
+  /// «Isotanque: X» bajo el producto. Solo lo llevan las líneas de combustible;
+  /// el resto de líneas no muestran nada.
+  Widget? _textoIsotanque(CompraLinea l) {
+    final isotanque = normalizarIsotanque(l.isotanque);
+    if (isotanque == null) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        'Isotanque: $isotanque',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+      ),
+    );
+  }
+
   Widget _lineaFila(CompraLinea l) {
+    final isotanque = _textoIsotanque(l);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -1339,6 +1356,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                     color: AppColors.textSecondary,
                   ),
                 ),
+                if (isotanque != null) isotanque,
               ],
             ),
           ),
@@ -1389,6 +1407,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   }
 
   Widget _lineaTarjeta(CompraLinea l, String moneda) {
+    final isotanque = _textoIsotanque(l);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Container(
@@ -1406,6 +1425,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                   : l.producto!,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
+            if (isotanque != null) isotanque,
             const SizedBox(height: 4),
             Row(
               children: [

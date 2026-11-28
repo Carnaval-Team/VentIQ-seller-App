@@ -26,6 +26,8 @@ import '../services/image_picker_service.dart';
 
 import 'barcode_scanner_screen.dart';
 
+import '../utils/reglas_producto_combustible.dart';
+
 
 
 final _supabase = Supabase.instance.client;
@@ -284,6 +286,30 @@ class _AddProductScreenState extends State<AddProductScreen> {
   int? _selectedAtributoId;
 
   final _variantePrecioController = TextEditingController();
+
+  /// Estado actual de los checks de tipo, tal como lo consumen las reglas del
+  /// combustible (`ReglasCombustible`).
+  EstadoFlagsProducto get _estadoFlags => EstadoFlagsProducto(
+    esCombustible: _esCombustible,
+    esElaborado: _esElaborado,
+    esServicio: _esServicio,
+    esPaquete: _esPaquete,
+    esInventariable: _esInventariable,
+  );
+
+  /// Vuelca el estado que devuelven las reglas en los campos del formulario.
+  /// La decisión de qué se apaga y qué se limpia no se escribe aquí.
+  void _aplicarEstadoFlags(EstadoFlagsProducto estado) {
+    _esCombustible = estado.esCombustible;
+    _esElaborado = estado.esElaborado;
+    _esServicio = estado.esServicio;
+    _esPaquete = estado.esPaquete;
+    _esInventariable = estado.esInventariable;
+    if (estado.limpiarIngredientes) {
+      _ingredientes.clear();
+      _costoProduccionCalculado = 0.0;
+    }
+  }
 
 
 
@@ -4622,25 +4648,39 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
                   title: const Text('Es Elaborado'),
 
-                  subtitle: const Text('Producto elaborado con ingredientes'),
+                  subtitle: Text(
+
+                    _esCombustible
+
+                        ? ReglasCombustible.subtituloBloqueado
+
+                        : 'Producto elaborado con ingredientes',
+
+                  ),
 
                   value: _esElaborado,
 
-                  onChanged:
+                  onChanged: _esCombustible
 
-                      (value) => setState(() {
+                      ? null
 
-                        _esElaborado = value ?? false;
+                      : (value) => setState(() {
 
-                        if (!_esElaborado) {
+                          _aplicarEstadoFlags(
 
-                          _ingredientes.clear();
+                            ReglasCombustible.aplicarTipo(
 
-                          _costoProduccionCalculado = 0.0;
+                              actual: _estadoFlags,
 
-                        }
+                              tipo: TipoProductoExcluido.elaborado,
 
-                      }),
+                              valor: value ?? false,
+
+                            ),
+
+                          );
+
+                        }),
 
                 ),
 
@@ -4648,29 +4688,39 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
                   title: const Text('Es Servicio'),
 
-                  subtitle: const Text(
+                  subtitle: Text(
 
-                    'Servicio a clientes, puede necesitar productos',
+                    _esCombustible
+
+                        ? ReglasCombustible.subtituloBloqueado
+
+                        : 'Servicio a clientes, puede necesitar productos',
 
                   ),
 
                   value: _esServicio,
 
-                  onChanged:
+                  onChanged: _esCombustible
 
-                      (value) => setState(() {
+                      ? null
 
-                        _esServicio = value ?? false;
+                      : (value) => setState(() {
 
-                        if (!_esServicio) {
+                          _aplicarEstadoFlags(
 
-                          _ingredientes.clear();
+                            ReglasCombustible.aplicarTipo(
 
-                          _costoProduccionCalculado = 0.0;
+                              actual: _estadoFlags,
 
-                        }
+                              tipo: TipoProductoExcluido.servicio,
 
-                      }),
+                              valor: value ?? false,
+
+                            ),
+
+                          );
+
+                        }),
 
                 ),
 
@@ -4690,7 +4740,23 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
                       (value) => setState(() {
 
-                        _esCombustible = value ?? false;
+                        _aplicarEstadoFlags(
+
+                          ReglasCombustible.aplicar(
+
+                            esCombustible: value ?? false,
+
+                            esElaborado: _esElaborado,
+
+                            esServicio: _esServicio,
+
+                            esPaquete: _esPaquete,
+
+                            esInventariable: _esInventariable,
+
+                          ),
+
+                        );
 
                       }),
 
@@ -4940,17 +5006,39 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
                   title: const Text('Es Paquete'),
 
-                  subtitle: const Text(
+                  subtitle: Text(
 
-                    'Al crear el producto se pedirá ubicación y costo del paquete',
+                    _esCombustible
+
+                        ? ReglasCombustible.subtituloBloqueado
+
+                        : 'Al crear el producto se pedirá ubicación y costo del paquete',
 
                   ),
 
                   value: _esPaquete,
 
-                  onChanged:
+                  onChanged: _esCombustible
 
-                      (value) => setState(() => _esPaquete = value ?? false),
+                      ? null
+
+                      : (value) => setState(() {
+
+                          _aplicarEstadoFlags(
+
+                            ReglasCombustible.aplicarTipo(
+
+                              actual: _estadoFlags,
+
+                              tipo: TipoProductoExcluido.paquete,
+
+                              valor: value ?? false,
+
+                            ),
+
+                          );
+
+                        }),
 
                 ),
 

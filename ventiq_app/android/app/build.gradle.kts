@@ -1,8 +1,20 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// ── Firma de release (upload key para Google Play) ────────────────────────────
+// android/key.properties NO va al repo. Si no existe (máquina sin claves),
+// el build de release cae a la firma de debug para no bloquear `flutter run`.
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
 android {
@@ -22,11 +34,11 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.ventiq_app"
+        // applicationId definitivo: es permanente en Google Play.
+        applicationId = "com.inventtia.caja"
         // Configuración de compatibilidad amplia
         minSdk = flutter.minSdkVersion  // Android 5.0 - Compatibilidad con ~95% de dispositivos
-        targetSdk = 34  // Android 14 - Última versión estable
+        targetSdk = 36  // Android 16 - obligatorio para apps nuevas en Play desde 2026-08-31
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         
@@ -34,11 +46,30 @@ android {
         multiDexEnabled = true
     }
 
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                    ?: error("android/key.properties: falta keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                    ?: error("android/key.properties: falta keyPassword")
+                storeFile = file(
+                    keystoreProperties.getProperty("storeFile")
+                        ?: error("android/key.properties: falta storeFile")
+                )
+                storePassword = keystoreProperties.getProperty("storePassword")
+                    ?: error("android/key.properties: falta storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

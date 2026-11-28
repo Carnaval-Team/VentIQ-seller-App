@@ -24,6 +24,8 @@ import '../services/compra_service.dart';
 import '../services/compras_costos_calculo.dart';
 import '../services/currency_service.dart';
 import '../services/financial_service.dart';
+import '../utils/recepcion_combustible.dart';
+import 'compras/compras_widgets.dart';
 
 class InventoryReceptionScreen extends StatefulWidget {
   const InventoryReceptionScreen({super.key});
@@ -94,6 +96,11 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   String? _errorCompras;
   CompraResumen? _compraSeleccionada;
   List<LineaPendiente> _lineasPendientes = [];
+
+  /// Productos de la compra seleccionada marcados como combustible. El
+  /// pendiente no trae `es_combustible` (ese RPC no se amplía), así que se
+  /// resuelve por id al cargar las líneas.
+  Set<int> _productosCombustible = {};
   bool _isLoadingPendiente = false;
   String? _errorPendiente;
 
@@ -364,6 +371,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     setState(() {
       _compraSeleccionada = compra;
       _lineasPendientes = [];
+      _productosCombustible = {};
       _errorPendiente = null;
       _isLoadingPendiente = false;
       _cantidadesCompra.clear();
@@ -430,6 +438,10 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       final lineas = await CompraService().pendiente(idCompra);
       if (!mounted || _compraSeleccionada?.id != idCompra) return;
       final conPendiente = lineas.where((l) => l.tienePendiente).toList();
+      // Qué líneas son de combustible: el pendiente no lo dice y el RPC no se
+      // amplía. Un fallo aquí solo pierde el aviso de compras anteriores.
+      final combustibles = await _productosCombustiblesDeLineas(conPendiente);
+      if (!mounted || _compraSeleccionada?.id != idCompra) return;
       final controllers = <int, TextEditingController>{
         for (final linea in conPendiente)
           linea.idLinea: TextEditingController(
@@ -441,6 +453,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
           controller.dispose();
         }
         _lineasPendientes = conPendiente;
+        _productosCombustible = combustibles;
         _cantidadCompraControllers
           ..clear()
           ..addAll(controllers);
@@ -456,6 +469,30 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       }
     } finally {
       if (mounted) setState(() => _isLoadingPendiente = false);
+    }
+  }
+
+  /// Productos de las líneas pendientes que son combustible.
+  ///
+  /// `fn_fdi_compra_recepcion_pendiente` no devuelve `es_combustible` y no se
+  /// amplía (RPC compartida): se resuelve con una lectura por tienda. Si falla,
+  /// se devuelve vacío y la fila sigue mostrando el isotanque cuando la línea
+  /// lo trae: nunca se bloquea la recepción por este dato.
+  Future<Set<int>> _productosCombustiblesDeLineas(
+    List<LineaPendiente> lineas,
+  ) async {
+    final ids = {for (final linea in lineas) linea.idProducto};
+    if (ids.isEmpty) return const {};
+    try {
+      final idTienda = await UserPreferencesService().getIdTienda();
+      if (idTienda == null) return const {};
+      return await CompraService().productosCombustibles(
+        idTienda: idTienda,
+        idsProducto: ids,
+      );
+    } catch (e) {
+      print('i️ Sin es_combustible en el pendiente de la compra: $e');
+      return const {};
     }
   }
 
@@ -513,23 +550,11 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   Map<String, dynamic> _productoDeLineaCompra(
     LineaPendiente linea,
     double cantidad,
-  ) => {
-    'id': linea.idProducto,
-    'id_producto': linea.idProducto,
-    'denominacion': linea.producto,
-    'sku_producto': '',
-    'cantidad': cantidad,
-    'precio_unitario': linea.costoUnitario,
-    'moneda_precio': _selectedCurrency,
-    'precio_referencia': 0.0,
-    'descuento_porcentaje': 0.0,
-    'descuento_monto': 0.0,
-    'bonificacion_cantidad': 0.0,
-    // Solo de esta pantalla: no viajan al RPC de recepción y son la llave de
-    // `p_lineas` en el vínculo con la compra.
-    'id_compra_linea': linea.idLinea,
-    'id_compra_pendiente': linea.pendiente,
-  };
+  ) => productoDeLineaCompra(
+    linea: linea,
+    cantidad: cantidad,
+    moneda: _selectedCurrency,
+  );
 
   List<Map<String, dynamic>> _lineasParaVincular() => [
     for (final entry in _cantidadesCompra.entries)
@@ -1200,18 +1225,16 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
 
       // Prepare products list with location IDs
       final productosParaEnviar = _selectedProducts.map((product) {
-        // Add selected location ID to each product
-        final productWithLocation = Map<String, dynamic>.from(product);
+        // Claves solo de esta pantalla (compra): no viajan al RPC de recepción.
+        // El isotanque lo escribe el vínculo con la compra
+        // (`fn_fdi_compra_vincular_recepcion`), no la recepción.
+        final productWithLocation = productoSinDatosDeCompra(product);
 
         // Fix: Ensure id_producto is set (AI and ProductSelector might use 'id')
         if (productWithLocation['id_producto'] == null &&
             productWithLocation['id'] != null) {
           productWithLocation['id_producto'] = productWithLocation['id'];
         }
-
-        // Claves solo de esta pantalla (compra): no viajan al RPC de recepción.
-        productWithLocation.remove('id_compra_linea');
-        productWithLocation.remove('id_compra_pendiente');
 
         if (_selectedLocation != null) {
           // Remove prefix ('z' for zones, 'w' for warehouses) before parsing as int
@@ -2211,6 +2234,11 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     final seleccionada = _cantidadesCompra.containsKey(linea.idLinea);
     final cantidad = _cantidadesCompra[linea.idLinea] ?? linea.pendiente;
     final excede = seleccionada && cantidad > linea.pendiente + 0.0001;
+    // Isotanque heredado de la compra, en solo lectura: aquí no se cambia.
+    final etiquetaIsotanque = etiquetaIsotanqueLinea(
+      esCombustible: _productosCombustible.contains(linea.idProducto),
+      isotanque: linea.isotanque,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2233,6 +2261,27 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                       linea.producto,
                       style: const TextStyle(fontWeight: FontWeight.w500),
                     ),
+                    if (etiquetaIsotanque.esAviso)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: pastillaCompras(
+                          etiquetaIsotanque.texto,
+                          color: AppColors.warning,
+                          icono: Icons.warning_amber_rounded,
+                          denso: true,
+                        ),
+                      )
+                    else if (etiquetaIsotanque.mostrar)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          etiquetaIsotanque.texto,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
                     Text(
                       'Comprado ${_formatQuantity(linea.cantidad)} · '
                       'recibido ${_formatQuantity(linea.recibido)} · '

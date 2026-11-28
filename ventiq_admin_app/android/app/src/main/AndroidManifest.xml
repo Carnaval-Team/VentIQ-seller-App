@@ -20,8 +20,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Solo SCHEDULE_EXACT_ALARM. USE_EXACT_ALARM está reservado a apps de
+         alarma/reloj y calendario: Google Play rechaza la app si no lo es. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     
     <!-- Bluetooth permissions for thermal printer -->
     <uses-permission android:name="android.permission.BLUETOOTH" />

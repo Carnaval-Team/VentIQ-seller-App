@@ -9,6 +9,13 @@ sus siete aplicaciones y todas las descargas.
 ventiq_landing/
 ├── index.html               Home editorial (a mano)
 ├── descargas.html           Todos los APK en un solo lugar        ← generado
+├── play/                    Fichas para Google Play (a mano)
+│   ├── caja.html            Inventtia Caja
+│   ├── gestion.html         Inventtia Gestión
+│   ├── caja/                icono 512, feature 1024x500, capturas (PNG para Play + web/ JPG)
+│   ├── gestion/             ídem
+│   └── tools/
+│       └── make-play-assets.py   Genera todos los assets desde las capturas del repo
 ├── apps/
 │   ├── index.html           Índice de todas las apps              ← generado
 │   ├── caja.html            Inventtia Caja (TPV)                  ← generado
@@ -119,3 +126,27 @@ táctiles de 44–50 px y `text-wrap: balance` en titulares.
 Sitio estático: basta con subir la carpeta tal cual (Vercel, Netlify, Nginx,
 S3…). Las rutas son relativas, así que funciona en la raíz del dominio o en
 cualquier subcarpeta. `sitemap.xml` y `robots.txt` apuntan a `https://inventtia.com`.
+
+## Fichas para Google Play (`play/`)
+
+`play/caja.html` y `play/gestion.html` son las páginas de las dos apps que van a
+Google Play. Se escriben a mano (no salen de `apps.data.mjs`) porque su contenido
+es el de una ficha de tienda: capturas conformes, icono, imagen destacada y enlace
+a Play. Comparten `assets/css/play.css`.
+
+Los assets se regeneran desde las capturas reales del repo:
+
+```bash
+python play/tools/make-play-assets.py
+```
+
+Qué produce, por app, en `play/<app>/`:
+
+| Archivo | Para qué |
+|---|---|
+| `icon-512.png` | Icono de la ficha (512x512, opaco) |
+| `feature-1024x500.png` | Imagen destacada (sin alfa) |
+| `NN-*.png` | Capturas de teléfono 1080x1920 (Play exige ratio <= 2:1; las del repo son 1080x2400) |
+| `web/*.jpg` | Versión ligera de esas capturas para las páginas |
+
+El proceso y el checklist de publicación completo están en `../PLAY-STORE.md`.

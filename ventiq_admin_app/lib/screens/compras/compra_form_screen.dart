@@ -12,6 +12,7 @@ import '../../services/financial_service.dart';
 import '../../services/fondo_inversion_service.dart';
 import '../../services/supplier_service.dart';
 import '../../services/user_preferences_service.dart';
+import '../../utils/validacion_compra_combustible.dart';
 import '../../widgets/admin_drawer.dart';
 import '../../widgets/compra_aportes_panel.dart';
 import '../../widgets/fdi_recepcion_fuentes.dart';
@@ -156,6 +157,10 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             : l.producto!,
         cantidad: _textoNumero(l.cantidad),
         costo: _textoNumero(l.costoUnitario),
+        isotanque: l.isotanque ?? '',
+        // Una línea con isotanque es de combustible por definición; el resto
+        // se confirma contra el producto en [_resolverCombustibleDeLineas].
+        esCombustible: (l.isotanque ?? '').trim().isNotEmpty,
       );
       form.escuchar(_alCambiar);
       _lineasForm.add(form);
@@ -185,7 +190,29 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       _cargarTasaTienda(),
       _cargarSaldosFondo(),
     ]);
+    if (_esEdicion) await _resolverCombustibleDeLineas();
     if (mounted) _avisarUnaVez();
+  }
+
+  /// Las líneas hidratadas solo saben si traen isotanque. Confirmar el flag del
+  /// producto permite mostrar el campo en una línea de combustible que se
+  /// guardó sin isotanque (datos viejos) y no pedirlo en una línea normal.
+  Future<void> _resolverCombustibleDeLineas() async {
+    final tienda = _idTienda;
+    if (tienda == null) return;
+    for (final l in _lineasForm) {
+      if (l.esCombustible) continue;
+      try {
+        final es = await _service.esCombustible(
+          idTienda: tienda,
+          idProducto: l.idProducto,
+        );
+        if (!mounted) return;
+        if (es) setState(() => l.esCombustible = true);
+      } catch (_) {
+        // Sin el dato la línea se trata como normal: se guarda igual que antes.
+      }
+    }
   }
 
   /// Tasa USD→CUP de la tienda: la misma que usa el TPV. Una factura en CUP
@@ -370,6 +397,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
     // Costo sugerido = el último con el que se compró ese producto. Se puede
     // corregir en la línea; solo evita teclear de cero.
     double? ultimo;
+    var esCombustible = false;
     final tienda = _idTienda;
     if (tienda != null) {
       try {
@@ -380,6 +408,14 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       } catch (_) {
         // Sin histórico, la línea nace en 0 y el usuario escribe.
       }
+      try {
+        esCombustible = await _service.esCombustible(
+          idTienda: tienda,
+          idProducto: id,
+        );
+      } catch (_) {
+        // Sin el flag la línea se trata como normal; el servidor manda.
+      }
     }
     if (!mounted) return;
 
@@ -388,6 +424,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       nombre: nombre.isEmpty ? 'Producto #$id' : nombre,
       cantidad: '1',
       costo: ultimo != null && ultimo > 0 ? _textoNumero(ultimo) : '0',
+      esCombustible: esCombustible,
     );
     form.escuchar(_alCambiar);
     setState(() => _lineasForm.add(form));
@@ -443,6 +480,16 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
           'Línea ${i + 1} (${l.nombre}): el costo unitario debe ser un número mayor o igual que 0.',
         );
       }
+      // Un combustible sin isotanque no deja guardar: el campo queda en error
+      // hasta que se escriba.
+      final errorIsotanque = validarLineaCompra(
+        numeroLinea: i + 1,
+        producto: l.nombre,
+        esCombustible: l.esCombustible,
+        isotanque: l.isotanque.text,
+      );
+      l.isotanqueConError = errorIsotanque != null;
+      if (errorIsotanque != null) errores.add(errorIsotanque);
     }
     if (!(_tasaValor > 0)) {
       errores.add('La tasa de factura debe ser un número mayor que 0.');
@@ -472,6 +519,8 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
 
     final errores = _validar();
     if (errores.isNotEmpty) {
+      // Refresca el errorText del isotanque antes de abrir el resumen.
+      setState(() {});
       await _mostrarErrores(errores);
       return;
     }
@@ -489,6 +538,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
           idProducto: l.idProducto,
           cantidad: l.cantidadParse!,
           costoUnitario: l.costoParse!,
+          isotanque: l.isotanqueValor,
         ),
     ];
     final ajustes = [for (final a in _ajustesForm) a.aAjuste()];
@@ -1613,6 +1663,10 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                     color: AppColors.textSecondary,
                   ),
                 ),
+                if (l.esCombustible) ...[
+                  const SizedBox(height: 6),
+                  _campoIsotanque(l),
+                ],
               ],
             ),
           ),
@@ -1718,6 +1772,10 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
               ),
             ],
           ),
+          if (l.esCombustible) ...[
+            const SizedBox(height: 6),
+            Row(children: [Expanded(child: _campoIsotanque(l))]),
+          ],
           const SizedBox(height: 6),
           Row(
             children: [
@@ -1747,6 +1805,22 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       labelText: etiqueta,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+    );
+  }
+
+  /// Isotanque de la línea. Solo se pinta en combustibles: el campo es texto
+  /// libre y el error aparece cuando se intenta guardar sin él.
+  Widget _campoIsotanque(_LineaForm l) {
+    final falta =
+        l.isotanqueConError && normalizarIsotanque(l.isotanque.text) == null;
+    return TextField(
+      controller: l.isotanque,
+      textInputAction: TextInputAction.next,
+      decoration: _decoracionCelda('Isotanque').copyWith(
+        hintText: 'Ej. T-01, tanque norte',
+        errorText: falta ? mensajeIsotanqueFaltante : null,
+        errorMaxLines: 2,
+      ),
     );
   }
 
@@ -2542,13 +2616,26 @@ class _LineaForm {
   final TextEditingController cantidad;
   final TextEditingController costo;
 
+  /// Solo se pinta en las líneas de combustible (el resto no lo ve ni lo usa).
+  final TextEditingController isotanque;
+
+  /// El producto es combustible: la línea exige isotanque.
+  bool esCombustible;
+
+  /// Se activa al intentar guardar sin isotanque; el `errorText` del campo lo
+  /// consume hasta que se escribe algo.
+  bool isotanqueConError = false;
+
   _LineaForm({
     required this.idProducto,
     required this.nombre,
     String cantidad = '1',
     String costo = '0',
+    String isotanque = '',
+    this.esCombustible = false,
   }) : cantidad = TextEditingController(text: cantidad),
-       costo = TextEditingController(text: costo);
+       costo = TextEditingController(text: costo),
+       isotanque = TextEditingController(text: isotanque);
 
   double? get cantidadParse => _parseNumero(cantidad.text);
   double? get costoParse => _parseNumero(costo.text);
@@ -2556,14 +2643,20 @@ class _LineaForm {
   double get cantidadValor => cantidadParse ?? 0;
   double get costoValor => costoParse ?? 0;
 
+  /// Isotanque listo para guardar: `null` cuando no aplica o quedó vacío.
+  String? get isotanqueValor =>
+      esCombustible ? normalizarIsotanque(isotanque.text) : null;
+
   void escuchar(VoidCallback alCambiar) {
     cantidad.addListener(alCambiar);
     costo.addListener(alCambiar);
+    isotanque.addListener(alCambiar);
   }
 
   void dispose() {
     cantidad.dispose();
     costo.dispose();
+    isotanque.dispose();
   }
 }
 

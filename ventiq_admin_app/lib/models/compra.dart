@@ -141,6 +141,13 @@ enum CompraPoliticaPago implements _CodigoLegible {
   static String etiquetaDe(String? codigo) => _etiquetaDe(values, codigo);
 }
 
+/// Deja el isotanque como se guarda: sin espacios sobrantes y `null` cuando
+/// quedó vacío, para no escribir cadenas en blanco en la columna.
+String? normalizarIsotanque(String? valor) {
+  final limpio = (valor ?? '').trim();
+  return limpio.isEmpty ? null : limpio;
+}
+
 /// Una línea de la compra. `toJson` emite exactamente las claves que espera
 /// `fn_fdi_compra_crear` / `fn_fdi_compra_editar` en `p_lineas`.
 class CompraLinea {
@@ -152,6 +159,10 @@ class CompraLinea {
   final double costoUnitario;
   final int? idAlmacen;
   final int? idUbicacion;
+
+  /// Isotanque de la línea: solo lo llevan las líneas de combustible y es
+  /// texto libre (D1 del plan de combustibles). `null` en el resto.
+  final String? isotanque;
 
   /// Denominación del producto tal como la devuelve el detalle (solo lectura).
   final String? producto;
@@ -167,6 +178,7 @@ class CompraLinea {
     required this.costoUnitario,
     this.idAlmacen,
     this.idUbicacion,
+    this.isotanque,
     this.producto,
     double? costoLinea,
   }) : _costoLinea = costoLinea;
@@ -187,11 +199,14 @@ class CompraLinea {
       costoUnitario: costoUnitario,
       idAlmacen: (j['id_almacen'] as num?)?.toInt(),
       idUbicacion: (j['id_ubicacion'] as num?)?.toInt(),
+      isotanque: normalizarIsotanque(j['isotanque']?.toString()),
       producto: j['producto']?.toString(),
       costoLinea: (j['costo_linea'] as num?)?.toDouble(),
     );
   }
 
+  /// `isotanque` se emite siempre (aunque sea `null`): la RPC inserta la línea
+  /// clave a clave y una clave ausente se ignora en silencio.
   Map<String, dynamic> toJson() => {
     'id_producto': idProducto,
     'id_variante': idVariante,
@@ -200,6 +215,7 @@ class CompraLinea {
     'costo_unitario': costoUnitario,
     'id_almacen': idAlmacen,
     'id_ubicacion': idUbicacion,
+    'isotanque': normalizarIsotanque(isotanque),
   };
 }
 
@@ -218,6 +234,9 @@ class LineaPendiente {
   final double recibido;
   final double pendiente;
 
+  /// Isotanque con el que se compró la línea (solo líneas de combustible).
+  final String? isotanque;
+
   const LineaPendiente({
     required this.idLinea,
     required this.idProducto,
@@ -226,6 +245,7 @@ class LineaPendiente {
     this.costoUnitario = 0,
     this.recibido = 0,
     this.pendiente = 0,
+    this.isotanque,
   });
 
   /// Solo las líneas con pendiente > 0 se pueden recepcionar.
@@ -246,6 +266,7 @@ class LineaPendiente {
       recibido: recibido,
       pendiente: (j['pendiente'] as num?)?.toDouble() ??
           _redondear2(cantidad - recibido),
+      isotanque: normalizarIsotanque(j['isotanque']?.toString()),
     );
   }
 }

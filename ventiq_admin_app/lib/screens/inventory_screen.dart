@@ -16,6 +16,9 @@ import 'consignacion_screen.dart'; // Consignación
 import 'inventory_ipv_report_screen.dart'; // Reporte IPV
 import '../widgets/notification_widget.dart';
 import '../services/permissions_service.dart';
+import '../services/combustible_service.dart';
+import '../services/user_preferences_service.dart';
+import 'inventario/combustibles_tab.dart';
 
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
@@ -26,10 +29,15 @@ class InventoryScreen extends StatefulWidget {
 
 class _InventoryScreenState extends State<InventoryScreen>
     with TickerProviderStateMixin {
-  late TabController _tabController;
+  /// Se crea después de saber si la tienda tiene combustibles: la quinta
+  /// pestaña no puede decidirse en `initState`.
+  TabController? _tabController;
+  bool _tieneCombustibles = false;
+  int? _idTienda;
   bool _isLoading = true;
   String _errorMessage = '';
   final PermissionsService _permissionsService = PermissionsService();
+  final UserPreferencesService _userPrefs = UserPreferencesService();
   bool _canCreateInventoryOperations = false;
   bool _canCreateReception = false;
   bool _canCreateTransfer = false;
@@ -46,11 +54,38 @@ class _InventoryScreenState extends State<InventoryScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
-    _tabController.addListener(_onTabChanged);
+    _initTabs();
     _checkUserRole();
     _checkPermissions();
     _loadInitialData();
+  }
+
+  /// Construye el `TabController` con 4 pestañas o 5 si la tienda tiene al
+  /// menos un producto combustible. Si la consulta falla, el Inventario sigue
+  /// funcionando con las 4 de siempre: la pestaña extra nunca es obligatoria.
+  Future<void> _initTabs() async {
+    var tieneCombustibles = false;
+    int? idTienda;
+    try {
+      idTienda = await _userPrefs.getIdTienda();
+      if (idTienda != null) {
+        tieneCombustibles = await CombustibleService.tieneCombustibles(idTienda);
+      }
+    } catch (_) {
+      tieneCombustibles = false;
+    }
+
+    if (!mounted) return;
+    final controller = TabController(
+      length: tieneCombustibles ? 5 : 4,
+      vsync: this,
+    );
+    controller.addListener(_onTabChanged);
+    setState(() {
+      _idTienda = idTienda;
+      _tieneCombustibles = tieneCombustibles;
+      _tabController = controller;
+    });
   }
 
   Future<void> _checkUserRole() async {
@@ -89,12 +124,14 @@ class _InventoryScreenState extends State<InventoryScreen>
 
   @override
   void dispose() {
-    _tabController.removeListener(_onTabChanged);
-    _tabController.dispose();
+    _tabController?.removeListener(_onTabChanged);
+    _tabController?.dispose();
     super.dispose();
   }
 
   void _onTabChanged() {
+    // Puede dispararse durante el dispose o antes de tener controller.
+    if (!mounted) return;
     setState(() {}); // Rebuild to update FAB
   }
 
@@ -457,6 +494,9 @@ class _InventoryScreenState extends State<InventoryScreen>
   @override
   Widget build(BuildContext context) {
     final isNarrow = MediaQuery.of(context).size.width < 480;
+    final tabController = _tabController;
+    // Las dos listas (pestañas y vistas) deben tener el mismo largo siempre.
+    final conCombustibles = _tieneCombustibles && _idTienda != null;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -484,39 +524,23 @@ class _InventoryScreenState extends State<InventoryScreen>
             ),
           ),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          indicatorColor: Colors.white,
-          // En pantallas pequeñas, iconos y texto más compactos para dejar
-          // más espacio al listado.
-          labelStyle: TextStyle(fontSize: isNarrow ? 11 : 14),
-          tabs: [
-            Tab(
-              text: 'Dashboard',
-              icon: Icon(Icons.dashboard, size: isNarrow ? 16 : 18),
-              iconMargin: EdgeInsets.only(bottom: isNarrow ? 2 : 4),
-            ),
-            Tab(
-              text: 'Stock',
-              icon: Icon(Icons.inventory_2, size: isNarrow ? 16 : 18),
-              iconMargin: EdgeInsets.only(bottom: isNarrow ? 2 : 4),
-            ),
-            Tab(
-              text: 'Movimientos',
-              icon: Icon(Icons.swap_horiz, size: isNarrow ? 16 : 18),
-              iconMargin: EdgeInsets.only(bottom: isNarrow ? 2 : 4),
-            ),
-            Tab(
-              text: 'Almacenes',
-              icon: Icon(Icons.warehouse, size: isNarrow ? 16 : 18),
-              iconMargin: EdgeInsets.only(bottom: isNarrow ? 2 : 4),
-            ),
-          ],
-        ),
+        bottom: tabController == null
+            ? null
+            : TabBar(
+                controller: tabController,
+                labelColor: Colors.white,
+                unselectedLabelColor: Colors.white70,
+                indicatorColor: Colors.white,
+                // En pantallas pequeñas, iconos y texto más compactos para
+                // dejar más espacio al listado.
+                labelStyle: TextStyle(fontSize: isNarrow ? 11 : 14),
+                tabs: tabsInventario(
+                  tieneCombustibles: conCombustibles,
+                  angosto: isNarrow,
+                ),
+              ),
       ),
-      body: _isLoading
+      body: (_isLoading || tabController == null)
           ? const Center(
               child: CircularProgressIndicator(color: AppColors.primary),
             )
@@ -545,7 +569,7 @@ class _InventoryScreenState extends State<InventoryScreen>
               ),
             )
           : TabBarView(
-              controller: _tabController,
+              controller: tabController,
               children: [
                 const InventoryDashboard(),
                 InventoryStockScreen(
@@ -554,6 +578,7 @@ class _InventoryScreenState extends State<InventoryScreen>
                 ),
                 InventoryOperationsScreen(key: _operationsKey),
                 const InventoryWarehouseScreen(),
+                if (conCombustibles) CombustiblesTab(idTienda: _idTienda!),
               ],
             ),
       floatingActionButton: _buildFloatingActionButton(),
