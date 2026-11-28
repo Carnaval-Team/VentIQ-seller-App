@@ -14,6 +14,7 @@ import '../services/store_service.dart';
 import '../services/currency_service.dart';
 import '../utils/ticket_text_utils.dart';
 import '../utils/operation_client_utils.dart';
+import '../utils/operation_payment_currency.dart';
 import '../utils/stock_mixto_formatter.dart';
 
 class InventoryOperationsScreen extends StatefulWidget {
@@ -1203,6 +1204,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     final accion = operation['tipo_operacion_accion']?.toString() ?? '';
     final fecha = DateTime.parse(operation['created_at']);
     final total = _calculateTotalPrice(operation);
+    final totalesMoneda = totalesPorMonedaOperacion(operation);
     final cantidadItems = _calculateTotalItems(operation);
     final estadoNombre = operation['estado_nombre'] ?? 'Sin estado';
     final observaciones = operation['observaciones'] ?? '';
@@ -1371,7 +1373,17 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      if (total > 0)
+                      if (totalesMoneda != null)
+                        ...totalesMoneda.map(
+                          (t) => Text(
+                            t.texto,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        )
+                      else if (total > 0)
                         Text(
                           '\$${total.toStringAsFixed(2)}',
                           style: const TextStyle(
@@ -1504,6 +1516,10 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
             created_at,
             tipo_pago,
             importe_sin_descuento,
+            moneda,
+            tasa_usd,
+            tasa_cambio,
+            monto_cup_equivalente,
             app_nom_medio_pago:app_nom_medio_pago(id, denominacion, es_digital, es_efectivo)
           ''')
           .eq('id_operacion_venta', operationId)
@@ -1852,10 +1868,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                         },
                       ),
                     ],
-                    _buildModalDetailRow(
-                      'Total:',
-                      '\$${_calculateTotalPrice(operation).toStringAsFixed(2)}',
-                    ),
+                    ..._buildTotalRows(operation),
                     _buildModalDetailRow(
                       'Items:',
                       '${_calculateTotalItems(operation)}',
@@ -2612,6 +2625,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     if (especificos is Map<String, dynamic>) {
       final clienteInfo = especificos['cliente_info'];
       final clienteDesdeObs = extractClienteFromObservaciones(observaciones);
+      final totalesMoneda = totalesMonedaDesdeJson(especificos['totales_moneda']);
 
       return Container(
         padding: const EdgeInsets.all(12),
@@ -2647,6 +2661,12 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                     'monto_total',
                   };
                   if (hiddenKeys.contains(e.key)) return false;
+                  // Con desglose por moneda el escalar `total` (NULL en v1 o
+                  // consolidado) sobra; sin desglose se oculta la clave vacía.
+                  if (e.key == 'total' && totalesMoneda != null) return false;
+                  if (e.key == 'totales_moneda' && totalesMoneda == null) {
+                    return false;
+                  }
                   // Venta por acuerdo: la venta va sin cliente registrado,
                   // el ID vacío no aporta nada.
                   if (e.key == 'id_cliente' && !_hasDetailText(e.value)) {
@@ -2656,7 +2676,11 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                 })
                 .map((entry) {
                   String label = _formatFieldLabel(entry.key);
-                  String value = _formatFieldValue(entry.value);
+                  String value = entry.key == 'totales_moneda'
+                      ? totalesMoneda!
+                          .map((t) => t.textoConEquivalente)
+                          .join('\n')
+                      : _formatFieldValue(entry.value);
                   if (entry.key == 'nombre_cliente' &&
                       !_hasDetailText(entry.value) &&
                       clienteDesdeObs != null) {
@@ -2851,7 +2875,17 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                               ),
                             ),
                           ],
-                          if (item['precio_unitario'] != null) ...[
+                          if (monedaLineaVenta(item) != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Precio: ${formatMontoMoneda(precioNativoLinea(item), monedaLineaVenta(item)!)}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.grey[700],
+                              ),
+                            ),
+                          ] else if (item['precio_unitario'] != null) ...[
                             const SizedBox(height: 4),
                             Text(
                               'Precio: \$${_formatFieldValue(_itemDisplayUnitPrice(item, precioEsUnidadBase: precioEsUnidadBase))}',
@@ -2918,17 +2952,22 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                         ),
                         Builder(
                           builder: (_) {
-                            final lineTotal = _itemLineTotal(
-                              item,
-                              precioEsUnidadBase: precioEsUnidadBase,
-                            );
+                            final monedaLinea = monedaLineaVenta(item);
+                            final lineTotal = monedaLinea != null
+                                ? importeNativoLinea(item)
+                                : _itemLineTotal(
+                                    item,
+                                    precioEsUnidadBase: precioEsUnidadBase,
+                                  );
                             if (lineTotal <= 0) {
                               return const SizedBox.shrink();
                             }
                             return Padding(
                               padding: const EdgeInsets.only(top: 6),
                               child: Text(
-                                '\$${lineTotal.toStringAsFixed(2)}',
+                                monedaLinea != null
+                                    ? formatMontoMoneda(lineTotal, monedaLinea)
+                                    : '\$${lineTotal.toStringAsFixed(2)}',
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
@@ -3009,12 +3048,22 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     if (_isVentaOperation(operation)) {
       final methods = operation['medios_pago'];
       if (methods is List) {
+        // Un elemento por medio + moneda (H17); sin moneda = respuesta anterior.
+        final monedasPorMedio = <String, Set<String>>{};
+        for (final method in methods.whereType<Map>()) {
+          final name = method['denominacion']?.toString();
+          if (name == null) continue;
+          final monedas = monedasPorMedio.putIfAbsent(name, () => <String>{});
+          if (method['moneda'] != null) {
+            monedas.add(monedaDePago(method['moneda']));
+          }
+        }
         addRow(
           'Métodos de pago:',
-          methods
-              .whereType<Map>()
-              .map((method) => method['denominacion'])
-              .where((name) => name != null)
+          monedasPorMedio.entries
+              .map((e) => e.value.isEmpty
+                  ? e.key
+                  : '${e.key} (${e.value.join(', ')})')
               .join(', '),
         );
       }
@@ -3066,6 +3115,8 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
         return 'Nombre TPV';
       case 'total':
         return 'Total';
+      case 'totales_moneda':
+        return 'Total por moneda';
       case 'cantidad_items':
         return 'Cantidad Items';
       case 'id_proveedor':
@@ -3210,6 +3261,29 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     }
     // Fallback to original value
     return operation['cantidad_items'] ?? 0;
+  }
+
+  /// Total del detalle: una fila por moneda (sin sumar monedas) y el
+  /// equivalente CUP aparte; ventas en una sola moneda base, como siempre.
+  List<Widget> _buildTotalRows(Map<String, dynamic> operation) {
+    final totales = totalesPorMonedaOperacion(operation);
+    if (totales == null) {
+      return [
+        _buildModalDetailRow(
+          'Total:',
+          '\$${_calculateTotalPrice(operation).toStringAsFixed(2)}',
+        ),
+      ];
+    }
+    final equivalente = equivalenteCupTotales(totales);
+    return [
+      for (final t in totales) _buildModalDetailRow('Total ${t.moneda}:', t.texto),
+      if (equivalente != null)
+        _buildModalDetailRow(
+          'Equiv. $monedaBasePago:',
+          formatMontoMoneda(equivalente, monedaBasePago),
+        ),
+    ];
   }
 
   double _calculateTotalPrice(Map<String, dynamic> operation) {
@@ -5765,16 +5839,26 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
 
     // Totales
     final totalPrice = _calculateTotalPrice(operation);
+    final totalesMoneda = totalesPorMonedaOperacion(operation);
     final totalItems = _calculateTotalItems(operation);
 
     bytes += line(
       'Total Items: $totalItems',
       styles: PosStyles(align: PosAlign.left),
     );
-    bytes += line(
-      'Total: \$${totalPrice.toStringAsFixed(2)}',
-      styles: PosStyles(align: PosAlign.left, bold: true),
-    );
+    if (totalesMoneda != null) {
+      for (final t in totalesMoneda) {
+        bytes += line(
+          'Total ${t.texto}',
+          styles: PosStyles(align: PosAlign.left, bold: true),
+        );
+      }
+    } else {
+      bytes += line(
+        'Total: \$${totalPrice.toStringAsFixed(2)}',
+        styles: PosStyles(align: PosAlign.left, bold: true),
+      );
+    }
 
     // Footer
     bytes += line(
@@ -6490,29 +6574,31 @@ class _PaymentDetailsSectionState extends State<_PaymentDetailsSection> {
                   ],
                 ),
                 const Divider(height: 24),
+                ..._buildPaymentSummary(payments),
                 ...payments.map((payment) {
-                  final medio =
-                      payment['app_nom_medio_pago'] as Map<String, dynamic>?;
-                  final medioNombre = medio?['denominacion'] ?? 'Desconocido';
-                  final monto = (payment['monto'] as num?) ?? 0;
                   final referencia =
                       payment['referencia_pago']?.toString() ?? '-';
                   final fecha = payment['fecha_pago'] ?? payment['created_at'];
-                  final tipoPago = payment['tipo_pago'] == 1
-                      ? 'Efectivo'
-                      : 'Digital';
+                  final tasa = tasaCupPago(payment);
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildDetailRow('Medio de pago', medioNombre),
+                        _buildDetailRow('Medio de pago', medioDePago(payment)),
+                        _buildDetailRow('Tipo', tipoDePago(payment)),
                         _buildDetailRow(
-                          'Monto',
-                          'CUP ${monto.toStringAsFixed(2)}',
+                          'Moneda',
+                          monedaDePago(payment['moneda']),
                         ),
-                        _buildDetailRow('Tipo', tipoPago),
+                        _buildDetailRow('Monto', formatMontoPago(payment)),
+                        if (tasa != null)
+                          _buildDetailRow(
+                            'Tasa',
+                            '1 ${monedaDePago(payment['moneda'])} = '
+                                '${formatMontoMoneda(tasa, monedaBasePago)}',
+                          ),
                         _buildDetailRow('Referencia', referencia),
                         _buildDetailRow('Fecha', _formatDate(fecha)),
                       ],
@@ -6599,6 +6685,29 @@ class _PaymentDetailsSectionState extends State<_PaymentDetailsSection> {
         );
       },
     );
+  }
+
+  /// Totales por medio de pago y moneda; solo cuando hay más de un pago.
+  List<Widget> _buildPaymentSummary(List<Map<String, dynamic>> payments) {
+    if (payments.length < 2) return const [];
+    final resumen = resumirPagosPorMedioYMoneda(payments);
+    return [
+      Text(
+        'Resumen por medio y moneda',
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: Colors.blue.shade700,
+        ),
+      ),
+      const SizedBox(height: 8),
+      ...resumen.map((r) => _buildDetailRow(r.etiqueta, r.importe)),
+      _buildDetailRow(
+        'Total (equiv. $monedaBasePago)',
+        formatMontoMoneda(totalEquivalenteCup(payments), monedaBasePago),
+      ),
+      const Divider(height: 24),
+    ];
   }
 
   Widget _buildDetailRow(String label, String value) {

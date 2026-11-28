@@ -21,6 +21,23 @@ void main() {
     expect(await prefs.hasValidSession(), isTrue);
   });
 
+  test('sesión restaurada sin login repone user_id y email en prefs', () async {
+    SharedPreferences.setMockInitialValues({'id_tienda': 8});
+    final prefs = UserPreferencesService();
+
+    await prefs.updateAccessToken(
+      'jwt-restaurado',
+      expiresAt: 1_900_000_000,
+      userId: 'uuid-new',
+      email: 'new@inventtia.com',
+    );
+
+    final data = await prefs.getUserData();
+    expect(await prefs.getUserId(), 'uuid-new');
+    expect(data['email'], 'new@inventtia.com');
+    expect(data['idTienda'], 8);
+  });
+
   test('saveUserData con tokenExpiresAt no usa el techo fijo de 24h', () async {
     final prefs = UserPreferencesService();
     final farFutureSec =

@@ -24,6 +24,8 @@ Concentración actual: **smokear en dispositivo lo que queda**; el pase a main e
 | G1 / G2 / G4 | G2 + espejo + G1 (doc) + **H9** en newa. Runbook: `docs/plan-multimoneda/runbook_pase_newa_main.md`. G4 snapshot el día del pase |
 | Promoción a main / M01 | **No autorizada aún.** Prep Fase 0 lista salvo G4 + OK dueño |
 | H1 datos main | **Medido 2026-11-23:** 0 huérfanos |
+| Operaciones de inventario del Admin (2026-11-28) | **Cliente:** detalle del pago por medio y moneda (C18). **H17 decidido: un total por moneda.** `fn_listar_operaciones_inventario_new` (idéntica en newa y main) daba total 0 en v1 y sin moneda en `medios_pago`/items. Script `sql_updates/fix_listar_operaciones_inventario_totales_moneda.sql` (aditivo, sin cambiar firma) + cliente listos; **falta aplicar en newa y smoke**. En main va con el pase; bloquea encender v1 en main, no la fase 1 |
+| Sesión Admin restaurada sin login (2026-11-28) | **H16:** `user_id` no se reponía al recuperar la sesión desde el almacén nativo; corregido en cliente. Existe en el Admin publicado; viaja con la versión. Smoke en dispositivo pendiente |
 | Verificación local 2026-11-23 | TPV: sync/offline/órdenes/readiness/catálogo OK. Admin: contrato SQL + C17 + turnos/entregas + compile OK. newa: H1 sin huérfanos; RPC C9/C11–C13/C17/C6 + C14 egreso-saldo presentes |
 
 R03/R04 C17: ver ampliación más abajo en el documento (script aplicado en newa).

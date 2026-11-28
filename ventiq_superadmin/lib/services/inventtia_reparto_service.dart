@@ -45,6 +45,20 @@ class CobroLicencia {
   double get quedaInventtia => recibidoCup - agente20;
 }
 
+/// Una línea del detalle de un importe del reparto: qué tienda la generó,
+/// la base cobrada/vendida y la comisión que le toca a la persona.
+class DetalleReparto {
+  final String tienda;
+  final double baseCup;
+  final double comisionCup;
+
+  const DetalleReparto({
+    required this.tienda,
+    required this.baseCup,
+    required this.comisionCup,
+  });
+}
+
 class PersonaReparto {
   final int id;
   final String nombre;
@@ -58,6 +72,12 @@ class PersonaReparto {
   double despliegue20 = 0;
   double carnavalGlobal = 0;
   double agenteCarnaval = 0;
+
+  /// Cobros de licencia atendidos por esta persona como agente (20%).
+  final List<DetalleReparto> despliegueDetalle = [];
+
+  /// Ventas Carnaval de las tiendas de su agente que alimentan el 1%.
+  final List<DetalleReparto> agenteCarnavalDetalle = [];
 
   PersonaReparto({
     required this.id,
@@ -234,13 +254,24 @@ class InventtiaRepartoService {
     }
     for (final c in cobrosAgrupados) {
       final agente = c.agenteId == null ? null : porId[c.agenteId!];
-      if (agente != null) agente.despliegue20 += c.agente20;
+      if (agente == null) continue;
+      agente.despliegue20 += c.agente20;
+      agente.despliegueDetalle.add(
+        DetalleReparto(
+          tienda: c.tienda,
+          baseCup: c.recibidoCup,
+          comisionCup: c.agente20,
+        ),
+      );
     }
 
     final storesByAgent = <int, List<int>>{};
     for (final agent in agents) {
       storesByAgent[agent.id] = agent.proveedorIds;
     }
+    final nombreProveedor = {
+      for (final p in proveedoresPago) p.id: p.name,
+    };
     for (final row in personasRows) {
       final carnavalId = (row['id_agente_carnaval'] as num?)?.toInt();
       final persona = porId[(row['id'] as num).toInt()];
@@ -248,7 +279,17 @@ class InventtiaRepartoService {
       final tiendas = storesByAgent[carnavalId] ?? const <int>[];
       var base = 0.0;
       for (final id in tiendas) {
-        base += pagoPorProveedor[id] ?? 0;
+        final venta = pagoPorProveedor[id] ?? 0;
+        base += venta;
+        if (venta > 0) {
+          persona.agenteCarnavalDetalle.add(
+            DetalleReparto(
+              tienda: nombreProveedor[id] ?? 'Tienda #$id',
+              baseCup: venta,
+              comisionCup: venta * _pct,
+            ),
+          );
+        }
       }
       persona.agenteCarnaval = base * _pct;
     }

@@ -253,7 +253,7 @@ class _PagoInventtiaResumenState extends State<PagoInventtiaResumen> {
               ),
             ),
             const SizedBox(height: 8),
-            _tablaPersonas(data.personas),
+            _tablaPersonas(data),
           ],
           if (widget.seccion == 1) ...[
             Text(
@@ -405,7 +405,12 @@ class _PagoInventtiaResumenState extends State<PagoInventtiaResumen> {
     );
   }
 
-  Widget _tablaPersonas(List<PersonaReparto> personas) {
+  Widget _tablaPersonas(RepartoInventtia data) {
+    final personas = data.personas;
+    final netoLicencias = data.cobros.fold<double>(
+      0,
+      (s, c) => s + c.quedaInventtia,
+    );
     return FixedHeaderTable(
       headers: const [
         'Trabajador',
@@ -430,21 +435,47 @@ class _PagoInventtiaResumenState extends State<PagoInventtiaResumen> {
                 .trim();
             return [
               Text(p.nombre),
-              _linkCell(p.parteIgual, 'Licencias', () {
-                widget.onNavegarOrigen?.call(1);
-              }),
-              _linkCell(p.carnavalGlobal, 'Carnaval App', () {
-                widget.onNavegarOrigen?.call(2);
-              }),
-              _linkCell(p.despliegue20, 'Licencias', () {
-                widget.onNavegarOrigen?.call(1, personaId: p.id);
-              }),
-              _linkCell(p.agenteCarnaval, 'Agentes', () {
-                widget.onNavegarOrigen?.call(
-                  3,
-                  agenteCarnavalId: p.agenteCarnavalId,
-                );
-              }),
+              _linkCell(
+                p.parteIgual,
+                'Licencias',
+                () {
+                  widget.onNavegarOrigen?.call(1);
+                },
+                detalle:
+                    'Total a repartir: ${_money.format(netoLicencias)} CUP '
+                    'entre ${data.socios} socios '
+                    '(${_money.format(netoLicencias / (data.socios > 0 ? data.socios : 1))} c/u)',
+              ),
+              _linkCell(
+                p.carnavalGlobal,
+                'Carnaval App',
+                () {
+                  widget.onNavegarOrigen?.call(2);
+                },
+                detalle:
+                    '1% de Carnaval total: ${_money.format(data.comisionCarnavalCup)} CUP '
+                    'entre ${data.socios} socios '
+                    '(${_money.format(data.comisionCarnavalCup / (data.socios > 0 ? data.socios : 1))} c/u)',
+              ),
+              _linkCell(
+                p.despliegue20,
+                'Licencias',
+                () {
+                  widget.onNavegarOrigen?.call(1, personaId: p.id);
+                },
+                detalle: _detalleDespliegue(p),
+              ),
+              _linkCell(
+                p.agenteCarnaval,
+                'Agentes',
+                () {
+                  widget.onNavegarOrigen?.call(
+                    3,
+                    agenteCarnavalId: p.agenteCarnavalId,
+                  );
+                },
+                detalle: _detalleAgenteCarnaval(p),
+              ),
               Text(
                 _money.format(p.total),
                 style: const TextStyle(fontWeight: FontWeight.w700),
@@ -477,37 +508,47 @@ class _PagoInventtiaResumenState extends State<PagoInventtiaResumen> {
     );
   }
 
+  /// Tiendas cuyo cobro de licencia atendió esta persona y el 20% que le
+  /// toca de cada una.
+  String _detalleDespliegue(PersonaReparto p) {
+    if (p.despliegueDetalle.isEmpty) {
+      return 'No atendió cobros de licencia en el período';
+    }
+    final lineas = p.despliegueDetalle.map(
+      (d) =>
+          '${d.tienda}: cobró ${_money.format(d.baseCup)} CUP '
+          '→ 20% ${_money.format(d.comisionCup)}',
+    );
+    return 'Tiendas que atiende:\n${lineas.join('\n')}';
+  }
+
+  /// Tiendas del agente Carnaval cuyas ventas alimentan el 1% de la persona.
+  String _detalleAgenteCarnaval(PersonaReparto p) {
+    if (p.agenteCarnavalDetalle.isEmpty) {
+      return 'Sin ventas de sus tiendas en el período';
+    }
+    final lineas = p.agenteCarnavalDetalle.map(
+      (d) =>
+          '${d.tienda}: vendió ${_money.format(d.baseCup)} CUP '
+          '→ 1% ${_money.format(d.comisionCup)}',
+    );
+    return 'Ventas por tienda:\n${lineas.join('\n')}';
+  }
+
   /// Celda importe que navega a la tab donde sale ese dato.
-  Widget _linkCell(double value, String origen, VoidCallback onTap) {
+  Widget _linkCell(
+    double value,
+    String origen,
+    VoidCallback onTap, {
+    String? detalle,
+  }) {
+    final message =
+        detalle == null
+            ? 'Ver origen en $origen'
+            : '$detalle\n\nVer origen en $origen';
     return InkWell(
       onTap: widget.onNavegarOrigen == null ? null : onTap,
-      child: Tooltip(
-        message: 'Ver origen en $origen',
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              _money.format(value),
-              style: TextStyle(
-                color:
-                    widget.onNavegarOrigen == null
-                        ? null
-                        : AppColors.primary,
-                decoration:
-                    widget.onNavegarOrigen == null
-                        ? null
-                        : TextDecoration.underline,
-              ),
-            ),
-            if (widget.onNavegarOrigen != null)
-              const Icon(
-                Icons.open_in_new,
-                size: 12,
-                color: AppColors.primary,
-              ),
-          ],
-        ),
-      ),
+      child: Tooltip(message: message, child: Text(_money.format(value))),
     );
   }
 
