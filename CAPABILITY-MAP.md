@@ -47,3 +47,31 @@ Orden de construcción: `fondo-ledger` → `compra-documento` → `compra-reserv
   históricas, y el `precio_promedio` ya ponderado no se reconstruye al cancelar (límite declarado).
 - `reportes-conciliacion` solo lee. R1 es la única verdad de la conciliación y corre sola por `pg_cron`;
   si alguna vez no cuadra, el reporte de caja y el de compras no deben «arreglarlo».
+
+# Capability Map: Combustibles por isotanque
+
+Plan y estado: [`docs/planes/combustibles/`](docs/planes/combustibles/README.md). SQL:
+`ventiq_admin_app/lib/sql/combustible/`.
+
+| Module id | Responsabilidad | Depende de |
+|---|---|---|
+| `combustible-subledger` | Llevar, por (tienda, producto, isotanque de texto), lo que entró, se mermó y se vendió asignado FIFO; cuadrar con el inventario real sin sustituirlo. | — |
+| `compra-isotanque` | Exigir isotanque en las líneas de producto combustible y arrastrarlo a la recepción. | `compra-documento` |
+| `recepcion-isotanque` | Escribir la recepción del tanque al vincular la recepción, en la misma transacción; nunca lo manda el cliente. | `compra-isotanque`, `recepcion-compra` |
+| `combustibles-tab` | Mostrar el ciclo por isotanque y ofrecer recibir más, mermar, detalle y existencia inicial; solo escribe por RPC. | `combustible-subledger` |
+| `liquidacion-isotanque` | Liquidar fondo/ganancia de un isotanque en un periodo con el mismo motor de la global y sin solaparse. | `combustible-subledger`, `fondo-ledger` |
+
+## Contratos entre módulos
+
+- `combustible-subledger` **no** mueve stock: la recepción y la extracción lo mueven por los caminos
+  existentes y el sub-libro solo registra la traza del tanque. Si divergen, se muestra el descuadre;
+  nunca se corrige solo.
+- `compra-isotanque` entrega a `recepcion-isotanque` el isotanque normalizado de la línea; la
+  recepción no lo edita ni lo inventa. Una compra histórica sin tanque se recibe igual y se avisa.
+- `combustibles-tab` no calcula cifras: las pide a `fn_combustible_resumen` / `fn_combustible_detalle`.
+  Las acciones devuelven el resultado real del servidor, incluido el replay idempotente.
+- `liquidacion-isotanque` comparte con la global el motor de reparto y marca sus ventas en
+  `fdi_dat_liquidacion_orden` (UNIQUE). La global excluye esas ventas sin cambios propios; si corre
+  primero, la de isotanque falla con `NO_HAY_ORDENES` en vez de contar doble.
+- Sin retirada de ganancia no se exige dueño ni porcentajes al 100 %: esos requisitos solo aplican
+  cuando se reparte dinero (`sql_updates/fix_fdi_reparto_ganancia_retirada_cero.sql`).

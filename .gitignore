@@ -147,3 +147,16 @@ __agent__/
 .qwen/
 ventiq_app/nul
 tools/web_cache_killer
+
+# --- Firma de Android / Google Play ------------------------------------------
+# Keystores y contrasenas NUNCA van al repo. El zip para compartirlas con el
+# equipo se mueve por canal privado: ver PLAY-STORE.md (raiz del repo).
+keystores/
+*.jks
+*.keystore
+**/android/key.properties
+
+# Artefactos de build y logs locales (los AAB de release van a Play Console)
+/deliverables/
+/tmp/
+

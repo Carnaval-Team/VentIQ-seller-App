@@ -1,0 +1,736 @@
+/// Diálogo de liquidación de un isotanque (fase 7).
+///
+/// Reutiliza la fuente de cuentas del fondo y la estructura visual del wizard
+/// global (`fdi_liquidacion_dialog.dart`) sin tocar su contrato: aquí el periodo
+/// y el isotanque ya vienen fijados por la pestaña, y no se elige compra.
+///
+/// Honestidad de las cifras:
+/// - Todo lo que se muestra (vendido, costo, ganancia, ventas asignadas) sale
+///   del preview del servidor; no se calcula en el cliente.
+/// - Si el preview dice que no se puede liquidar, se dice por qué y no se envía.
+/// - Un replay idempotente se presenta como «ya se había registrado».
+library;
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../config/app_colors.dart';
+import '../../models/combustible.dart';
+import '../../models/combustible_liquidacion.dart';
+import '../../models/fondo_inversion.dart';
+import '../../screens/compras/compras_widgets.dart';
+import '../../services/combustible_service.dart';
+import '../../services/fondo_inversion_service.dart';
+import '../../utils/combustible_liquidacion.dart';
+import '../../utils/formato_combustible.dart';
+import 'combustible_dialogos_comunes.dart';
+
+/// Abre el diálogo. Devuelve el resultado del servidor, o `null` si se canceló.
+Future<CombustibleLiquidacionResultado?> showCombustibleLiquidacionDialog({
+  required BuildContext context,
+  required int idTienda,
+  required CombustibleProducto producto,
+  required String isotanque,
+  required DateTime desde,
+  required DateTime hasta,
+  bool esDueno = false,
+}) {
+  return showDialog<CombustibleLiquidacionResultado>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _CombustibleLiquidacionDialog(
+      idTienda: idTienda,
+      producto: producto,
+      isotanque: isotanque,
+      desde: desde,
+      hasta: hasta,
+      esDueno: esDueno,
+    ),
+  );
+}
+
+class _CombustibleLiquidacionDialog extends StatefulWidget {
+  const _CombustibleLiquidacionDialog({
+    required this.idTienda,
+    required this.producto,
+    required this.isotanque,
+    required this.desde,
+    required this.hasta,
+    required this.esDueno,
+  });
+
+  final int idTienda;
+  final CombustibleProducto producto;
+  final String isotanque;
+  final DateTime desde;
+  final DateTime hasta;
+  final bool esDueno;
+
+  @override
+  State<_CombustibleLiquidacionDialog> createState() =>
+      _CombustibleLiquidacionDialogState();
+}
+
+class _CombustibleLiquidacionDialogState
+    extends State<_CombustibleLiquidacionDialog> {
+  final _fondo = FondoInversionService();
+  final _fmtFecha = DateFormat('dd/MM/yyyy');
+
+  late final String _idemKey;
+
+  bool _cargando = true;
+  bool _enviando = false;
+  bool _pidiendoConfirmacion = false;
+  String? _error;
+  String? _errorEnvio;
+
+  CombustibleLiquidacionPreview? _preview;
+  List<CombustiblePagoMedio> _pagos = const [];
+  List<FdiCuenta> _cuentas = const [];
+  List<FdiConcepto> _conceptos = const [];
+  List<Map<String, dynamic>> _inversores = const [];
+  FdiCuenta? _cuenta;
+  RepartoLiquidacionCombustible _reparto =
+      RepartoLiquidacionCombustible.todoAlFondo;
+  bool _repartirIgual = false;
+
+  String get _unidad => unidadCombustibleDe(widget.producto.um);
+
+  String get _producto {
+    final delPreview = (_preview?.producto ?? '').trim();
+    return delPreview.isEmpty ? widget.producto.producto : delPreview;
+  }
+
+  String get _periodo =>
+      '${_fmtFecha.format(widget.desde)} - ${_fmtFecha.format(widget.hasta)}';
+
+  bool get _puedeEnviar =>
+      !_cargando &&
+      !_enviando &&
+      (_preview?.puedeLiquidar ?? false) &&
+      _cuenta != null &&
+      _pagos.isNotEmpty &&
+      (!_retiraGanancia || _participacionValida);
+
+  /// ¿El dueño eligió retirar la ganancia en vez de dejarla en el fondo?
+  bool get _retiraGanancia =>
+      widget.esDueno &&
+      _reparto == RepartoLiquidacionCombustible.retirarGanancia;
+
+  /// Misma regla que el wizard global: con reparto igual no hacen falta
+  /// porcentajes; sin él, los inversores activos deben sumar 100 %.
+  bool get _participacionValida {
+    if (_inversores.isEmpty) return false;
+    if (_repartirIgual) return true;
+    final suma = _inversores.fold<double>(
+      0,
+      (total, inversor) =>
+          total + (((inversor['porcentaje'] as num?) ?? 0).toDouble()),
+    );
+    return (suma - 100).abs() < 0.00001;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Una sola clave por ventana: reintentar no duplica la liquidación.
+    _idemKey = _fondo.newIdempotencyKey();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+      _errorEnvio = null;
+    });
+    try {
+      final preview = await CombustibleService.liquidacionPreview(
+        idTienda: widget.idTienda,
+        idProducto: widget.producto.idProducto,
+        isotanque: widget.isotanque,
+        desde: widget.desde,
+        hasta: widget.hasta,
+      );
+      if (!mounted) return;
+
+      final respuestas = await Future.wait([
+        CombustibleService.pagosLiquidacion(
+          idsOperacion: preview.ordenes.map((o) => o.idOperacionVenta),
+        ),
+        _fondo.listCuentas(widget.idTienda, soloActivas: true),
+        _fondo.listConceptos(widget.idTienda, soloActivos: true),
+        _fondo.listInversores(widget.idTienda),
+      ]);
+      if (!mounted) return;
+
+      final cuentas = respuestas[1] as List<FdiCuenta>;
+      setState(() {
+        _preview = preview;
+        _pagos = respuestas[0] as List<CombustiblePagoMedio>;
+        _cuentas = cuentas;
+        _conceptos = respuestas[2] as List<FdiConcepto>;
+        _inversores = (respuestas[3] as List<Map<String, dynamic>>)
+            .where((inversor) => inversor['activo'] == true)
+            .toList(growable: false);
+        _cuenta = cuentas.isEmpty ? null : cuentas.first;
+        _cargando = false;
+      });
+    } on CombustibleException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cargando = false;
+        _error = e.mensaje;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _cargando = false;
+        _error = 'No se pudo comprobar la liquidación del isotanque. '
+            'Reintenta en un momento.';
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> _detalle() {
+    final preview = _preview;
+    if (preview == null) return const [];
+    return construirDetalleLiquidacionCombustible(
+      reparto: _reparto,
+      pagos: _pagos,
+      gananciaCup: preview.ganancia,
+      ventaCup: preview.ventaTotal,
+    );
+  }
+
+  String _nombreCuenta(FdiCuenta cuenta) {
+    final concepto = _conceptos
+        .where((c) => c.id == cuenta.idConcepto)
+        .map((c) => c.denominacion)
+        .firstOrNull;
+    return (concepto == null || concepto.trim().isEmpty)
+        ? cuenta.nombre
+        : '$concepto · ${cuenta.nombre}';
+  }
+
+  Future<bool?> _pedirConfirmacion(
+    CombustibleLiquidacionPreview preview,
+    FdiCuenta cuenta,
+  ) {
+    final retirada = gananciaRetiradaLiquidacion(
+      reparto: _reparto,
+      pagos: _pagos,
+      gananciaCup: preview.ganancia,
+    );
+    final ordenes = preview.cantidadOrdenes;
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('¿Liquidar ${widget.isotanque}?'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              textoMetaCompras(
+                '$ordenes ${ordenes == 1 ? 'venta' : 'ventas'} de '
+                '$_producto · $_periodo',
+              ),
+              const SizedBox(height: 10),
+              _lineaImporte(
+                'Vendido',
+                formatearValorCombustible(
+                  preview.ventaTotal,
+                  monedaLiquidacionCombustible,
+                ),
+              ),
+              _lineaImporte(
+                'Ganancia',
+                formatearValorCombustible(
+                  preview.ganancia,
+                  monedaLiquidacionCombustible,
+                ),
+              ),
+              const SizedBox(height: 10),
+              textoMetaCompras(
+                retirada > 0
+                    ? 'Se retira la ganancia de '
+                          '${formatearValorCombustible(retirada, monedaLiquidacionCombustible)} '
+                          'para los inversores'
+                          '${_repartirIgual ? ' a partes iguales' : ' según sus porcentajes'} '
+                          'y el resto se deposita en «${_nombreCuenta(cuenta)}».'
+                    : 'Todo el importe se deposita en «${_nombreCuenta(cuenta)}».',
+              ),
+              const SizedBox(height: 6),
+              textoMetaCompras(
+                'Lo liquidado aquí no vuelve a contarse en la liquidación '
+                'general.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Confirmar liquidación'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmar() async {
+    if (_enviando || _pidiendoConfirmacion) return;
+    final preview = _preview;
+    final cuenta = _cuenta;
+    if (preview == null || !preview.puedeLiquidar) return;
+
+    if (cuenta == null) {
+      setState(
+        () => _errorEnvio =
+            'Elige la cuenta del fondo donde registrar la liquidación.',
+      );
+      return;
+    }
+    final detalle = _detalle();
+    if (_pagos.isEmpty || detalle.isEmpty) {
+      setState(
+        () => _errorEnvio =
+            'Las ventas de este isotanque no tienen pagos registrados: no hay '
+            'importe que depositar. Revisa la venta en Órdenes.',
+      );
+      return;
+    }
+    if (preview.ventaTotal <= 0) {
+      setState(
+        () => _errorEnvio =
+            'El importe vendido del isotanque es 0.00 CUP: no hay nada que '
+            'liquidar.',
+      );
+      return;
+    }
+    if (_retiraGanancia && !_participacionValida) {
+      setState(
+        () => _errorEnvio = _inversores.isEmpty
+            ? 'No hay inversores activos para repartir la ganancia. Agrégalos '
+                  'en Fondo de Inversión → Config o deja todo el importe en el '
+                  'fondo.'
+            : 'Los porcentajes de los inversores no suman 100 %. Corrígelos en '
+                  'Config o marca «Repartir a partes iguales».',
+      );
+      return;
+    }
+
+    _pidiendoConfirmacion = true;
+    final confirmado = await _pedirConfirmacion(preview, cuenta);
+    _pidiendoConfirmacion = false;
+    if (!mounted || confirmado != true) return;
+
+    setState(() {
+      _enviando = true;
+      _errorEnvio = null;
+    });
+    try {
+      final resultado = await CombustibleService.liquidarIsotanque(
+        idTienda: widget.idTienda,
+        idProducto: widget.producto.idProducto,
+        isotanque: widget.isotanque,
+        desde: widget.desde,
+        hasta: widget.hasta,
+        idCuentaDestino: cuenta.id,
+        detalle: detalle,
+        idempotencyKey: _idemKey,
+        // Solo afecta al reparto de la ganancia retirada; con todo al fondo no
+        // hay inversores a los que repartir.
+        repartirIgual: _retiraGanancia && _repartirIgual,
+      );
+      if (!mounted) return;
+      if (resultado.ok) {
+        Navigator.of(context).pop(resultado);
+        return;
+      }
+      setState(() {
+        _enviando = false;
+        _errorEnvio = resultado.requiereConfirmacion
+            ? (resultado.mensaje.isEmpty
+                  ? 'El servidor pide una confirmación adicional que esta '
+                        'liquidación por isotanque no admite.'
+                  : resultado.mensaje)
+            : (resultado.mensaje.isEmpty
+                  ? 'El servidor no confirmó la liquidación. Reintenta.'
+                  : resultado.mensaje);
+      });
+    } on CombustibleException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _enviando = false;
+        _errorEnvio = e.mensaje;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      title: Text(
+        'Liquidar isotanque ${widget.isotanque}'
+        '${_producto.isEmpty ? '' : ' · $_producto'}',
+        maxLines: 2,
+      ),
+      content: SizedBox(width: 560, child: _contenido()),
+      actions: [
+        TextButton(
+          onPressed: _enviando ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cerrar'),
+        ),
+        combustibleBotonConfirmar(
+          etiqueta: 'Liquidar',
+          onPressed: _puedeEnviar ? _confirmar : null,
+          enCurso: _enviando,
+        ),
+      ],
+    );
+  }
+
+  Widget _contenido() {
+    if (_cargando) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 44),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 14),
+            Text('Comprobando las ventas del isotanque...'),
+          ],
+        ),
+      );
+    }
+    final preview = _preview;
+    if (_error != null || preview == null) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          combustibleError(
+            _error ?? 'No se pudo comprobar la liquidación del isotanque.',
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _cargar,
+              child: const Text('Reintentar'),
+            ),
+          ),
+        ],
+      );
+    }
+    return SingleChildScrollView(child: _formulario(preview));
+  }
+
+  Widget _formulario(CombustibleLiquidacionPreview preview) {
+    final theme = Theme.of(context);
+    final retirada = gananciaRetiradaLiquidacion(
+      reparto: _reparto,
+      pagos: _pagos,
+      gananciaCup: preview.ganancia,
+    );
+    final ordenes = preview.cantidadOrdenes;
+    final mixtas = preview.ventasMixtas.isNotEmpty
+        ? preview.ventasMixtas.length
+        : preview.ordenes.where((o) => o.esMixta).length;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(_periodo, style: theme.textTheme.titleSmall),
+        const SizedBox(height: 2),
+        textoMetaCompras(
+          '$ordenes ${ordenes == 1 ? 'venta asignada' : 'ventas asignadas'} al '
+          'isotanque en el periodo',
+        ),
+        const SizedBox(height: 14),
+        _cifras(preview),
+        if (!preview.puedeLiquidar) ...[
+          const SizedBox(height: 12),
+          avisoCompras(
+            mensajeMotivoNoLiquidable(
+              motivo: preview.motivoNoLiquidable,
+              yaLiquidadas: preview.ordenesYaLiquidadas.length,
+              ventasMixtas: preview.ventasMixtas.length,
+            ),
+            icono: Icons.lock_outline,
+            color: AppColors.warning,
+          ),
+        ],
+        if (preview.tieneVentasMixtas || preview.tieneSinAsignar) ...[
+          const SizedBox(height: 12),
+          avisoCompras(
+            [
+              if (preview.tieneVentasMixtas)
+                '$mixtas ${mixtas == 1 ? 'venta incluye' : 'ventas incluyen'} '
+                    'otros productos: no se pueden liquidar por isotanque y no '
+                    'entran en estas cifras.',
+              if (preview.tieneSinAsignar)
+                '${formatearCantidadCombustible(preview.sinAsignar, _unidad)} '
+                    'se vendieron sin isotanque en el periodo y tampoco entran '
+                    'en este cálculo.',
+            ].join(' '),
+            icono: Icons.warning_amber_rounded,
+          ),
+        ],
+        if (preview.puedeLiquidar) ...[
+          if (_pagos.isEmpty) ...[
+            const SizedBox(height: 12),
+            avisoCompras(
+              'Las ventas de este isotanque no tienen pagos registrados: no '
+              'hay importe que depositar. Revisa esas órdenes antes de '
+              'liquidar.',
+              icono: Icons.error_outline,
+              color: AppColors.error,
+            ),
+          ],
+          const SizedBox(height: 16),
+          _destinoCuenta(),
+          const SizedBox(height: 14),
+          _selectorReparto(retirada: retirada),
+          const SizedBox(height: 14),
+          Text(
+            'Las ventas se asignan por orden de llegada. Lo liquidado aquí no '
+            'vuelve a contarse en la liquidación global.',
+            style: const TextStyle(
+              fontSize: 11,
+              height: 1.3,
+              color: AppColors.textLight,
+            ),
+          ),
+        ],
+        if (_errorEnvio != null) ...[
+          const SizedBox(height: 14),
+          combustibleError(_errorEnvio!),
+        ],
+      ],
+    );
+  }
+
+  Widget _cifras(CombustibleLiquidacionPreview preview) {
+    final cifras = <Widget>[
+      cifraCompra(
+        'Vendido',
+        formatearValorCombustible(
+          preview.ventaTotal,
+          monedaLiquidacionCombustible,
+        ),
+      ),
+      cifraCompra(
+        'Costo',
+        formatearValorCombustible(
+          preview.costoTotal,
+          monedaLiquidacionCombustible,
+        ),
+      ),
+      cifraCompra(
+        'Ganancia',
+        formatearValorCombustible(
+          preview.ganancia,
+          monedaLiquidacionCombustible,
+        ),
+        color: preview.ganancia < 0 ? AppColors.error : null,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 420) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: cifras[0]),
+                  const SizedBox(width: 12),
+                  Expanded(child: cifras[1]),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Align(alignment: Alignment.centerLeft, child: cifras[2]),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < cifras.length; i++) ...[
+              if (i > 0) const SizedBox(width: 12),
+              Expanded(child: cifras[i]),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _destinoCuenta() {
+    if (_cuentas.isEmpty) {
+      return avisoCompras(
+        'Crea una cuenta activa en Fondo de Inversión → Config para poder '
+        'registrar la liquidación.',
+        icono: Icons.account_balance_outlined,
+        color: AppColors.warning,
+      );
+    }
+    return DropdownButtonFormField<FdiCuenta>(
+      initialValue: _cuenta,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Cuenta del fondo (destino)',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      items: [
+        for (final cuenta in _cuentas)
+          DropdownMenuItem(
+            value: cuenta,
+            child: Text(
+              _nombreCuenta(cuenta),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: _enviando
+          ? null
+          : (cuenta) => setState(() => _cuenta = cuenta),
+    );
+  }
+
+  Widget _selectorReparto({required double retirada}) {
+    final theme = Theme.of(context);
+    final gananciaTexto = formatearValorCombustible(
+      _preview?.ganancia ?? 0,
+      monedaLiquidacionCombustible,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Reparto', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
+        RadioListTile<RepartoLiquidacionCombustible>(
+          value: RepartoLiquidacionCombustible.todoAlFondo,
+          // ignore: deprecated_member_use
+          groupValue: _reparto,
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Todo al fondo'),
+          subtitle: const Text(
+            'El importe vendido se deposita en la cuenta del fondo; no se '
+            'retira ganancia.',
+          ),
+          // ignore: deprecated_member_use
+          onChanged: _enviando
+              ? null
+              : (valor) => setState(
+                  () => _reparto =
+                      valor ?? RepartoLiquidacionCombustible.todoAlFondo,
+                ),
+        ),
+        if (widget.esDueno)
+          RadioListTile<RepartoLiquidacionCombustible>(
+            value: RepartoLiquidacionCombustible.retirarGanancia,
+            // ignore: deprecated_member_use
+            groupValue: _reparto,
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Retirar la ganancia'),
+            subtitle: Text(
+              'Se retiran $gananciaTexto de ganancia para los inversores y se '
+              'deposita el costo en el fondo.',
+            ),
+            // ignore: deprecated_member_use
+            onChanged: _enviando
+                ? null
+                : (valor) => setState(
+                    () => _reparto = valor ??
+                        RepartoLiquidacionCombustible.todoAlFondo,
+                  ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 2),
+            child: textoMetaCompras(
+              'Solo el dueño puede retirar la ganancia; con tu rol, todo el '
+              'importe se deposita en el fondo.',
+            ),
+          ),
+        if (widget.esDueno && _retiraGanancia) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 4),
+            child: textoMetaCompras(
+              'Ganancia a retirar: '
+              '${formatearValorCombustible(retirada, monedaLiquidacionCombustible)} '
+              '· se deposita el resto del vendido.',
+            ),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            dense: true,
+            title: const Text('Repartir a partes iguales'),
+            subtitle: Text(
+              _repartirIgual
+                  ? '${_inversores.length} inversores activos'
+                  : 'Usar los porcentajes configurados',
+            ),
+            value: _repartirIgual,
+            onChanged: _enviando || _inversores.isEmpty
+                ? null
+                : (valor) => setState(() => _repartirIgual = valor == true),
+          ),
+          if (!_participacionValida)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 4),
+              child: Text(
+                _inversores.isEmpty
+                    ? 'No hay inversores activos: agrégalos en Fondo de '
+                          'Inversión → Config o deja todo el importe en el fondo.'
+                    : 'Los porcentajes de los inversores no suman 100 %. '
+                          'Corrígelos en Config o marca «Repartir a partes '
+                          'iguales».',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.3,
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _lineaImporte(String etiqueta, String valor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(child: textoMetaCompras(etiqueta)),
+          Text(
+            valor,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -232,6 +232,46 @@ class CompraService {
     return (rows.first['costo_unitario'] as num?)?.toDouble();
   }
 
+  /// `es_combustible` del producto, con una lectura puntual por id.
+  ///
+  /// El selector de productos devuelve el `Map` crudo de
+  /// `get_productos_completos_by_tienda_*` y no se amplía: la línea de compra
+  /// resuelve el flag aquí y decide si pide isotanque.
+  Future<bool> esCombustible({
+    required int idTienda,
+    required int idProducto,
+  }) async {
+    final rows = await _supabase
+        .from('app_dat_producto')
+        .select('es_combustible')
+        .eq('id_tienda', idTienda)
+        .eq('id', idProducto)
+        .limit(1);
+    if (rows.isEmpty) return false;
+    return rows.first['es_combustible'] == true;
+  }
+
+  /// Ids de la tienda, dentro de [idsProducto], que son combustible.
+  ///
+  /// La usa la recepción: `fn_fdi_compra_recepcion_pendiente` no devuelve
+  /// `es_combustible` y ese RPC no se amplía. Una sola lectura para todas las
+  /// líneas de la compra; si falla, la pantalla cae a «una línea con isotanque
+  /// es de combustible» y no bloquea la recepción.
+  Future<Set<int>> productosCombustibles({
+    required int idTienda,
+    required Iterable<int> idsProducto,
+  }) async {
+    final ids = idsProducto.toSet();
+    if (ids.isEmpty) return {};
+    final rows = await _supabase
+        .from('app_dat_producto')
+        .select('id')
+        .eq('id_tienda', idTienda)
+        .eq('es_combustible', true)
+        .inFilter('id', ids.toList());
+    return {for (final row in rows) (row['id'] as num).toInt()};
+  }
+
   /// Paga al proveedor la compra reservada y la deja en `pagada`. Devuelve
   /// `{status, id_compra, estado, pagado}` o `{status:'ok', duplicada:true}`.
   ///

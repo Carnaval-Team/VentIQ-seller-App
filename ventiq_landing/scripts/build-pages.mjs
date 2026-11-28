@@ -1007,6 +1007,14 @@ function sitemap() {
     { loc: `${SITE.url}/descargas.html`, pr: '0.9', cf: 'weekly', lm: HOY },
     ...APPS.map((a) => ({ loc: `${SITE.url}/apps/${a.slug}.html`, pr: '0.8', cf: 'monthly', lm: HOY })),
     { loc: `${SITE.url}/sales.html`, pr: '0.8', cf: 'monthly', lm: HOY },
+    /* Fichas orientadas a Google Play (hand-written, ver play/README.md) */
+    { loc: `${SITE.url}/play/caja.html`, pr: '0.9', cf: 'monthly', lm: HOY },
+    { loc: `${SITE.url}/play/gestion.html`, pr: '0.9', cf: 'monthly', lm: HOY },
+    /* Documentos legales por app (hand-written, ver legal/) */
+    { loc: `${SITE.url}/legal/privacidad-caja.html`, pr: '0.4', cf: 'yearly', lm: HOY },
+    { loc: `${SITE.url}/legal/terminos-caja.html`, pr: '0.4', cf: 'yearly', lm: HOY },
+    { loc: `${SITE.url}/legal/privacidad-gestion.html`, pr: '0.4', cf: 'yearly', lm: HOY },
+    { loc: `${SITE.url}/legal/terminos-gestion.html`, pr: '0.4', cf: 'yearly', lm: HOY },
     { loc: `${SITE.url}/tutorials.html`, pr: '0.7', cf: 'monthly', lm: HOY },
     { loc: `${SITE.url}/contact.html`, pr: '0.7', cf: 'monthly', lm: HOY },
     { loc: `${SITE.url}/privacy.html`, pr: '0.3', cf: 'yearly', lm: HOY },

@@ -107,8 +107,25 @@ class BankSmsService {
   /// Momento en que arrancó la sesión de escucha actual.
   DateTime? get sessionStartedAt => _sessionStartedAt;
 
+  /// Interruptor único de la confirmación automática por SMS.
+  ///
+  /// Está en `false` a propósito. Google Play solo concede `READ_SMS` /
+  /// `RECEIVE_SMS` a la app de SMS por defecto o a categorías concretas
+  /// (automatización de dispositivo, CRM empresarial, backup); leer el SMS del
+  /// banco para cerrar un cobro no encaja en ninguna, y la excepción solo
+  /// cubre APKs publicados antes de 2019. El manifiesto ya no declara esos
+  /// permisos (ver PLAY-STORE.md §1.1), así que pedirlos devolvería denegado
+  /// siempre.
+  ///
+  /// Se conservan el parser, el buffer y la conciliación intactos: si la
+  /// confirmación pasa a llegar por el backend en lugar de por SMS, esta
+  /// bandera es lo único que hay que volver a mirar, y el flujo de cobro sigue
+  /// funcionando sin tocar nada más.
+  static bool smsConfirmationEnabled = false;
+
   /// Solo Android puede leer SMS. iOS lo prohíbe de raíz.
   static bool get isSupported {
+    if (!smsConfirmationEnabled) return false;
     if (kIsWeb) return false;
     try {
       return Platform.isAndroid;

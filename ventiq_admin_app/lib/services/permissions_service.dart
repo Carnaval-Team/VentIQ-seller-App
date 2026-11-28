@@ -800,6 +800,20 @@ class PermissionsService {
 
     /// Etiquetar stock sin lote (código + fecha) en productos es_por_lotes.
     'inventory.assign_lote': [UserRole.gerente, UserRole.supervisor],
+
+    /// Combustibles: «Recibir más» y «Existencia inicial» del isotanque
+    /// (`fn_combustible_recibir_mas` / `fn_combustible_asignar_inicial`).
+    /// El dueño pasa siempre; el servidor vuelve a validar el rol.
+    'inventory.receive_fuel': [UserRole.gerente],
+
+    /// Combustibles: «Mermar» del isotanque
+    /// (`fn_combustible_registrar_merma`, que crea la extracción).
+    'inventory.shrink_fuel': [UserRole.gerente],
+
+    /// Combustibles: «Liquidar» del isotanque
+    /// (`fn_fdi_crear_liquidacion_combustible`, que exige gerente/superadmin).
+    /// El dueño pasa siempre; el servidor vuelve a validar el rol.
+    'inventory.liquidate_fuel': [UserRole.gerente],
     'inventory.view': [
       UserRole.gerente,
       UserRole.supervisor,

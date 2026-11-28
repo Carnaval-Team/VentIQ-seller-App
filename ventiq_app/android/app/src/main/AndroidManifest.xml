@@ -21,11 +21,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Solo SCHEDULE_EXACT_ALARM. USE_EXACT_ALARM está reservado a apps de
+         alarma/reloj y calendario: Google Play rechaza la app si no lo es. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-    
-    <!-- Permisos para instalar APKs (actualizaciones) -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Sin REQUEST_INSTALL_PACKAGES: las actualizaciones las entrega Google
+         Play. Instalar APK desde la propia app es motivo de rechazo. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     
@@ -33,12 +34,10 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
-    <!-- Lectura de SMS para confirmar pagos por transferencia (PAGOxMOVIL).
-         RECEIVE_SMS: escuchar el SMS entrante del banco en tiempo real.
-         READ_SMS: releer el inbox al volver a foreground, como respaldo si
-         Android mató el proceso y el receiver no se disparó. -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Sin RECEIVE_SMS / READ_SMS: Google Play solo concede el grupo SMS a la
+         app de SMS por defecto o a categorías permitidas, y confirmar el pago
+         leyendo el SMS del banco no está entre ellas. La transferencia la
+         confirma el cajero a mano en el cobro. Ver PLAY-STORE.md §1.1. -->
 
     <!-- Cámara y galería para tomar fotos del paquete -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -89,18 +88,6 @@
             </intent-filter>
         </receiver>
         
-        <!-- Receiver de SMS entrantes (another_telephony). El package del
-             receiver conserva el namespace `com.shounakmulay` del paquete
-             original del que este fork deriva. -->
-        <receiver
-            android:name="com.shounakmulay.telephony.sms.IncomingSmsReceiver"
-            android:permission="android.permission.BROADCAST_SMS"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
-
         <!-- FileProvider para compartir archivos APK (Android 7+) -->
         <provider
             android:name="androidx.core.content.FileProvider"
