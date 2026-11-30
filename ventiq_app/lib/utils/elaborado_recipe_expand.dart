@@ -1,8 +1,11 @@
 /// Expansión de recetas anidadas (espejo de
 /// `fn_obtener_ingredientes_recursivos` en Postgres).
 ///
-/// - Solo descompone ingredientes con [esElaborado] = true.
-/// - Un servicio o producto físico como hoja no se descompone.
+/// - Descompone ingredientes elaborados y servicios que tengan receta.
+/// - Un servicio como ingrediente nunca es hoja: con receta se expande
+///   (misma regla que una venta directa — su stock es simbólico) y sin
+///   receta no consume nada, así que tampoco se mide.
+/// - Un producto físico como hoja no se descompone.
 /// - Si un elaborado anidado no tiene receta en [recetas], el resultado
 ///   queda [RecipeExpandResult.incompleto] (no se inventa stock).
 /// - Ciclos y profundidad > [maxNivel] también marcan incompleto.
@@ -45,12 +48,18 @@ class RecipeExpandResult {
 /// Cada fila admite `producto_id` / `id_ingrediente`, `cantidad_necesaria`,
 /// y opcionales `producto_nombre` / `nombre_ingrediente` / `unidad_medida`.
 ///
-/// [idsElaborados]: productos que son elaborados (solo esos se expanden).
+/// [idsElaborados]: productos que son elaborados (se expanden siempre;
+/// sin receta marcan incompleto).
+///
+/// [idsServicios]: productos que son servicios. Un servicio con receta
+/// se expande como un elaborado; sin receta no es hoja ni falla — no
+/// consume inventario (su stock es simbólico).
 RecipeExpandResult expandirReceta({
   required int idProducto,
   required double cantidad,
   required Map<int, List<Map<String, dynamic>>> recetas,
   required Set<int> idsElaborados,
+  Set<int> idsServicios = const {},
   int maxNivel = 10,
 }) {
   if (cantidad <= 0) {
@@ -97,6 +106,14 @@ RecipeExpandResult expandirReceta({
 
       if (idsElaborados.contains(idIng)) {
         walk(idIng, total, nivel + 1, nuevaRuta);
+      } else if (idsServicios.contains(idIng)) {
+        // Servicio como ingrediente: con receta se expande; sin receta
+        // no consume inventario (su stock es simbólico), así que no es
+        // hoja ni bloquea.
+        final sub = recetas[idIng];
+        if (sub != null && sub.isNotEmpty) {
+          walk(idIng, total, nivel + 1, nuevaRuta);
+        }
       } else {
         final acc = acumulado.putIfAbsent(
           idIng,

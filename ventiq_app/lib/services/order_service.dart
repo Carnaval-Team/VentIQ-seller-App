@@ -2096,9 +2096,11 @@ class OrderService extends ChangeNotifier {
       );
 
       if (lineas.isEmpty) {
-        if (hayItemsPagoPendiente) {
-          // Toda la venta quedó como pago pendiente (CxC): no hay pagos que
-          // registrar, es un resultado válido (no un error).
+        final hayItemsConMonto = order.items.any((item) => item.subtotal > 0);
+        if (hayItemsPagoPendiente || !hayItemsConMonto) {
+          // Toda la venta quedó como pago pendiente (CxC) o todos los
+          // productos tienen precio 0 (orden con total 0): no hay pagos
+          // que registrar, es un resultado válido (no un error).
           return {'success': true, 'data': true, 'paymentsRegistered': 0};
         }
         return {

@@ -42,7 +42,9 @@ class PaymentMethodPickerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         title: Text(title),
@@ -90,7 +92,7 @@ class PaymentMethodPickerScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

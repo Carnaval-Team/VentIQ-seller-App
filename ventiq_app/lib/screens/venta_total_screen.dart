@@ -677,7 +677,9 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
             .toList()
           ..sort();
 
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -881,7 +883,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
                     ),
                 ],
               ),
-    );
+    ));
   }
 
   Widget _buildNoActiveTurnoState() {

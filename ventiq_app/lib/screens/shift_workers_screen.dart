@@ -111,7 +111,9 @@ class _ShiftWorkersScreenState extends State<ShiftWorkersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -160,7 +162,7 @@ class _ShiftWorkersScreenState extends State<ShiftWorkersScreen> {
                 ),
               )
               : null,
-    );
+    ));
   }
 
   Widget _buildNoShiftView() {

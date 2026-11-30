@@ -1933,7 +1933,9 @@ class _CierreScreenState extends State<CierreScreen> {
 
     print('🔍 BUILD - _manejaInventario: $_manejaInventario');
 
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       resizeToAvoidBottomInset: true,
       appBar: AppBar(
@@ -2587,7 +2589,7 @@ class _CierreScreenState extends State<CierreScreen> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   /// Texto de "Productos vendidos" para el resumen del cierre.

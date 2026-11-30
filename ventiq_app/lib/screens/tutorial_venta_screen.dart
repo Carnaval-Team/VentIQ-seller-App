@@ -172,7 +172,9 @@ class _TutorialVentaScreenState extends State<TutorialVentaScreen> {
     final bool esUltimo = _indice == _pasos.length - 1;
     final PasoTutorialVenta paso = _pasos[_indice];
 
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.heroGradient.first,
@@ -209,7 +211,7 @@ class _TutorialVentaScreenState extends State<TutorialVentaScreen> {
           _buildPie(esUltimo: esUltimo, paso: paso),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildPaso(PasoTutorialVenta paso, int i) {

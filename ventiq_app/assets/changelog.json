@@ -1,8 +1,62 @@
 ﻿{
-  "current_version": "2.9.1",
-  "build": 854,
+  "current_version": "2.9.3",
+  "build": 856,
   "app_name": "ventiq_app",
   "changelogs": [
+    {
+      "version": "2.9.3",
+      "date": "2026-12-01",
+      "title": "Correcciones menores",
+      "changes": [
+        {
+          "type": "fix",
+          "title": "Servicios y elaborados con cualquier cantidad",
+          "description": "Agregar un servicio o un elaborado a la orden ya no se bloquea por su stock simbólico de 1: se puede pedir cualquier cantidad y la disponibilidad se sigue verificando por sus ingredientes, incluidas recetas anidadas (elaborado dentro de elaborado o con servicios)."
+        },
+        {
+          "type": "fix",
+          "title": "Productos que ya no se confunden con stock",
+          "description": "Si un servicio o elaborado llega a la preorden sin su marca (orden restaurada o caché viejo), ahora se reconoce por su código y se verifica por ingredientes en vez de medirse contra el inventario físico."
+        },
+        {
+          "type": "improvement",
+          "title": "Nada se esconde bajo los botones del sistema",
+          "description": "Las pantallas nuevas respetan el SafeArea: la barra inferior y el botón de crear orden ya no quedan tapados por la barra de gestos o de navegación del teléfono."
+        }
+      ]
+    },
+    {
+      "version": "2.9.2",
+      "date": "2026-11-30",
+      "title": "Correcciones menores",
+      "changes": [
+        {
+          "type": "fix",
+          "title": "Órdenes con total 0 ya se pueden crear",
+          "description": "Los productos con precio 0 ya no bloquean el cobro: el método de pago sigue siendo obligatorio, pero una orden con total 0 pasa sin registrar pagos, online y offline."
+        },
+        {
+          "type": "improvement",
+          "title": "Factura con el formato de administración",
+          "description": "La factura que se exporta desde el detalle de la orden ahora tiene el diseño de las facturas de operación: SKU, denominación, descripción y precios en CUP y USD. Se quitaron la ubicación y la línea de la tasa, y el archivo se llama Factura_Op_<id>_<fecha>.pdf."
+        },
+        {
+          "type": "fix",
+          "title": "Recepción completada desde Caja suma inventario y costo",
+          "description": "Completar una recepción desde la app ahora usa fn_completar_recepcion_operacion: contabiliza el inventario y actualiza el precio de costo. Antes solo marcaba el estado y la mercancía no entraba al stock."
+        },
+        {
+          "type": "improvement",
+          "title": "Aviso de producto agotado flotante",
+          "description": "El aviso aparece arriba, flotante, para que no se pierda mientras se cobra. Desde él se abre el panel de notificaciones."
+        },
+        {
+          "type": "improvement",
+          "title": "Confirmación de cobros por SMS desactivada",
+          "description": "La confirmación de pagos leyendo SMS del banco queda desactivada porque Google Play no concede ese permiso a la app. El resto del cobro funciona igual."
+        }
+      ]
+    },
     {
       "version": "2.9.1",
       "date": "2026-11-24",

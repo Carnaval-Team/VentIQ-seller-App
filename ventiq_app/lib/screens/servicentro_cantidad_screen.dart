@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/payment_method.dart' as pm;
@@ -351,7 +351,9 @@ class _ServicentroCantidadScreenState extends State<ServicentroCantidadScreen> {
     final theme = Theme.of(context);
     final hasPayment = _selectedPayment != null;
 
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: Text(_fuel.denominacion),
         backgroundColor: _accent,
@@ -465,7 +467,7 @@ class _ServicentroCantidadScreenState extends State<ServicentroCantidadScreen> {
           ],
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildPaymentSelector(ThemeData theme, bool hasPayment) {

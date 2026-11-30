@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../services/admin_inventory_service.dart';
 import '../../theme/ventiq_home_theme.dart';
@@ -41,7 +41,9 @@ class _AdminStockScreenState extends State<AdminStockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Stock'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -107,6 +109,6 @@ class _AdminStockScreenState extends State<AdminStockScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

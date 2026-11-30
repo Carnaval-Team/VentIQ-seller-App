@@ -121,6 +121,58 @@ void main() {
     expect(r.motivo!.toLowerCase(), contains('ciclo'));
   });
 
+  test('servicio como ingrediente con receta: se expande hasta las hojas', () {
+    // Plato (1) = 1× Servicio barra (5) + 1× Pan (6);
+    // Servicio barra = 2× Vaso (7)
+    final r = expandirReceta(
+      idProducto: 1,
+      cantidad: 3,
+      recetas: {
+        1: [
+          fila(5, 1, nombre: 'Servicio barra'),
+          fila(6, 1, nombre: 'Pan'),
+        ],
+        5: [fila(7, 2, nombre: 'Vaso')],
+      },
+      idsElaborados: {1},
+      idsServicios: {5},
+    );
+    expect(r.incompleto, isFalse);
+    expect(r.hojas, hasLength(2));
+    // 3 platos × 1 servicio × 2 vasos = 6
+    expect(
+      r.hojas.firstWhere((h) => h.idIngrediente == 7).cantidad,
+      closeTo(6, 1e-9),
+    );
+    expect(
+      r.hojas.firstWhere((h) => h.idIngrediente == 6).cantidad,
+      closeTo(3, 1e-9),
+    );
+    // El servicio no aparece como hoja aunque su stock simbólico sea 1
+    expect(r.hojas.any((h) => h.idIngrediente == 5), isFalse);
+  });
+
+  test('servicio como ingrediente sin receta: no consume ni bloquea', () {
+    // Plato (1) = 1× Servicio mesa (8) + 1× Arroz (9); el servicio no
+    // tiene receta: no es hoja (no se descuenta su stock simbólico) ni
+    // marca incompleto.
+    final r = expandirReceta(
+      idProducto: 1,
+      cantidad: 5,
+      recetas: {
+        1: [
+          fila(8, 1, nombre: 'Servicio mesa'),
+          fila(9, 1, nombre: 'Arroz'),
+        ],
+      },
+      idsElaborados: {1},
+      idsServicios: {8},
+    );
+    expect(r.incompleto, isFalse);
+    expect(r.hojas.single.idIngrediente, 9);
+    expect(r.hojas.single.cantidad, closeTo(5, 1e-9));
+  });
+
   test('agrega el mismo físico si aparece por dos ramas', () {
     final r = expandirReceta(
       idProducto: 1,

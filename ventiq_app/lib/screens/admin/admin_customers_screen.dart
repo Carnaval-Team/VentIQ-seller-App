@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../services/admin_inventory_service.dart';
 import '../../theme/ventiq_home_theme.dart';
@@ -65,7 +65,9 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Clientes'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -137,6 +139,6 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

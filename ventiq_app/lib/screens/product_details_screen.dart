@@ -1416,7 +1416,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
         body: Center(child: CircularProgressIndicator()),
       );
     }
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       body: Column(
         children: [
@@ -1775,7 +1777,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _selectorMoneda() {
@@ -3967,7 +3969,16 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
               ? selectedQuantity
               : variantQuantities.values.fold<double>(0, (s, v) => s + v);
 
-      if (idPresPreview != null &&
+      // Servicios y elaborados llevan stock simbólico en inventario (1 para
+      // servicios, lo que quede producido en elaborados): no es un límite
+      // vendible. Su disponibilidad real la fijan los ingredientes, que se
+      // verifican en la preorden expandiendo la receta (un elaborado cuyo
+      // ingrediente es otro elaborado o servicio se desenvuelve hasta las
+      // hojas). El chequeo de desarme trataría ese saldo como stock real y
+      // bloquearía cantidades > 1, así que aquí se omite.
+      if (!currentProduct.esServicio &&
+          !currentProduct.esElaborado &&
+          idPresPreview != null &&
           idUbicPreview != null &&
           cantidadPreview > 0) {
         // ══════════════════════════════════════════════════════════════════

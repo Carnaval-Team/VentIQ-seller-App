@@ -1886,7 +1886,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       fallbackRate: _orderFallbackRate(order),
                     );
 
-                return Scaffold(
+                return SafeArea(
+                  top: false,
+                  child: Scaffold(
                   backgroundColor: VentiqHomeTheme.surface,
                   appBar: AppBar(
                     backgroundColor: VentiqHomeTheme.primary,
@@ -2713,7 +2715,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       const SizedBox(height: 24),
                     ],
                   ),
-                );
+                ),
+        );
               },
             ),
       ),

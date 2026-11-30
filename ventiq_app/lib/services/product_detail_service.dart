@@ -927,6 +927,7 @@ class ProductDetailService {
         cantidad: 1,
         recetas: index.recetas,
         idsElaborados: index.elaborados,
+        idsServicios: index.servicios,
       );
       if (expand.incompleto) {
         if (exigirAlmacen) {
@@ -1061,6 +1062,7 @@ class ProductDetailService {
       cantidad: 1,
       recetas: index.recetas,
       idsElaborados: index.elaborados,
+      idsServicios: index.servicios,
     );
     if (expand.incompleto) {
       if (exigirAlmacen) {
@@ -1133,10 +1135,12 @@ class ProductDetailService {
   Future<({
     Map<int, List<Map<String, dynamic>>> recetas,
     Set<int> elaborados,
+    Set<int> servicios,
     Map<int, Map<String, dynamic>> metaHojas,
   })> _cargarRecetasOnlineParaExpandir(int rootId) async {
     final recetas = <int, List<Map<String, dynamic>>>{};
     final elaborados = <int>{};
+    final servicios = <int>{};
     final metaHojas = <int, Map<String, dynamic>>{};
     final pendientes = <int>{rootId};
 
@@ -1169,8 +1173,14 @@ class ProductDetailService {
         final idIng = (item['id_ingrediente'] as num?)?.toInt();
         if (idIng == null) continue;
         final esElab = producto['es_elaborado'] == true;
+        final esServ = producto['es_servicio'] == true;
         if (esElab) {
           elaborados.add(idIng);
+          if (!recetas.containsKey(idIng)) pendientes.add(idIng);
+        } else if (esServ) {
+          // Servicio como ingrediente: se expande solo si tiene receta;
+          // se encola para averiguarlo. Sin receta no consume nada.
+          servicios.add(idIng);
           if (!recetas.containsKey(idIng)) pendientes.add(idIng);
         } else {
           metaHojas[idIng] = {
@@ -1191,16 +1201,23 @@ class ProductDetailService {
       recetas[id] = filas;
     }
 
-    return (recetas: recetas, elaborados: elaborados, metaHojas: metaHojas);
+    return (
+      recetas: recetas,
+      elaborados: elaborados,
+      servicios: servicios,
+      metaHojas: metaHojas,
+    );
   }
 
   Future<({
     Map<int, List<Map<String, dynamic>>> recetas,
     Set<int> elaborados,
+    Set<int> servicios,
     Map<int, Map<String, dynamic>> metaHojas,
   })> _cargarRecetasOfflineParaExpandir(int rootId) async {
     final recetas = <int, List<Map<String, dynamic>>>{};
     final elaborados = <int>{};
+    final servicios = <int>{};
     final metaHojas = <int, Map<String, dynamic>>{};
 
     final offline = await _userPrefs.getOfflineData();
@@ -1216,6 +1233,7 @@ class ProductDetailService {
           final id = (prod['id'] as num?)?.toInt();
           if (id == null) continue;
           final esElab = prod['es_elaborado'] == true;
+          if (prod['es_servicio'] == true) servicios.add(id);
           catalogFlags[id] = esElab;
           if (esElab) elaborados.add(id);
           final detalle = prod['detalles_completos'];
@@ -1252,13 +1270,14 @@ class ProductDetailService {
     final cachedRecipes = await ProductRecipeCacheService().loadRecipes({
       rootId,
       ...elaborados,
+      ...servicios,
     });
     for (final e in cachedRecipes.entries) {
       catalogRecipes.putIfAbsent(e.key, () => e.value);
       elaborados.add(e.key);
     }
 
-    // BFS: asegurar recetas de elaborados anidados referenciados.
+    // BFS: asegurar recetas de elaborados y servicios anidados referenciados.
     final pendientes = <int>{rootId};
     final vistos = <int>{};
     while (pendientes.isNotEmpty) {
@@ -1278,6 +1297,12 @@ class ProductDetailService {
         if (esElab) {
           elaborados.add(idIng);
           if (!vistos.contains(idIng)) pendientes.add(idIng);
+        } else if (servicios.contains(idIng) &&
+            !vistos.contains(idIng) &&
+            catalogRecipes.containsKey(idIng)) {
+          // Servicio como ingrediente: solo se expande si el catálogo
+          // offline tiene su receta; sin ella no consume nada.
+          pendientes.add(idIng);
         }
       }
     }
@@ -1287,7 +1312,12 @@ class ProductDetailService {
       recetas[rootId] = catalogRecipes[rootId]!;
     }
 
-    return (recetas: recetas, elaborados: elaborados, metaHojas: metaHojas);
+    return (
+      recetas: recetas,
+      elaborados: elaborados,
+      servicios: servicios,
+      metaHojas: metaHojas,
+    );
   }
 
   /// Cadena de presentaciones de cada ingrediente, en UNA sola consulta.

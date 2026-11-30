@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/admin_inventory_service.dart';
@@ -276,7 +276,9 @@ class _AdminTransferScreenState extends State<AdminTransferScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Transferencia'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -491,6 +493,6 @@ class _AdminTransferScreenState extends State<AdminTransferScreen> {
                   ),
                 ],
               ),
-    );
+    ));
   }
 }

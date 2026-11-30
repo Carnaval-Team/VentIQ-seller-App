@@ -369,16 +369,22 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
   @override
   Widget build(BuildContext context) {
     if (_checkingShift) {
-      return Scaffold(
-        backgroundColor: VentiqHomeTheme.surface,
-        body: Center(child: CircularProgressIndicator()),
+      return SafeArea(
+        top: false,
+        child: Scaffold(
+          backgroundColor: VentiqHomeTheme.surface,
+          body: Center(child: CircularProgressIndicator()),
+        ),
       );
     }
 
     if (!_hasOpenShift) {
-      return Scaffold(
-        backgroundColor: VentiqHomeTheme.surface,
-        body: Center(child: Text('No tiene un turno abierto')),
+      return SafeArea(
+        top: false,
+        child: Scaffold(
+          backgroundColor: VentiqHomeTheme.surface,
+          body: Center(child: Text('No tiene un turno abierto')),
+        ),
       );
     }
 

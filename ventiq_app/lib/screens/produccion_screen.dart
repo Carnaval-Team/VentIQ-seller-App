@@ -279,7 +279,9 @@ class _ProduccionScreenState extends State<ProduccionScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -337,7 +339,7 @@ class _ProduccionScreenState extends State<ProduccionScreen>
           Expanded(child: _cuerpo()),
         ],
       ),
-    );
+    ));
   }
 
   String _subtitulo() {

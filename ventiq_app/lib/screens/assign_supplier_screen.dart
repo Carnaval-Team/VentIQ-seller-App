@@ -161,7 +161,9 @@ class _AssignSupplierScreenState extends State<AssignSupplierScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: const Color(0xFF4A90E2),
       appBar: AppBar(
         backgroundColor: const Color(0xFF4A90E2),
@@ -480,6 +482,6 @@ class _AssignSupplierScreenState extends State<AssignSupplierScreen> {
                     ],
                   ),
       ),
-    );
+    ));
   }
 }

@@ -199,7 +199,9 @@ class _CierrePendienteDetalleScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: const Color(0xFFF3F4F6),
       appBar: AppBar(
         title: const Text('Cierre guardado'),
@@ -223,7 +225,7 @@ class _CierrePendienteDetalleScreenState
                       'No hay un cierre de turno guardado pendiente de sincronizar.',
                     )
                   : _buildBody(),
-    );
+    ));
   }
 
   Widget _centeredMessage(String text) {

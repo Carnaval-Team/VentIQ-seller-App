@@ -1118,7 +1118,9 @@ class _AperturaScreenState extends State<AperturaScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -1533,7 +1535,7 @@ class _AperturaScreenState extends State<AperturaScreen>
                   ),
                 ),
               ),
-    );
+    ));
   }
 
   Widget _buildExistingOpenTurnoView() {
