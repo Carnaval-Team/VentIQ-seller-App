@@ -1,9 +1,51 @@
 {
-  "current_version": "2.9.9",
-  "build": 298,
+  "current_version": "3.0.0",
+  "build": 299,
 
   "app_name": "ventiq_admin",
   "changelogs": [
+    {
+      "version": "3.0.0",
+      "date": "2026-11-30",
+      "title": "Combustibles por isotanque, alta de tienda guiada y compras con costo real",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Combustibles por isotanque",
+          "description": "Nueva pestaña Combustibles en Inventario: cada compra de combustible se asigna a un isotanque, se puede recibir más, registrar mermas, asignar la existencia inicial y liquidar por tanque. Se muestra el descuadre entre el tanque y el inventario cuando no coinciden."
+        },
+        {
+          "type": "feature",
+          "title": "Alta de tienda guiada y Go Live",
+          "description": "Quien crea la tienda queda como Dueño. Un checklist flotante guía los pasos de activación (almacén, productos, quién cobra en la caja…) con tutorial paso a paso, y la pantalla Go Live confirma cuándo la tienda está lista para vender."
+        },
+        {
+          "type": "feature",
+          "title": "Aviso de producto agotado",
+          "description": "Cuando un producto se agota aparece un aviso flotante arriba, con su propio color, para que no se pierda entre otros mensajes. Desde él se abre el panel de notificaciones."
+        },
+        {
+          "type": "improvement",
+          "title": "Operaciones de venta por moneda",
+          "description": "En Operaciones, los totales y los precios de cada línea se muestran en su moneda nativa (CUP, USD, …) en lugar de un único total mezclado."
+        },
+        {
+          "type": "fix",
+          "title": "Importación de productos desde Excel con subcategoría",
+          "description": "La importación exige categoría y subcategoría y vincula los productos a la subcategoría elegida. Antes quedaban sin subcategoría válida y no aparecían en los listados."
+        },
+        {
+          "type": "improvement",
+          "title": "Nuevo login y menú lateral más rápido",
+          "description": "Login rediseñado con el logo de Inventtia y el fondo de la tienda en web. El menú lateral se abre por la derecha y carga las opciones permitidas al iniciar sesión o cambiar de tienda."
+        },
+        {
+          "type": "fix",
+          "title": "Almacenes con al menos una zona",
+          "description": "Al crear un almacén es obligatorio agregar al menos un layout (zona), para que pueda recibir inventario."
+        }
+      ]
+    },
     {
       "version": "2.9.9",
       "date": "2026-11-25",

@@ -54,6 +54,8 @@ class AuthService {
             await UserPreferencesService().updateAccessToken(
               session.accessToken,
               expiresAt: session.expiresAt,
+              userId: session.user.id,
+              email: session.user.email,
             );
           }
           await PermissionsService().initializeSessionPermissions();
@@ -151,6 +153,8 @@ class AuthService {
             await UserPreferencesService().updateAccessToken(
               session.accessToken,
               expiresAt: session.expiresAt,
+              userId: session.user.id,
+              email: session.user.email,
             );
           }
         });
@@ -184,6 +188,8 @@ class AuthService {
       await prefs.updateAccessToken(
         session.accessToken,
         expiresAt: session.expiresAt,
+        userId: session.user.id,
+        email: session.user.email,
       );
     }
     await PermissionsService().initializeSessionPermissions();

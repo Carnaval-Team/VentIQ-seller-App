@@ -105,3 +105,8 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - `fn_fdi_repartir_ganancia` solo exige dueño y porcentajes al 100 % cuando hay retirada > 0. La salida por retirada 0 va antes de esas validaciones (`sql_updates/fix_fdi_reparto_ganancia_retirada_cero.sql`); si se restaura el cuerpo viejo, una liquidación que solo deposita al fondo vuelve a fallar.
 - El stock de combustible anterior a esta función no tiene isotanque: mientras no se use «Asignar existencia inicial», el card muestra descuadre. Es esperado.
 - Verificación desde `ventiq_admin_app`: `flutter test --no-pub test/combustible_producto_test.dart test/combustible_compra_form_test.dart test/combustible_recepcion_test.dart test/combustible_tab_test.dart test/combustible_acciones_test.dart test/combustible_liquidacion_test.dart test/combustible_sql_contract_test.dart test/app_compile_test.dart`. En `newa`, `lib/sql/combustible/verify.sql` (76 cheques de solo lectura). El E2E manual está en `docs/planes/combustibles/E2E.md`.
+
+## Importación de productos desde Excel (Admin)
+
+- La categoría y la subcategoría son obligatorias en `ExcelImportScreen`; si la categoría solo tiene subcategorías ocultas se usan esas. `ExcelImportService` envía `id_subcategoria` a `bulk_import_productos_excel`, que la vincula en `app_dat_productos_subcategorias` si pertenece a `id_categoria` (si no viene, usa la primera subcategoría de la categoría). Los productos existentes no se modifican. Migración: `sql_updates/fix_bulk_import_subcategoria.sql`, que parte del cuerpo de main del 2026-11-30. No asumir que está desplegada.
+

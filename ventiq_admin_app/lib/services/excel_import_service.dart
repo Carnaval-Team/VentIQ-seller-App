@@ -521,6 +521,7 @@ class ExcelImportService {
               'denominacion': denominacion,
               'sku': productData['sku'],
               'id_categoria': productData['id_categoria'],
+              'id_subcategoria': productData['id_subcategoria'],
               'descripcion': productData['descripcion'],
               'denominacion_corta': productData['denominacion_corta'],
               'nombre_comercial': productData['nombre_comercial'],
@@ -994,6 +995,9 @@ class ExcelImportService {
     }
     if (!productData.containsKey('id_categoria')) {
       throw Exception('Categoría es obligatoria');
+    }
+    if (productData['id_subcategoria'] == null) {
+      throw Exception('Subcategoría es obligatoria');
     }
 
     // ✅ NUEVO: Generar SKU automáticamente si no está disponible

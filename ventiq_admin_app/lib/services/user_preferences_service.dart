@@ -104,8 +104,19 @@ class UserPreferencesService {
   /// [expiresAt] es epoch en **segundos** (como `Session.expiresAt`). Si es
   /// null se usa un margen de 24h solo como respaldo de preferencias; la
   /// fuente de verdad de la sesión sigue siendo Supabase.
-  Future<void> updateAccessToken(String accessToken, {int? expiresAt}) async {
+  Future<void> updateAccessToken(
+    String accessToken, {
+    int? expiresAt,
+    String? userId,
+    String? email,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
+    if (userId != null && userId.isNotEmpty) {
+      await prefs.setString(_userIdKey, userId);
+    }
+    if (email != null && email.isNotEmpty) {
+      await prefs.setString(_userEmailKey, email);
+    }
     await prefs.setString(_accessTokenKey, accessToken);
     await prefs.setInt(
       _tokenExpiryKey,
