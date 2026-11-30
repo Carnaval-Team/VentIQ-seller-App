@@ -437,7 +437,7 @@ function closeDownloadModal() {
 function downloadApp(platform) {
     if (platform === 'android-seller') {
         showNotification('Descarga iniciada', 'La descarga del APK de Inventtia Vendedor comenzará en breve.', 'success');
-        window.open('https://vsieeihstajlrdvpuooh.supabase.co/storage/v1/object/public/apk/vendedor%20cuba.apk', '_blank');
+        window.open('https://vsieeihstajlrdvpuooh.supabase.co/storage/v1/object/public/apk/inventtia%20caja.apk', '_blank');
     } else if (platform === 'android-admin') {
         showNotification('Descarga iniciada', 'La descarga del APK de Inventtia Admin comenzará en breve.', 'success');
         window.open('https://vsieeihstajlrdvpuooh.supabase.co/storage/v1/object/public/apk/vendedor%20admin.apk', '_blank');
