@@ -16,11 +16,12 @@ las fuentes oficiales para reconfirmar antes de subir.
 | Versión | 2.9.1 (versionCode **854**) | 2.9.8 (versionCode **297**) |
 | `targetSdk` | **36** (Android 16) ✅ | 36 ✅ |
 | `minSdk` | 24 (Android 7.0) | 24 |
-| AAB firmado | `deliverables/play/inventtia-caja-2.9.1+854.aab` (86,5 MB) | `deliverables/play/inventtia-gestion-2.9.8+297.aab` (111,6 MB) |
+| AAB firmado | `deliverables/play/inventtia-caja-2.9.1+854.aab` (86,4 MB) | `deliverables/play/inventtia-gestion-2.9.8+297.aab` |
 | Firma | `keystores/ventiq-caja-upload.jks` · CN=Inventtia / OU=Inventtia Caja | `keystores/ventiq-gestion-upload.jks` · OU=Inventtia Gestion |
 | SHA-256 del AAB | ver `deliverables/play/CHECKSUMS.sha256` | ídem |
+| Permisos restringidos | ✅ ninguno (`SMS`, `REQUEST_INSTALL_PACKAGES`, `USE_EXACT_ALARM` fuera) | ✅ ninguno (`USE_EXACT_ALARM` fuera) |
 | Alineación 16 KB | ✅ arm64 y x86_64 alineadas (solo `libbarhopper_v3.so` de armeabi-v7a queda 4 KB, y eso no aplica a 64 bits) | ✅ ídem |
-| Probado en Android 16 | ✅ instala y arranca (login visible, sin crash) | ✅ instala y arranca (login en español, sin crash) |
+| Probado en Android 16 | ✅ instala, arranca y no pide permisos restringidos (build final de permisos) | ✅ instala y arranca (login en español, sin crash) |
 | Página web de la app | `ventiq_landing/play/caja.html` | `ventiq_landing/play/gestion.html` |
 
 Lo que ya está hecho y no hay que repetir: keystores creadas, `key.properties` en su sitio
@@ -377,6 +378,34 @@ Verificar que el AAB que vas a subir está firmado con la clave correcta:
 # debe decir: Signed by "CN=Inventtia, OU=Inventtia Caja, ..."
 ```
 
+### 9.1 Incidente: las upload keys estuvieron en el repositorio
+
+El **2026-11-30** se detectó `keystores.rar` versionado en el repo (commit `5fb541b2`,
+publicado en `origin/multimoneda`). Contenía las dos keystores y `CREDENCIALES.txt` con las
+contraseñas en claro.
+
+Qué se hizo:
+
+- Se sacó del índice con `git rm --cached` y se commiteó la baja (`c2213b39`).
+- Se añadió `keystores.*` a `.gitignore` para que no vuelva a colarse un comprimido.
+- El archivo local se movió a `keystores/` (ignorado).
+
+Qué **no** se puede deshacer: el archivo sigue en el historial y ya viajó al remoto. Decisión
+tomada (2026-11-30): **no rotar las claves** para no invalidar el zip que ya circula entre
+los desarrolladores.
+
+Consecuencia asumida, con los ojos abiertos:
+
+- Cualquiera con acceso al repositorio (o a una copia de él) tiene la upload key y su
+  contraseña. No puede subir nada a Play Console sin la cuenta, pero **sí puede firmar un APK
+  que Android aceptará como actualización legítima** de las apps que distribuyes por tu web.
+  Esto no afecta a quien instale desde Google Play: ahí manda la clave de firma de Play.
+- Antes de publicar en Play, valora rotar: regenerar keystores, actualizar los dos
+  `key.properties` y recompilar los AAB. No hay trámite con Google mientras Play App Signing
+  no esté activo; solo hay que repartir el zip nuevo.
+- Si algún día quieres borrarlo del historial: `git filter-repo` o BFG + force-push, y todo
+  el equipo tiene que volver a clonar. Es una operación de una sola vez, no urgente ahora.
+
 ---
 
 ## 10. Subida y tracks
@@ -401,8 +430,8 @@ Reglas del AAB que Play no perdona:
 
 ## 11. Checklist final antes de pulsar "Enviar para revisión"
 
-- [ ] `READ_SMS`, `RECEIVE_SMS`, `REQUEST_INSTALL_PACKAGES`, `USE_EXACT_ALARM` fuera de los manifiestos
-- [ ] `flutter build appbundle --release` tras esos cambios → AAB nuevo
+- [x] `READ_SMS`, `RECEIVE_SMS`, `REQUEST_INSTALL_PACKAGES`, `USE_EXACT_ALARM` fuera de los manifiestos
+- [x] `flutter build appbundle --release` tras esos cambios → AAB nuevo en `deliverables/play/`
 - [ ] Instalado y probado en un Android 12+ real, no solo en emulador
 - [ ] Credenciales demo cargadas en *App access*
 - [ ] Política de privacidad y borrado de cuenta: URLs responden 200
