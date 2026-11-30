@@ -147,10 +147,43 @@ Matices que conviene tener claros:
 | Campo | Caja | Gestión |
 |---|---|---|
 | Nombre de la app (≤30) | `Inventtia Caja` | `Inventtia Gestión` |
+| **Nombre del paquete** | `com.inventtia.caja` | `com.inventtia.gestion` |
 | Idioma predeterminado | Español (Latinoamérica) o España | ídem |
 | Tipo | Aplicación | Aplicación |
 | Gratis / de pago | **Gratis** | **Gratis** |
 | Declaraciones | Acepta las de Play (EE. UU. export laws, etc.) | ídem |
+
+### 3.1 El nombre del paquete: lo más delicado de este paso
+
+Play lo llama también *package name*, *application ID* o "nombre de paquete de app". Es lo
+que identifica la app en la tienda y en el dispositivo:
+
+```
+https://play.google.com/store/apps/details?id=com.inventtia.caja
+https://play.google.com/store/apps/details?id=com.inventtia.gestion
+```
+
+Reglas que no se pueden saltar:
+
+- **Es permanente.** Una vez creada la app, el paquete no se puede cambiar. Tampoco se puede
+  reutilizar en otra app. Si te equivocas aquí, hay que crear la app de cero, con otro
+  paquete, y no puedes migrar las instalaciones.
+- **Tiene que coincidir exactamente** con el `applicationId` del AAB. Los dos ya lo llevan:
+  `com.inventtia.caja` y `com.inventtia.gestion`. Si Play te dice "el paquete no coincide con
+  el del AAB", es que subiste otra build.
+- **`com.example.*` no vale.** El proyecto estaba en `com.example.ventiq_app` /
+  `com.example.ventiq_admin_app`; ya se cambió. Play rechaza los paquetes de ejemplo.
+- **Se escribe en minúsculas, sin guiones y con al menos dos puntos** (`com.miempresa.app`).
+- **Registro obligatorio (verificación de desarrollador):** desde el 30/09/2026 Play exige
+  registrar el paquete. Al crear la app suele auto-registrarse; si te pide demostrar que
+  controlas la clave de firma, se sube el **APK firmado** de esa app y Play muestra el
+  SHA-256 del certificado. Los tienes en `keystores/CREDENCIALES.txt`:
+  - Caja → `75:71:B2:86:…:2B:DB`
+  - Gestión → `10:5D:C8:29:…:9B:BD:27`
+
+  Si además pide el archivo `assets/adi-registration.properties`, se crea con el snippet que
+  da la consola, se coloca en `android/app/src/main/assets/` y se recompila el APK **solo
+  para esa prueba** (ese archivo no debe ir en el AAB que publiques).
 
 > La app es gratis y sin compras dentro de la app: el cobro va por suscripción de la suite
 > fuera de Play. Eso te deja fuera del requisito de Play Billing. **No añadas IAP** sin
