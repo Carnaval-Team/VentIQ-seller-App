@@ -1223,9 +1223,14 @@ class _CierreScreenState extends State<CierreScreen> {
                 constraints.maxHeight.isFinite
                     ? constraints.maxHeight
                     : MediaQuery.sizeOf(context).height;
-            return SizedBox(
-              height: maxHeight,
-              child: _buildInventoryCountModal(),
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SizedBox(
+                height: maxHeight,
+                child: _buildInventoryCountModal(),
+              ),
             );
           },
         );
