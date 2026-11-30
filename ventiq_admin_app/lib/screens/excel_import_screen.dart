@@ -1091,11 +1091,15 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
     }
   }
 
+  bool get _hasCategoryAndSubcategory =>
+      _defaultValues['id_categoria'] != null &&
+      _defaultValues['id_subcategoria'] != null;
+
   Future<void> _startImport() async {
     if (_selectedFile == null || _finalColumnMapping.isEmpty) return;
     
     // Validar que se haya seleccionado categoría/subcategoría (OBLIGATORIO)
-    if (!_defaultValues.containsKey('id_categoria') || _defaultValues['id_categoria'] == null) {
+    if (!_hasCategoryAndSubcategory) {
       _showError('Debe seleccionar una Categoría y Subcategoría para todos los productos');
       return;
     }
@@ -1382,9 +1386,8 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
         return _selectedFile != null; // Permitir análisis si hay archivo
       case 2:
         // Validar que haya mapeo de columnas Y que se haya seleccionado categoría/subcategoría
-        final hasCategorySelected = _defaultValues.containsKey('id_categoria') && 
-                                     _defaultValues['id_categoria'] != null;
-        return (_finalColumnMapping.isNotEmpty || _defaultValues.isNotEmpty) && hasCategorySelected;
+        return (_finalColumnMapping.isNotEmpty || _defaultValues.isNotEmpty) &&
+            _hasCategoryAndSubcategory;
       case 3:
         return true;
       default:
@@ -1394,11 +1397,9 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
 
   void _proceedToNextStep(int currentStep) {
     // Validar categoría antes de avanzar desde el paso 2 (mapeo de columnas)
-    if (currentStep == 2) {
-      if (!_defaultValues.containsKey('id_categoria') || _defaultValues['id_categoria'] == null) {
-        _showError('Debe seleccionar una Categoría y Subcategoría antes de continuar');
-        return;
-      }
+    if (currentStep == 2 && !_hasCategoryAndSubcategory) {
+      _showError('Debe seleccionar una Categoría y Subcategoría antes de continuar');
+      return;
     }
     // Ya no es necesario analizar aquí porque se hace automáticamente al seleccionar archivo
     setState(() => _currentStep = currentStep + 1);
@@ -1997,27 +1998,28 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
         final isSubcategorySelected = selectedSubcategory.isNotEmpty;
 
         if (subcategories.isEmpty) {
-          // Si no hay subcategorías, usar la categoría padre automáticamente
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (_defaultValues[field] != categoryId) {
-              setState(() {
-                _defaultValues[field] = categoryId;
-              });
-            }
-          });
-
           return Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.blue.withOpacity(0.1),
-              border: Border.all(color: Colors.blue.withOpacity(0.3)),
+              color: Colors.red.withOpacity(0.1),
+              border: Border.all(color: Colors.red.withOpacity(0.3)),
               borderRadius: BorderRadius.circular(8),
             ),
             child: const Text(
-              'Sin subcategorías - usando categoría principal',
-              style: TextStyle(color: Colors.blue, fontSize: 12),
+              'Esta categoría no tiene subcategorías. Cree una subcategoría o elija otra categoría: sin subcategoría los productos no se muestran.',
+              style: TextStyle(color: Colors.red, fontSize: 12),
             ),
           );
+        }
+
+        if (subcategories.length == 1 && !isSubcategorySelected) {
+          final unicaId = subcategories.first['id'] as int?;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || unicaId == null) return;
+            if (_selectedMainCategoryId != categoryId) return;
+            if (_defaultValues['id_subcategoria'] == unicaId) return;
+            setState(() => _defaultValues['id_subcategoria'] = unicaId);
+          });
         }
 
         return DropdownButtonFormField<int>(
@@ -2320,7 +2322,13 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
     }
 
     try {
-      final subcategories = await ProductService.getSubcategorias(categoryId);
+      var subcategories = await ProductService.getSubcategorias(categoryId);
+      if (subcategories.isEmpty) {
+        subcategories = await ProductService.getSubcategorias(
+          categoryId,
+          soloVisibles: false,
+        );
+      }
       _subcategoriesCache[categoryId] = subcategories;
       return subcategories;
     } catch (e) {
