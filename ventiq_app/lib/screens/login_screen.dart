@@ -929,7 +929,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       body: Stack(
         children: [
           // Solid blue background
@@ -1198,7 +1200,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

@@ -1017,9 +1017,14 @@ class _AperturaScreenState extends State<AperturaScreen>
                 constraints.maxHeight.isFinite
                     ? constraints.maxHeight
                     : MediaQuery.sizeOf(context).height;
-            return SizedBox(
-              height: maxHeight,
-              child: _buildInventoryCountModal(),
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SizedBox(
+                height: maxHeight,
+                child: _buildInventoryCountModal(),
+              ),
             );
           },
         );
@@ -1118,7 +1123,9 @@ class _AperturaScreenState extends State<AperturaScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -1533,7 +1540,7 @@ class _AperturaScreenState extends State<AperturaScreen>
                   ),
                 ),
               ),
-    );
+    ));
   }
 
   Widget _buildExistingOpenTurnoView() {

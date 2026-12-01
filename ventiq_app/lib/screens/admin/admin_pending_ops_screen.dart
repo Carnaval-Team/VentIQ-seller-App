@@ -214,7 +214,9 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Ops / movimientos'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -371,6 +373,6 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
                   ),
                 ],
               ),
-    );
+    ));
   }
 }

@@ -197,7 +197,9 @@ class _WiFiPrintersScreenState extends State<WiFiPrintersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -302,7 +304,7 @@ class _WiFiPrintersScreenState extends State<WiFiPrintersScreen> {
                   ),
                 ],
               ),
-    );
+    ));
   }
 
   Widget _buildEmptyState() {

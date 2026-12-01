@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/admin_inventory_service.dart';
@@ -486,7 +486,9 @@ class _AdminReceptionScreenState extends State<AdminReceptionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Recepción'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -754,6 +756,6 @@ class _AdminReceptionScreenState extends State<AdminReceptionScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

@@ -246,7 +246,9 @@ class _AdminPrepareOfflineScreenState extends State<AdminPrepareOfflineScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Preparar dispositivo offline'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -375,7 +377,7 @@ class _AdminPrepareOfflineScreenState extends State<AdminPrepareOfflineScreen> {
                   ),
                 ],
               ),
-    );
+    ));
   }
 
   Widget _buildSellerTile(Map<String, dynamic> seller) {

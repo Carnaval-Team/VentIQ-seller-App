@@ -572,7 +572,9 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       body: Container(
         decoration: const BoxDecoration(color: VentiqHomeTheme.primary),
         child: Center(
@@ -612,6 +614,6 @@ class _SplashScreenState extends State<SplashScreen> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

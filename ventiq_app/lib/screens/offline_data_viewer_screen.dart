@@ -149,7 +149,9 @@ class _OfflineDataViewerScreenState extends State<OfflineDataViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Datos Offline'),
         actions: [
@@ -191,7 +193,7 @@ class _OfflineDataViewerScreenState extends State<OfflineDataViewerScreen> {
                   ..._sections.map(_buildSectionTile),
                 ],
               ),
-    );
+    ));
   }
 
   /// Tarjeta de diagnóstico del desfasaje de reloj vs. servidor, para poder

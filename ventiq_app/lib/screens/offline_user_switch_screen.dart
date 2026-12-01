@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/device_offline_prep_service.dart';
@@ -128,7 +128,9 @@ class _OfflineUserSwitchScreenState extends State<OfflineUserSwitchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Elegir usuario'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -240,6 +242,6 @@ class _OfflineUserSwitchScreenState extends State<OfflineUserSwitchScreen> {
                   ],
                 ),
               ),
-    );
+    ));
   }
 }

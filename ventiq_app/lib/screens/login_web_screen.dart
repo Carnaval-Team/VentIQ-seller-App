@@ -293,7 +293,9 @@ class _LoginWebScreenState extends State<LoginWebScreen> {
     final isLargeScreen = screenSize.width > 1200;
     final cardWidth = isLargeScreen ? 500.0 : screenSize.width * 0.9;
 
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       body: Container(
         width: double.infinity,
         height: double.infinity,
@@ -589,6 +591,6 @@ class _LoginWebScreenState extends State<LoginWebScreen> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

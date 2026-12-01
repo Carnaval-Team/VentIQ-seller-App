@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../services/admin_ticket_printer_service.dart';
 import '../../services/auto_sync_service.dart';
@@ -211,7 +211,9 @@ class _AdminTurnosOfflineScreenState extends State<AdminTurnosOfflineScreen> {
   Widget build(BuildContext context) {
     final canSync = _turnos.isNotEmpty && !_loading && !_syncing;
 
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Cuadres offline'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -364,7 +366,7 @@ class _AdminTurnosOfflineScreenState extends State<AdminTurnosOfflineScreen> {
                   ),
                 ],
               ),
-    );
+    ));
   }
 
   void _showDetail(Map<String, dynamic> turno, Map<String, dynamic> cuadre) {

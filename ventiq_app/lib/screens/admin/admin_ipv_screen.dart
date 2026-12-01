@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../services/admin_inventory_service.dart';
@@ -132,7 +132,9 @@ class _AdminIpvScreenState extends State<AdminIpvScreen> {
       (s, p) => s + ((p['cantidad'] as num?)?.toDouble() ?? 0),
     );
 
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('IPV / Inventario'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -247,6 +249,6 @@ class _AdminIpvScreenState extends State<AdminIpvScreen> {
                   ),
                 ],
               ),
-    );
+    ));
   }
 }

@@ -533,7 +533,9 @@ class _PackageProductScreenState extends State<PackageProductScreen> {
       );
     }
     if (!_hasOpenShift) {
-      return Scaffold(
+      return SafeArea(
+        top: false,
+        child: Scaffold(
         backgroundColor: VentiqHomeTheme.surface,
         body: Center(
           child: Column(
@@ -556,11 +558,13 @@ class _PackageProductScreenState extends State<PackageProductScreen> {
             ],
           ),
         ),
-      );
+      ));
     }
 
     final isWide = _isWide(context);
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         elevation: 0,
@@ -597,7 +601,7 @@ class _PackageProductScreenState extends State<PackageProductScreen> {
                           : _buildProductView(isWide),
                 ),
               ),
-    );
+    ));
   }
 
   // ───────────────────────── PRODUCT VIEW ─────────────────────────

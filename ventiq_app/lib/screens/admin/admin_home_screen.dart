@@ -105,7 +105,9 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       appBar: AppBar(
         title: const Text('Administración'),
         backgroundColor: VentiqHomeTheme.primary,
@@ -305,7 +307,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                   ],
                 ),
               ),
-    );
+    ));
   }
 
   Widget _dashboardRow(BuildContext context) {

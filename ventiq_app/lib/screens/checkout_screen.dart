@@ -701,7 +701,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -765,7 +767,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildOrderSummary() {
@@ -2006,12 +2008,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
 
-    final paymentLines = _esV1 ? <Map<String, dynamic>>[] : _currencyPaymentLines;
+    // Las líneas con monto 0 no son un pago: un producto a precio 0 puede
+    // terminar una orden con total 0 y eso es válido (venta regalada).
+    final paymentLines = _esV1 ? <Map<String, dynamic>>[] : _currencyPaymentLines
+        .where((line) => PriceUtils.paymentAmount(line) > 0)
+        .toList();
     if (_isLoadingUsdRate || _loadingPaymentEditor) return;
     if (!_esV1 && (paymentLines.any((line) {
       final currency = PriceUtils.paymentCurrency(line);
       final amount = PriceUtils.paymentAmount(line);
-      return !amount.isFinite || amount <= 0 ||
+      return !amount.isFinite ||
           !_divisasDisponibles.contains(currency) ||
           (_monedaForzada != null && currency != _monedaForzada);
     }) || (finalTotal > 0 && (paymentLines.isEmpty ||

@@ -36,7 +36,9 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -187,7 +189,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   void _onBarcodeDetect(BarcodeCapture capture) {

@@ -94,7 +94,9 @@ class _SubscriptionDetailScreenState extends State<SubscriptionDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: const Color(0xFFF5F5F5),
       appBar: AppBar(
         title: const Text(
@@ -155,7 +157,7 @@ class _SubscriptionDetailScreenState extends State<SubscriptionDetailScreen> {
                   ),
                 ),
               ),
-    );
+    ));
   }
 
   Widget _buildCurrentSubscriptionCard() {

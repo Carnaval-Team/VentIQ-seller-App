@@ -273,7 +273,9 @@ class _KdsScreenState extends State<KdsScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+        top: false,
+        child: Scaffold(
       backgroundColor: VentiqHomeTheme.surface,
       appBar: AppBar(
         backgroundColor: VentiqHomeTheme.primary,
@@ -332,7 +334,7 @@ class _KdsScreenState extends State<KdsScreen> with WidgetsBindingObserver {
         onRefresh: () => _cargar(silencioso: true),
         child: _cuerpo(),
       ),
-    );
+    ));
   }
 
   String _subtitulo() {

@@ -56,7 +56,9 @@ class AppBottomNavigation extends StatelessWidget {
           ),
         ],
       ),
-      child: BottomNavigationBar(
+      child: SafeArea(
+        top: false,
+        child: BottomNavigationBar(
         currentIndex: currentIndex,
         onTap: onTap,
         type: BottomNavigationBarType.fixed,
@@ -104,7 +106,8 @@ class AppBottomNavigation extends StatelessWidget {
           ),
         ],
       ),
-        );
+      ),
+    );
       },
     );
   }
