@@ -5,6 +5,7 @@ recepción, pestaña de inventario con el ciclo recibido / vendido / mermado y l
 isotanque que no se solapa con la liquidación global.
 
 - **Plan vivo:** [`PLAN.md`](PLAN.md) — decisiones D1-D10, reglas de cálculo y fases.
+- **Producción:** [`SQL-PRODUCCION.md`](SQL-PRODUCCION.md) — orden exacto de los scripts y comprobaciones.
 - **Diseño:** [`01-ui-stitch.md`](01-ui-stitch.md) — cuatro pantallas en Stitch y sus reglas por ancho.
 - **E2E manual:** [`E2E.md`](E2E.md) — guion de 8 pasos con cifras esperadas.
 - **SQL:** `ventiq_admin_app/lib/sql/combustible/` (`01_esquema` … `05_liquidacion`, `verify.sql`,
