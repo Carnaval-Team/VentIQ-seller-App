@@ -1,9 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../config/app_colors.dart';
+import '../models/puntos.dart';
+import '../services/permissions_service.dart';
+import '../services/puntos_admin_service.dart';
+import '../services/store_selector_service.dart';
 import '../widgets/marketing_menu_widget.dart';
+import '../widgets/puntos/producto_selector_dialog.dart';
+import '../widgets/puntos/puntos_precio_dialog.dart';
+import '../widgets/puntos/puntos_regla_dialog.dart';
 import '../widgets/store_selector_widget.dart';
 
+/// Programa de puntos de la tienda.
+///
+/// Sustituye la pantalla anterior, que mostraba datos inventados. Todo lo que
+/// se ve aquí viene de las RPC `fn_pts_*`; si el programa no está instalado en
+/// el servidor, la pantalla lo dice en vez de fingir cifras.
+///
+/// Permisos: el servidor es quien manda. El dueño/gerente puede configurar; el
+/// auditor entra en modo lectura (los botones se ocultan, y aunque no se
+/// ocultaran, el RPC devolvería `sin_permiso`).
 class LoyaltyScreen extends StatefulWidget {
   const LoyaltyScreen({super.key});
 
@@ -11,705 +28,974 @@ class LoyaltyScreen extends StatefulWidget {
   State<LoyaltyScreen> createState() => _LoyaltyScreenState();
 }
 
-class _LoyaltyScreenState extends State<LoyaltyScreen> {
-  // Mock data basado en app_mkt_eventos_fidelizacion
-  final List<Map<String, dynamic>> _loyaltyEvents = [
-    {
-      'id': 1,
-      'nombre_evento': 'Compra realizada',
-      'descripcion': 'Puntos otorgados por cada compra realizada',
-      'puntos_otorgados': 100,
-      'fecha_evento': DateTime(2024, 11, 23, 14, 30),
-      'cliente_id': 'CLI001',
-      'cliente_nombre': 'María González',
-      'tipo_evento': 'compra',
-      'valor_transaccion': 250000.0,
-      'estado': 'completado',
-    },
-    {
-      'id': 2,
-      'nombre_evento': 'Registro en programa',
-      'descripcion': 'Bienvenida al programa de fidelización',
-      'puntos_otorgados': 500,
-      'fecha_evento': DateTime(2024, 11, 22, 10, 15),
-      'cliente_id': 'CLI002',
-      'cliente_nombre': 'Carlos Rodríguez',
-      'tipo_evento': 'registro',
-      'valor_transaccion': 0.0,
-      'estado': 'completado',
-    },
-    {
-      'id': 3,
-      'nombre_evento': 'Referido exitoso',
-      'descripcion': 'Puntos por referir un nuevo cliente',
-      'puntos_otorgados': 300,
-      'fecha_evento': DateTime(2024, 11, 21, 16, 45),
-      'cliente_id': 'CLI003',
-      'cliente_nombre': 'Ana Martínez',
-      'tipo_evento': 'referido',
-      'valor_transaccion': 0.0,
-      'estado': 'completado',
-    },
-    {
-      'id': 4,
-      'nombre_evento': 'Cumpleaños cliente',
-      'descripcion': 'Puntos especiales por cumpleaños',
-      'puntos_otorgados': 200,
-      'fecha_evento': DateTime(2024, 11, 20, 9, 0),
-      'cliente_id': 'CLI004',
-      'cliente_nombre': 'Luis Fernández',
-      'tipo_evento': 'cumpleanos',
-      'valor_transaccion': 0.0,
-      'estado': 'completado',
-    },
-    {
-      'id': 5,
-      'nombre_evento': 'Canje de puntos',
-      'descripcion': 'Descuento aplicado por canje de puntos',
-      'puntos_otorgados': -1000,
-      'fecha_evento': DateTime(2024, 11, 19, 11, 30),
-      'cliente_id': 'CLI001',
-      'cliente_nombre': 'María González',
-      'tipo_evento': 'canje',
-      'valor_transaccion': 100000.0,
-      'estado': 'completado',
-    },
-  ];
+class _LoyaltyScreenState extends State<LoyaltyScreen>
+    with SingleTickerProviderStateMixin {
+  final StoreSelectorService _storeService = StoreSelectorService();
+  final PuntosAdminService _service = PuntosAdminService();
+  final PermissionsService _permisos = PermissionsService();
+  final TextEditingController _busqueda = TextEditingController();
 
-  final List<Map<String, dynamic>> _rewards = [
-    {
-      'id': 1,
-      'nombre': 'Descuento 10%',
-      'descripcion': 'Descuento del 10% en tu próxima compra',
-      'puntos_requeridos': 500,
-      'tipo_recompensa': 'descuento',
-      'valor_descuento': 10.0,
-      'disponible': true,
-      'veces_canjeada': 45,
-    },
-    {
-      'id': 2,
-      'nombre': 'Envío gratis',
-      'descripcion': 'Envío gratuito en tu próximo pedido',
-      'puntos_requeridos': 300,
-      'tipo_recompensa': 'envio',
-      'valor_descuento': 0.0,
-      'disponible': true,
-      'veces_canjeada': 78,
-    },
-    {
-      'id': 3,
-      'nombre': 'Producto gratis',
-      'descripcion': 'Producto seleccionado completamente gratis',
-      'puntos_requeridos': 2000,
-      'tipo_recompensa': 'producto',
-      'valor_descuento': 0.0,
-      'disponible': true,
-      'veces_canjeada': 12,
-    },
-    {
-      'id': 4,
-      'nombre': 'Descuento 25%',
-      'descripcion': 'Descuento especial del 25% en compras superiores a \$500.000',
-      'puntos_requeridos': 1500,
-      'tipo_recompensa': 'descuento',
-      'valor_descuento': 25.0,
-      'disponible': true,
-      'veces_canjeada': 23,
-    },
-  ];
+  late final TabController _tabs;
 
-  final List<Map<String, dynamic>> _topCustomers = [
-    {
-      'cliente_id': 'CLI001',
-      'nombre': 'María González',
-      'puntos_totales': 2450,
-      'puntos_canjeados': 1000,
-      'puntos_disponibles': 1450,
-      'nivel': 'Gold',
-      'compras_totales': 15,
-      'valor_total_compras': 3750000.0,
-    },
-    {
-      'cliente_id': 'CLI005',
-      'nombre': 'Roberto Silva',
-      'puntos_totales': 1890,
-      'puntos_canjeados': 500,
-      'puntos_disponibles': 1390,
-      'nivel': 'Silver',
-      'compras_totales': 12,
-      'valor_total_compras': 2980000.0,
-    },
-    {
-      'cliente_id': 'CLI003',
-      'nombre': 'Ana Martínez',
-      'puntos_totales': 1650,
-      'puntos_canjeados': 300,
-      'puntos_disponibles': 1350,
-      'nivel': 'Silver',
-      'compras_totales': 10,
-      'valor_total_compras': 2100000.0,
-    },
-  ];
+  int? _idTienda;
+  bool _puedeEditar = true;
+  bool _cargando = true;
+  String? _error;
+
+  PuntosConfig? _config;
+  PuntosPasivo _pasivo = const PuntosPasivo(ok: true);
+  List<PuntosRegla> _reglas = [];
+  List<PuntosPrecio> _precios = [];
+  String _filtro = '';
+
+  static final NumberFormat _entero = NumberFormat('#,###');
+  static final NumberFormat _decimal = NumberFormat('#,##0.00');
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 3, vsync: this);
+    _storeService.addListener(_alCambiarTienda);
+    _busqueda.addListener(_alFiltrar);
+    _inicializar();
+  }
+
+  @override
+  void dispose() {
+    _storeService.removeListener(_alCambiarTienda);
+    _busqueda.dispose();
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  Future<void> _inicializar() async {
+    await _storeService.initialize();
+    if (!mounted) return;
+    await _cargar();
+  }
+
+  Future<void> _alCambiarTienda() async {
+    final nueva = _storeService.selectedStore?.id;
+    if (!mounted || nueva == null || nueva == _idTienda) return;
+    await _cargar();
+  }
+
+  void _alFiltrar() {
+    setState(() => _filtro = _busqueda.text.trim().toLowerCase());
+  }
+
+  Future<void> _cargar() async {
+    final id = _storeService.selectedStore?.id ?? _idTienda;
+    setState(() {
+      _idTienda = id;
+      _cargando = true;
+      _error = null;
+    });
+
+    if (id == null) {
+      setState(() => _cargando = false);
+      return;
+    }
+
+    try {
+      final rol = await _permisos.getUserRoleForStore(id);
+      final config = await _service.obtenerConfig();
+      final pasivo = await _service.pasivo(id);
+      final reglas = await _service.listarReglas(id);
+      final precios = await _service.listarPrecios(id);
+
+      if (!mounted) return;
+      setState(() {
+        _puedeEditar = rol != UserRole.auditor;
+        _config = config;
+        _pasivo = pasivo;
+        _reglas = reglas;
+        _precios = precios;
+        _cargando = false;
+        _error = pasivo.ok ? null : _mensajePasivo(pasivo.motivo);
+      });
+    } on PuntosApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cargando = false;
+        _error = e.mensaje;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cargando = false;
+        _error = 'No se pudo cargar el programa de puntos: $e';
+      });
+    }
+  }
+
+  String _mensajePasivo(String? motivo) {
+    if (motivo == 'sin_permiso') {
+      return 'No tienes permiso para ver el programa de esta tienda.';
+    }
+    if (motivo == 'solo_superadmin_para_el_global') {
+      return 'Solo el superadmin ve el pasivo global.';
+    }
+    return motivo ?? 'No se pudo leer el pasivo del programa.';
+  }
+
+  List<PuntosRegla> get _reglasFiltradas {
+    if (_filtro.isEmpty) return _reglas;
+    return _reglas.where((r) {
+      final nombre = r.denominacion.toLowerCase();
+      final sku = (r.sku ?? '').toLowerCase();
+      return nombre.contains(_filtro) || sku.contains(_filtro);
+    }).toList();
+  }
+
+  List<PuntosPrecio> get _preciosFiltrados {
+    if (_filtro.isEmpty) return _precios;
+    return _precios.where((p) {
+      final nombre = p.denominacion.toLowerCase();
+      final sku = (p.sku ?? '').toLowerCase();
+      return nombre.contains(_filtro) || sku.contains(_filtro);
+    }).toList();
+  }
+
+  void _aviso(String mensaje, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(mensaje),
+        backgroundColor: error ? AppColors.error : AppColors.success,
+      ),
+    );
+  }
+
+  // ── Acciones ──────────────────────────────────────────────────────────────
+
+  Future<void> _agregarRegla() async {
+    final id = _idTienda;
+    if (id == null) return;
+
+    final producto = await ProductoSelectorDialog.mostrar(
+      context,
+      titulo: 'Producto que otorga puntos',
+    );
+    if (producto == null || !mounted) return;
+
+    final nombre = (producto['denominacion'] ?? 'Producto sin nombre').toString();
+
+    final borrador = await PuntosReglaDialog.mostrar(
+      context,
+      nombreProducto: nombre,
+    );
+    if (borrador == null || !mounted) return;
+
+    await _guardarReglaAnimado(
+      idTienda: id,
+      idProducto: (producto['id'] as num).toInt(),
+      borrador: borrador,
+    );
+  }
+
+  Future<void> _editarRegla(PuntosRegla regla) async {
+    final id = _idTienda;
+    if (id == null) return;
+
+    final borrador = await PuntosReglaDialog.mostrar(
+      context,
+      nombreProducto: regla.denominacion,
+      regla: regla,
+    );
+    if (borrador == null || !mounted) return;
+
+    await _guardarReglaAnimado(
+      idTienda: id,
+      idProducto: regla.idProducto,
+      idPresentacion: regla.idPresentacion,
+      borrador: borrador,
+    );
+  }
+
+  Future<void> _guardarReglaAnimado({
+    required int idTienda,
+    required int idProducto,
+    int? idPresentacion,
+    required ReglaBorrador borrador,
+  }) async {
+    try {
+      final r = await _service.guardarRegla(
+        idTienda: idTienda,
+        idProducto: idProducto,
+        idPresentacion: idPresentacion,
+        puntosPorUnidad: borrador.puntosPorUnidad,
+        puntosFijos: borrador.puntosFijos,
+        minimoUnidades: borrador.minimoUnidades,
+      );
+      _aviso(r.ok ? 'Regla guardada' : r.mensaje, error: !r.ok);
+      if (r.ok) await _cargar();
+    } on PuntosApiException catch (e) {
+      _aviso(e.mensaje, error: true);
+    }
+  }
+
+  Future<void> _borrarRegla(PuntosRegla regla) async {
+    final ok = await _confirmar(
+      'Quitar la regla de puntos',
+      '“${regla.denominacion}” dejará de otorgar puntos en las próximas ventas. '
+          'Los puntos ya entregados no se tocan.',
+    );
+    if (ok != true) return;
+
+    try {
+      final r = await _service.eliminarRegla(regla.id);
+      _aviso(r.ok ? 'Regla eliminada' : r.mensaje, error: !r.ok);
+      if (r.ok) await _cargar();
+    } on PuntosApiException catch (e) {
+      _aviso(e.mensaje, error: true);
+    }
+  }
+
+  Future<void> _agregarPrecio() async {
+    final id = _idTienda;
+    if (id == null) return;
+
+    final producto = await ProductoSelectorDialog.mostrar(
+      context,
+      titulo: 'Producto canjeable por puntos',
+    );
+    if (producto == null || !mounted) return;
+
+    final nombre = (producto['denominacion'] ?? 'Producto sin nombre').toString();
+
+    final borrador = await PuntosPrecioDialog.mostrar(
+      context,
+      nombreProducto: nombre,
+    );
+    if (borrador == null || !mounted) return;
+
+    await _guardarPrecioAnimado(
+      idTienda: id,
+      idProducto: (producto['id'] as num).toInt(),
+      borrador: borrador,
+    );
+  }
+
+  Future<void> _editarPrecio(PuntosPrecio precio) async {
+    final id = _idTienda;
+    if (id == null) return;
+
+    final borrador = await PuntosPrecioDialog.mostrar(
+      context,
+      nombreProducto: precio.denominacion,
+      precio: precio,
+    );
+    if (borrador == null || !mounted) return;
+
+    await _guardarPrecioAnimado(
+      idTienda: id,
+      idProducto: precio.idProducto,
+      idPresentacion: precio.idPresentacion,
+      borrador: borrador,
+    );
+  }
+
+  Future<void> _guardarPrecioAnimado({
+    required int idTienda,
+    required int idProducto,
+    int? idPresentacion,
+    required PrecioBorrador borrador,
+  }) async {
+    try {
+      final r = await _service.guardarPrecio(
+        idTienda: idTienda,
+        idProducto: idProducto,
+        idPresentacion: idPresentacion,
+        puntosRequeridos: borrador.puntosRequeridos,
+        maxPorClienteDia: borrador.maxPorClienteDia,
+      );
+      _aviso(r.ok ? 'Precio en puntos guardado' : r.mensaje, error: !r.ok);
+      if (r.ok) await _cargar();
+    } on PuntosApiException catch (e) {
+      _aviso(e.mensaje, error: true);
+    }
+  }
+
+  Future<void> _borrarPrecio(PuntosPrecio precio) async {
+    final ok = await _confirmar(
+      'Quitar el canje',
+      '“${precio.denominacion}” dejará de poder comprarse con puntos.',
+    );
+    if (ok != true) return;
+
+    try {
+      final r = await _service.eliminarPrecio(precio.id);
+      _aviso(r.ok ? 'Canje eliminado' : r.mensaje, error: !r.ok);
+      if (r.ok) await _cargar();
+    } on PuntosApiException catch (e) {
+      _aviso(e.mensaje, error: true);
+    }
+  }
+
+  Future<void> _asentarVencimientos() async {
+    try {
+      final r = await _service.procesarVencimientos();
+      if (r.ok) {
+        _aviso('Vencimientos asentados');
+        await _cargar();
+      } else {
+        _aviso(r.mensaje, error: true);
+      }
+    } on PuntosApiException catch (e) {
+      _aviso(e.mensaje, error: true);
+    }
+  }
+
+  Future<bool?> _confirmar(String titulo, String detalle) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(titulo),
+        content: Text(detalle),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('Quitar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Programa de Fidelización'),
+        title: const Text('Programa de Puntos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
-        actions: const [
-          AppBarStoreSelectorWidget(),
-          MarketingMenuWidget(),
+        actions: const [AppBarStoreSelectorWidget(), MarketingMenuWidget()],
+        bottom: TabBar(
+          controller: _tabs,
+          indicatorColor: Colors.white,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          tabs: const [
+            Tab(text: 'Otorgamiento', icon: Icon(Icons.add_circle_outline)),
+            Tab(text: 'Canje', icon: Icon(Icons.redeem)),
+            Tab(text: 'Saldo', icon: Icon(Icons.account_balance_wallet_outlined)),
+          ],
+        ),
+      ),
+      body: _idTienda == null
+          ? const Center(child: Text('Elige una tienda para configurar puntos'))
+          : Column(
+              children: [
+                _buildCabecera(),
+                if (_error != null) _buildError(),
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabs,
+                    children: [
+                      _buildOtorgamiento(),
+                      _buildCanje(),
+                      _buildSaldo(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildCabecera() {
+    final config = _config;
+    final valorPunto = config?.valorPuntoUsd ?? _pasivo.valorPuntoUsd;
+
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _kpi(
+                  'Puntos emitidos',
+                  _entero.format(_pasivo.emitidos),
+                  Icons.add_circle,
+                  AppColors.primary,
+                  const Color(0xFFE7F0FB),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _kpi(
+                  'Puntos canjeados',
+                  _entero.format(_pasivo.canjeados),
+                  Icons.remove_circle,
+                  AppColors.success,
+                  const Color(0xFFECFDF5),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _kpi(
+                  'Saldo vivo',
+                  _entero.format(_pasivo.saldoVivo),
+                  Icons.savings_outlined,
+                  const Color(0xFF4F46E5),
+                  const Color(0xFFEEF2FF),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _kpi(
+                  'Valor en USD',
+                  '\$${_decimal.format(_pasivo.valorUsdVivo)}',
+                  Icons.attach_money,
+                  const Color(0xFFB78103),
+                  const Color(0xFFFFF8E1),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(Icons.info_outline, size: 14, color: AppColors.textSecondary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  config == null
+                      ? 'Configuración del programa no disponible'
+                      : '${config.etiquetaValor} · caducan a los '
+                          '${config.vigenciaDias} días · tope '
+                          '${_entero.format(config.maxPuntosPorVenta)} puntos por venta',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+              if (valorPunto > 0)
+                Text(
+                  'Precio de referencia',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary.withValues(alpha: 0.7),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildStatsCards(),
-            const SizedBox(height: 20),
-            _buildRewardsSection(),
-            const SizedBox(height: 20),
-            _buildTopCustomersSection(),
-            const SizedBox(height: 20),
-            _buildRecentEventsSection(),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showCreateEventDialog(),
-        backgroundColor: AppColors.primary,
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
     );
   }
 
-  Widget _buildStatsCards() {
-    final totalEvents = _loyaltyEvents.length;
-    final totalPointsAwarded = _loyaltyEvents.fold<int>(0, (sum, event) => 
-        sum + (event['puntos_otorgados'] > 0 ? event['puntos_otorgados'] as int : 0));
-    final totalPointsRedeemed = _loyaltyEvents.fold<int>(0, (sum, event) => 
-        sum + (event['puntos_otorgados'] < 0 ? -(event['puntos_otorgados'] as int) : 0));
-    final activeCustomers = _topCustomers.length;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Resumen del Programa',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildStatCard(
-                'Eventos',
-                totalEvents.toString(),
-                Icons.event,
-                Colors.blue,
-              ),
+  Widget _kpi(
+    String etiqueta,
+    String valor,
+    IconData icono,
+    Color colorTexto,
+    Color colorFondo,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(color: colorFondo, shape: BoxShape.circle),
+            child: Icon(icono, size: 16, color: colorTexto),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            valor,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _buildStatCard(
-                'Puntos +',
-                NumberFormat('#,###').format(totalPointsAwarded),
-                Icons.add_circle,
-                Colors.green,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _buildStatCard(
-                'Puntos -',
-                NumberFormat('#,###').format(totalPointsRedeemed),
-                Icons.remove_circle,
-                Colors.red,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _buildStatCard(
-                'Clientes',
-                activeCustomers.toString(),
-                Icons.people,
-                Colors.purple,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatCard(String title, String value, IconData icon, Color color) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            Text(
-              title,
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
+          ),
+          Text(
+            etiqueta,
+            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildRewardsSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Recompensas Disponibles',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+  Widget _buildError() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEE2E2),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: Color(0xFFB91C1C)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _error!,
+              style: const TextStyle(color: Color(0xFFB91C1C)),
             ),
-            TextButton.icon(
-              onPressed: () => _showCreateRewardDialog(),
-              icon: const Icon(Icons.add, size: 16),
+          ),
+          TextButton(onPressed: _cargar, child: const Text('Reintentar')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBuscador(String hint, VoidCallback? onAgregar) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _busqueda,
+              decoration: InputDecoration(
+                hintText: hint,
+                prefixIcon: const Icon(Icons.search),
+                isDense: true,
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: AppColors.border),
+                ),
+              ),
+            ),
+          ),
+          if (onAgregar != null && _puedeEditar) ...[
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: onAgregar,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              ),
+              icon: const Icon(Icons.add, size: 18),
               label: const Text('Agregar'),
             ),
           ],
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 180,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            itemCount: _rewards.length,
-            itemBuilder: (context, index) {
-              final reward = _rewards[index];
-              return _buildRewardCard(reward);
-            },
-          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOtorgamiento() {
+    if (_cargando) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final visibles = _reglasFiltradas;
+
+    return Column(
+      children: [
+        _buildBuscador('Buscar producto por nombre o SKU', _agregarRegla),
+        Expanded(
+          child: visibles.isEmpty
+              ? _vacio(
+                  icono: Icons.loyalty_outlined,
+                  titulo: 'Sin reglas de puntos',
+                  detalle: _filtro.isEmpty
+                      ? 'Ningún producto de esta tienda otorga puntos todavía. '
+                          'Agrega una regla y el TPV empezará a mostrar el '
+                          'código de reclamo al cerrar la venta.'
+                      : 'Ningún producto coincide con “$_filtro”.',
+                  accion: _puedeEditar && _filtro.isEmpty
+                      ? ('Agregar regla de puntos', _agregarRegla)
+                      : null,
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  itemCount: visibles.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (ctx, i) => _filaRegla(visibles[i]),
+                ),
         ),
       ],
     );
   }
 
-  Widget _buildRewardCard(Map<String, dynamic> reward) {
+  Widget _filaRegla(PuntosRegla regla) {
     return Container(
-      width: 200,
-      margin: const EdgeInsets.only(right: 12),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(_getRewardIcon(reward['tipo_recompensa']), 
-                       color: _getRewardColor(reward['tipo_recompensa']), size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      reward['nombre'],
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  regla.denominacion,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                reward['descripcion'],
-                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const Spacer(),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '${reward['puntos_requeridos']} pts',
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orange),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  regla.sku ?? 'Sin SKU',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontFamily: 'monospace',
+                    color: AppColors.textLight,
                   ),
-                  Text(
-                    '${reward['veces_canjeada']} canjes',
-                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                  ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
-        ),
+          _chip(
+            regla.etiqueta,
+            colorTexto: regla.puntosFijos != null
+                ? const Color(0xFF1D4ED8)
+                : const Color(0xFF15803D),
+            colorFondo: regla.puntosFijos != null
+                ? const Color(0xFFDBEAFE)
+                : const Color(0xFFDCFCE7),
+            colorBorde: regla.puntosFijos != null
+                ? const Color(0xFFBFDBFE)
+                : const Color(0xFFBBF7D0),
+          ),
+          if (_puedeEditar) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Editar',
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              onPressed: () => _editarRegla(regla),
+            ),
+            IconButton(
+              tooltip: 'Quitar',
+              icon: const Icon(Icons.delete_outline, size: 20),
+              color: AppColors.error,
+              onPressed: () => _borrarRegla(regla),
+            ),
+          ],
+        ],
       ),
     );
   }
 
-  Widget _buildTopCustomersSection() {
+  Widget _buildCanje() {
+    if (_cargando) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final visibles = _preciosFiltrados;
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Top Clientes Fidelizados',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 12),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: _topCustomers.length,
-          itemBuilder: (context, index) {
-            final customer = _topCustomers[index];
-            return _buildCustomerCard(customer, index + 1);
-          },
+        _buildBuscador('Buscar producto canjeable', _agregarPrecio),
+        Expanded(
+          child: visibles.isEmpty
+              ? _vacio(
+                  icono: Icons.redeem,
+                  titulo: 'Sin canjes configurados',
+                  detalle: _filtro.isEmpty
+                      ? 'Ningún producto se puede pagar con puntos. Asigna un '
+                          'precio en puntos y el cliente podrá generar su QR de '
+                          'canje.'
+                      : 'Ningún producto coincide con “$_filtro”.',
+                  accion: _puedeEditar && _filtro.isEmpty
+                      ? ('Agregar canje', _agregarPrecio)
+                      : null,
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  itemCount: visibles.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (ctx, i) => _filaPrecio(visibles[i]),
+                ),
         ),
       ],
     );
   }
 
-  Widget _buildCustomerCard(Map<String, dynamic> customer, int position) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: _getPositionColor(position),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: Text(
-                  position.toString(),
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        customer['nombre'],
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _getLevelColor(customer['nivel']),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          customer['nivel'],
-                          style: const TextStyle(fontSize: 10, color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${customer['puntos_disponibles']} puntos disponibles',
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                  ),
-                ],
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+  Widget _filaPrecio(PuntosPrecio precio) {
+    final equivalente = _config == null
+        ? null
+        : _decimal.format(_config!.valorDe(precio.puntosRequeridos));
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${customer['compras_totales']} compras',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  precio.denominacion,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
+                const SizedBox(height: 2),
                 Text(
-                  '\$${NumberFormat('#,###').format(customer['valor_total_compras'])}',
-                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  [
+                    precio.sku ?? 'Sin SKU',
+                    if (equivalente != null) '≈ \$$equivalente USD',
+                    if (precio.maxPorClienteDia != null)
+                      'máx ${precio.maxPorClienteDia}/día',
+                  ].join(' · '),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textLight,
+                  ),
                 ),
               ],
             ),
+          ),
+          _chip(
+            '${_entero.format(precio.puntosRequeridos)} puntos',
+            colorTexto: AppColors.primary,
+            colorFondo: const Color(0xFFE7F0FB),
+            colorBorde: const Color(0xFFBFDBFE),
+          ),
+          if (_puedeEditar) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Editar',
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              onPressed: () => _editarPrecio(precio),
+            ),
+            IconButton(
+              tooltip: 'Quitar',
+              icon: const Icon(Icons.delete_outline, size: 20),
+              color: AppColors.error,
+              onPressed: () => _borrarPrecio(precio),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildRecentEventsSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildSaldo() {
+    if (_cargando) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        const Text(
-          'Eventos Recientes',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        _bloque(
+          'Composición del pasivo',
+          [
+            _linea('Puntos emitidos', _pasivo.emitidos, AppColors.primary),
+            _linea('Puntos canjeados', -_pasivo.canjeados, AppColors.success),
+            _linea('Puntos vencidos', -_pasivo.vencidos, AppColors.textSecondary),
+            _linea('Ajustes', _pasivo.ajustes, AppColors.warning),
+            const Divider(),
+            _linea('Saldo vivo', _pasivo.saldoVivo, AppColors.primary, negrita: true),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Valor estimado del saldo vivo: '
+                '\$${_decimal.format(_pasivo.valorUsdVivo)} USD '
+                '(a ${_decimal.format(_pasivo.valorPuntoUsd)} USD por punto) · '
+                '${_pasivo.usuariosConSaldo} clientes con saldo',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: _loyaltyEvents.take(5).length,
-          itemBuilder: (context, index) {
-            final event = _loyaltyEvents[index];
-            return _buildEventCard(event);
-          },
+        if (_pasivo.porOrigen.isNotEmpty)
+          _bloque(
+            'De dónde vienen los puntos',
+            _pasivo.porOrigen.entries
+                .map((e) => _linea(_etiquetaOrigen(e.key), e.value, AppColors.primary))
+                .toList(),
+          ),
+        const SizedBox(height: 12),
+        _bloque(
+          'Operaciones del programa',
+          [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.schedule, color: AppColors.primary),
+              title: const Text('Asentar vencimientos'),
+              subtitle: const Text(
+                'El cron lo hace a las 03:00. Este botón lo fuerza si acabas '
+                'de cambiar la caducidad.',
+              ),
+              trailing: FilledButton(
+                onPressed: _asentarVencimientos,
+                style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+                child: const Text('Ejecutar'),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _buildEventCard(Map<String, dynamic> event) {
-    final isPositive = event['puntos_otorgados'] > 0;
-    
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: (isPositive ? Colors.green : Colors.red).withOpacity(0.1),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: (isPositive ? Colors.green : Colors.red).withOpacity(0.3),
-                ),
-              ),
-              child: Icon(
-                isPositive ? Icons.add : Icons.remove,
-                color: isPositive ? Colors.green : Colors.red,
-              ),
+  Widget _bloque(String titulo, List<Widget> hijos) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            titulo,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    event['nombre_evento'],
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    event['cliente_nombre'],
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    DateFormat('dd/MM/yyyy HH:mm').format(event['fecha_evento']),
-                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                  ),
-                ],
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '${isPositive ? '+' : ''}${event['puntos_otorgados']} pts',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: isPositive ? Colors.green : Colors.red,
-                  ),
-                ),
-                if (event['valor_transaccion'] > 0)
-                  Text(
-                    '\$${NumberFormat('#,###').format(event['valor_transaccion'])}',
-                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                  ),
-              ],
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 8),
+          ...hijos,
+        ],
       ),
     );
   }
 
-  IconData _getRewardIcon(String type) {
-    switch (type) {
-      case 'descuento':
-        return Icons.local_offer;
-      case 'envio':
-        return Icons.local_shipping;
-      case 'producto':
-        return Icons.card_giftcard;
-      default:
-        return Icons.star;
-    }
-  }
-
-  Color _getRewardColor(String type) {
-    switch (type) {
-      case 'descuento':
-        return Colors.orange;
-      case 'envio':
-        return Colors.blue;
-      case 'producto':
-        return Colors.purple;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  Color _getPositionColor(int position) {
-    switch (position) {
-      case 1:
-        return Colors.amber;
-      case 2:
-        return Colors.grey;
-      case 3:
-        return Colors.brown;
-      default:
-        return Colors.blue;
-    }
-  }
-
-  Color _getLevelColor(String level) {
-    switch (level) {
-      case 'Gold':
-        return Colors.amber;
-      case 'Silver':
-        return Colors.grey;
-      case 'Bronze':
-        return Colors.brown;
-      default:
-        return Colors.blue;
-    }
-  }
-
-  void _showCreateEventDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Nuevo Evento de Fidelización'),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Nombre del evento',
-                  border: OutlineInputBorder(),
-                ),
+  Widget _linea(String etiqueta, int valor, Color color, {bool negrita = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              etiqueta,
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontWeight: negrita ? FontWeight.w600 : FontWeight.normal,
               ),
-              SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Cliente ID',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Puntos a otorgar',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Evento creado exitosamente'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
             ),
-            child: const Text('Crear'),
+          ),
+          Text(
+            _entero.format(valor),
+            style: TextStyle(
+              fontWeight: negrita ? FontWeight.bold : FontWeight.w600,
+              color: color,
+            ),
           ),
         ],
       ),
     );
   }
 
-  void _showCreateRewardDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Nueva Recompensa'),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Nombre de la recompensa',
-                  border: OutlineInputBorder(),
-                ),
+  String _etiquetaOrigen(String origen) {
+    switch (origen) {
+      case 'ventiq_venta':
+        return 'Ventas del TPV';
+      case 'flow_reserva':
+        return 'Reservas de Flow';
+      case 'muevete_viaje':
+        return 'Viajes de Muevete';
+      case 'admin':
+        return 'Ajustes del administrador';
+      case 'migracion_flow':
+        return 'Migración desde Flow';
+      default:
+        return origen;
+    }
+  }
+
+  Widget _chip(
+    String texto, {
+    required Color colorTexto,
+    required Color colorFondo,
+    required Color colorBorde,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: colorFondo,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colorBorde),
+      ),
+      child: Text(
+        texto,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: colorTexto,
+        ),
+      ),
+    );
+  }
+
+  Widget _vacio({
+    required IconData icono,
+    required String titulo,
+    required String detalle,
+    (String, VoidCallback)? accion,
+  }) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icono, size: 48, color: AppColors.textLight),
+            const SizedBox(height: 12),
+            Text(
+              titulo,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
               ),
-              SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Descripción',
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 2,
-              ),
-              SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Puntos requeridos',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              detalle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            if (accion != null) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: accion.$2,
+                style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+                icon: const Icon(Icons.add),
+                label: Text(accion.$1),
               ),
             ],
-          ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Recompensa creada exitosamente'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Crear'),
-          ),
-        ],
       ),
     );
   }

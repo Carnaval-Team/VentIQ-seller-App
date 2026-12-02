@@ -26,6 +26,12 @@ dependencies:
   cached_network_image: ^3.4.1
   shimmer: ^3.0.0
 
+  # Escáner del código de puntos que genera el TPV
+  mobile_scanner: ^7.4.2
+
+  # QR de canje que se enseña en la caja
+  qr_flutter: ^4.1.0
+
   # Local Storage
   shared_preferences: ^2.3.5
 

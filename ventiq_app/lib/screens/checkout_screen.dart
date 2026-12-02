@@ -34,6 +34,8 @@ import '../money/checkout_totales_moneda.dart';
 import '../money/ticket_v1.dart';
 import '../money/venta_v1_envio.dart';
 import '../services/payment_method_service.dart';
+import '../services/puntos_local_service.dart';
+import '../widgets/puntos_reclamo_sheet.dart';
 import '../widgets/transfer_sms_confirmation_banner.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert';
@@ -2101,6 +2103,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final offlineOrderId = '${DateTime.now().millisecondsSinceEpoch}';
       final clientUuid = UuidGenerator.v4();
 
+      // Puntos de la venta. Se emiten aquí (sin red) con el `client_uuid` como
+      // llave: el sincronizador los encuentra después por esa misma llave y
+      // registra el reclamo cuando la venta sube. Si falla, `emitir` devuelve
+      // null y la venta sigue igual.
+      final puntosOffline = await PuntosLocalService.instance.emitir(
+        clave: clientUuid,
+        puntos: await PuntosLocalService.instance.calcularPara(widget.order),
+      );
+
       // Calcular totales
       double subtotal = 0.0;
       double totalDescuentos = _promoDiscount;
@@ -2376,6 +2387,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         // /mesas en vez de a /categories.
         MesaCuentaService().clearActive();
       }
+      // Puntos: se enseña el código al cliente antes de salir. Es modal; el
+      // vendedor lo muestra y lo cierra para continuar.
+      if (puntosOffline != null && mounted) {
+        await PuntosReclamoSheet.mostrar(
+          context,
+          token: puntosOffline,
+          cliente: buyerName,
+        );
+      }
+
       if (_modoRestaurante && idMesaOffline != null) {
         Navigator.pushNamedAndRemoveUntil(
           context,
@@ -2480,6 +2501,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         // Si estábamos en flujo de mesa, volver a la pantalla de la mesa
         // (más natural que ir a /orders global).
         final idMesa = _mesaSeleccionada?.id;
+
+        // Puntos: OrderService ya emitió el código y lo registró en el
+        // servidor (venta online). Se enseña antes de salir.
+        final puntosOnline = result['puntos'];
+        if (puntosOnline is Map && mounted) {
+          await PuntosReclamoSheet.mostrar(
+            context,
+            token: TokenPuntos(
+              token: puntosOnline['token'] as String,
+              puntos: (puntosOnline['puntos'] as num).toInt(),
+              confirmado: puntosOnline['confirmado'] == true,
+            ),
+            cliente: buyerName,
+          );
+        }
+
         // Igual que en offline: la venta de mostrador no arrastra la mesa.
         if (!SalesModeService.mostradorActivo) {
           _orderService.clearActiveMesa();

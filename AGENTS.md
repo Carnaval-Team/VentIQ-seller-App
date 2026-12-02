@@ -110,3 +110,11 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 
 - La categoría y la subcategoría son obligatorias en `ExcelImportScreen`; si la categoría solo tiene subcategorías ocultas se usan esas. `ExcelImportService` envía `id_subcategoria` a `bulk_import_productos_excel`, que la vincula en `app_dat_productos_subcategorias` si pertenece a `id_categoria` (si no viene, usa la primera subcategoría de la categoría). Los productos existentes no se modifican. Migración: `sql_updates/fix_bulk_import_subcategoria.sql`, que parte del cuerpo de main del 2026-11-30. No asumir que está desplegada.
 
+## Diseño de tarjetas y paneles (admin web)
+
+- Un `Border` no uniforme **no admite** `borderRadius` en `BoxDecoration`: lanza un assert en runtime y la tarjeta queda en blanco (`dart analyze` no lo detecta). El acento va como hijo: `Border.all` uniforme + `Container(clipBehavior: Clip.antiAlias, child: Column([Container(height: 2, color: accent), contenido]))`.
+- Un `Container` con `alignment` ocupa todo el ancho disponible; dentro de un `Wrap` convierte un selector segmentado en una columna de pastillas de ancho completo. Para pastillas usar `TextButton` con `minimumSize: Size(0, 28)`.
+- `fl_chart` 0.68: el radio total de la dona es `centerSpaceRadius + section.radius`; dimensionar el `SizedBox` a `2 * (centro + anillo)`.
+- En escritorio (≥ 1100 px) no montar `AdminBottomNavigation`: la navegación es el `endDrawer` y la barra inferior rompe la densidad.
+- Receta completa y checklist en la skill `ventiq-dashboard-ui` (`.dsh/skills/ventiq-dashboard-ui.md`; requiere reiniciar DSH para aparecer en el catálogo). Verificación mínima: `analyze_files` + `test/app_compile_test.dart`; el assert del primer punto solo se ve con hot reload.
+

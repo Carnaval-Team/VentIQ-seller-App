@@ -266,8 +266,11 @@ class MiFidelidad {
 class FidelidadService {
   const FidelidadService._();
 
-  static const String _schema = 'flow';
-
+  /// PostgREST no expone el schema `flow`, así que se llama la fachada
+  /// `public.fn_flow_mi_fidelidad()`, que delega en `flow.cliente_mi_fidelidad`.
+  /// Desde la fase 7 ese RPC lee el libro GLOBAL (`pts.pts_movimiento`): el
+  /// saldo que devuelve es el mismo que ve el cliente en VentIQ o Muevete.
+  ///
   /// Saldo, regla vigente, beneficio pendiente y últimos movimientos.
   ///
   /// Devuelve `null` si la migración `31_fidelidad.sql` no está aplicada, si no
@@ -280,9 +283,7 @@ class FidelidadService {
   /// cliente.
   static Future<MiFidelidad?> miFidelidad() async {
     try {
-      final res = await Supabase.instance.client
-          .schema(_schema)
-          .rpc('cliente_mi_fidelidad');
+      final res = await Supabase.instance.client.rpc('fn_flow_mi_fidelidad');
 
       // `cliente_mi_fidelidad()` devuelve un objeto `jsonb`, no una lista.
       if (res is! Map) return null;

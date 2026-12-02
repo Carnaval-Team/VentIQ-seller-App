@@ -397,25 +397,54 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
-    final isLargeScreen = screenWidth > 1200;
-    final isMediumScreen = screenWidth > 1024;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(
-          isLargeScreen
-              ? 'Dashboard Ejecutivo - Inventtia Gestión'
-              : 'Dashboard Ejecutivo',
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-            fontSize: 20,
-          ),
+        titleSpacing: 20,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _currentStoreName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+                fontSize: 17,
+                letterSpacing: -0.2,
+              ),
+            ),
+            Text(
+              'Inventtia Gestión · Dashboard',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.72),
+                fontWeight: FontWeight.w400,
+                fontSize: 11,
+                height: 1.25,
+              ),
+            ),
+          ],
         ),
-        centerTitle: true,
+        centerTitle: false,
         backgroundColor: AppColors.primary,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        // Degradado sutil azul → azul oscuro: da profundidad sin ensuciar y
+        // mantiene el contraste del texto blanco.
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [AppColors.primary, AppColors.primaryDark],
+            ),
+          ),
+        ),
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           if (_userStores.length > 1)
@@ -462,8 +491,13 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         ],
       ),
       endDrawer: const AdminDrawer(),
+      // En escritorio la navegación ya vive en el `endDrawer`; la barra
+      // inferior es un patrón móvil que robaba ~80 px de alto y rompía la
+      // densidad del panel.
       bottomNavigationBar:
-          AdminBottomNavigation(currentIndex: 0, onTap: _onBottomNavTap),
+          screenWidth < 1100
+              ? AdminBottomNavigation(currentIndex: 0, onTap: _onBottomNavTap)
+              : null,
       floatingActionButton: _buildSpeedDialFAB(),
     );
   }
@@ -486,406 +520,447 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
 
   Widget _buildWebDashboard() {
     final screenWidth = MediaQuery.of(context).size.width;
-    final isLargeScreen = screenWidth > 1200;
-    final padding = isLargeScreen ? 24.0 : 16.0;
+    final isWide = screenWidth >= 1200;
+    final isMedium = screenWidth >= 900;
+    final padding = isWide ? 24.0 : 16.0;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(padding),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // AlertaPendientesCard (compras) oculto a propósito en el dashboard.
-          _buildTimeFilterSection(),
-          const SizedBox(height: 24),
-          _buildWebKPISection(),
-          const SizedBox(height: 24),
-          _buildChartsRow(),
-          const SizedBox(height: 24),
-          _buildInventorySection(),
-          const SizedBox(height: 80), // Espacio para el FAB
-        ],
+      padding: EdgeInsets.fromLTRB(padding, 16, padding, 20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1800),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // AlertaPendientesCard (compras) oculto a propósito en el dashboard.
+              _buildPageHeader(isWide),
+              const SizedBox(height: 14),
+              _buildWebKPISection(isWide: isWide, isMedium: isMedium),
+              const SizedBox(height: 14),
+              _buildChartsRow(),
+              const SizedBox(height: 14),
+              _buildInventorySection(),
+              const SizedBox(height: 76), // Espacio para el FAB
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildTimeFilterSection() {
+  Widget _buildPageHeader(bool isWide) {
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Dashboard / Resumen',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0.2,
+            color: AppColors.textLight,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Resumen ejecutivo',
+          style: TextStyle(
+            fontSize: isWide ? 22 : 19,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.4,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '$_currentStoreName · $_selectedTimeFilter',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 11.5,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
+    );
+
+    final controls = Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Flexible(child: _buildPeriodSelector()),
+        const SizedBox(width: 8),
+        _iconAction(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Actualizar datos',
+          onPressed: _loadDashboardData,
+        ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 820) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [title, const SizedBox(height: 16), controls],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(flex: 4, child: title),
+            const SizedBox(width: 16),
+            Expanded(flex: 6, child: controls),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPeriodSelector() {
+    // `_timeFilterOptions` está en orden descendente; se pinta del período más
+    // corto al más largo, que es como se lee un selector de fechas.
+    final options = _timeFilterOptions.reversed.toList();
+
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
+            color: const Color(0xFF1F2937).withOpacity(0.05),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
           ),
         ],
       ),
-      child: Row(
-        children: [
-          const Icon(Icons.filter_list, color: AppColors.primary, size: 24),
-          const SizedBox(width: 12),
-          const Text(
-            'Período:',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                border: Border.all(color: AppColors.border),
-                borderRadius: BorderRadius.circular(8),
-                color: AppColors.background,
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: _selectedTimeFilter,
-                  isExpanded: true,
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down,
-                    color: AppColors.primary,
+      child: Wrap(
+        spacing: 2,
+        runSpacing: 2,
+        children:
+            options.map((value) {
+              final selected = value == _selectedTimeFilter;
+              return TextButton(
+                onPressed: () {
+                  if (value == _selectedTimeFilter) return;
+                  setState(() {
+                    _selectedTimeFilter = value;
+                  });
+                  _loadDashboardData();
+                },
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor:
+                      selected ? AppColors.primary.withOpacity(0.10) : null,
+                  foregroundColor:
+                      selected ? AppColors.primary : AppColors.textSecondary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.w500,
+                  textStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),
-                  items:
-                      _timeFilterOptions.map((String value) {
-                        return DropdownMenuItem<String>(
-                          value: value,
-                          child: Text(value),
-                        );
-                      }).toList(),
-                  onChanged: (String? newValue) {
-                    if (newValue != null && newValue != _selectedTimeFilter) {
-                      setState(() {
-                        _selectedTimeFilter = newValue;
-                      });
-                      _loadDashboardData();
-                    }
-                  },
                 ),
-              ),
-            ),
-          ),
-        ],
+                child: Text(value),
+              );
+            }).toList(),
       ),
     );
   }
 
-  Widget _buildWebKPISection() {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isLargeScreen = screenWidth > 1200;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'KPIs Principales',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
-              ),
+  Widget _iconAction({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onPressed,
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: AppColors.border),
             ),
-            IconButton(
-              icon: const Icon(Icons.refresh, color: AppColors.primary),
-              onPressed: _loadDashboardData,
-              tooltip: 'Actualizar datos',
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (isLargeScreen)
-          // KPIs en una sola fila para pantallas grandes
-          Row(
-            children: [
-              Expanded(
-                child: _buildCompactKPICard(
-                  title: 'Ventas Total',
-                  value:
-                      '\$${_formatCurrency(_dashboardData['totalSales']?.toDouble() ?? 0.0)} - ${_dashboardData['totalOrders'] ?? 0} órdenes',
-                  subtitle:
-                      '${_dashboardData['salesChange'] >= 0 ? '+' : '-'} ${_dashboardData['salesChange']?.toStringAsFixed(2) ?? '0.00'}% vs anterior',
-                  icon: Icons.trending_up,
-                  color: AppColors.success,
-                  onTap: () => Navigator.pushNamed(context, '/sales'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildCompactKPICard(
-                  title: 'Productos',
-                  value: '${_dashboardData['totalProducts'] ?? 0}',
-                  subtitle: '${_dashboardData['outOfStock'] ?? 0} sin stock',
-                  icon: Icons.inventory,
-                  color: AppColors.warning,
-                  onTap: () => Navigator.pushNamed(context, '/products'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildCompactKPICard(
-                  title: 'Gastos',
-                  value:
-                      '\$${_formatCurrency(_dashboardData['totalExpenses']?.toDouble() ?? 0.0)}',
-                  subtitle: 'Este período',
-                  icon: Icons.money_off,
-                  color: AppColors.error,
-                ),
-              ),
-            ],
-          )
-        else
-          // KPIs en 2x2 para pantallas medianas/pequeñas
-          Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildKPICard(
-                      'Ventas Total',
-                      '\$${_formatCurrency(_dashboardData['totalSales']?.toDouble() ?? 0.0)}',
-                      'vs anterior',
-                      Icons.trending_up,
-                      AppColors.success,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildKPICard(
-                      'Productos',
-                      '${_dashboardData['totalProducts'] ?? 0}',
-                      'sin stock',
-                      Icons.inventory,
-                      AppColors.warning,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildKPICard(
-                      'Órdenes',
-                      '${_dashboardData['totalOrders'] ?? 0}',
-                      'Completadas',
-                      Icons.receipt_long,
-                      AppColors.info,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildKPICard(
-                      'Gastos',
-                      '\$${_formatCurrency(_dashboardData['totalExpenses']?.toDouble() ?? 0.0)}',
-                      'Este período',
-                      Icons.money_off,
-                      AppColors.error,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            child: Icon(icon, size: 18, color: AppColors.textSecondary),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWebKPISection({required bool isWide, required bool isMedium}) {
+    final salesChange = (_dashboardData['salesChange'] as num?)?.toDouble();
+    final ordersChange = (_dashboardData['ordersChange'] as num?)?.toDouble();
+    final expensesChange = (_dashboardData['expensesChange'] as num?)?.toDouble();
+    final salesData = _dashboardData['salesData'] as List<FlSpot>? ?? const [];
+    final outOfStock = (_dashboardData['outOfStock'] as num?)?.toInt() ?? 0;
+
+    final cards = <Widget>[
+      _buildKpiCard(
+        label: 'Ventas total',
+        value:
+            '\$${_formatCurrency((_dashboardData['totalSales'] as num?)?.toDouble() ?? 0.0)}',
+        icon: Icons.trending_up,
+        accent: AppColors.success,
+        trend: salesChange,
+        hint: 'Sin comparación previa',
+        sparkline: salesData,
+        onTap: () => Navigator.pushNamed(context, '/sales'),
+      ),
+      _buildKpiCard(
+        label: 'Órdenes',
+        value: '${_dashboardData['totalOrders'] ?? 0}',
+        icon: Icons.receipt_long,
+        accent: AppColors.info,
+        trend: ordersChange,
+        hint: 'Órdenes del período',
+        sparkline: salesData,
+        onTap: () => Navigator.pushNamed(context, '/sales'),
+      ),
+      _buildKpiCard(
+        label: 'Productos',
+        value: '${_dashboardData['totalProducts'] ?? 0}',
+        icon: Icons.inventory_2_outlined,
+        accent: AppColors.warning,
+        note: '$outOfStock sin stock',
+        hint: 'Catálogo activo',
+        onTap: () => Navigator.pushNamed(context, '/products'),
+      ),
+      _buildKpiCard(
+        label: 'Gastos',
+        value:
+            '\$${_formatCurrency((_dashboardData['totalExpenses'] as num?)?.toDouble() ?? 0.0)}',
+        icon: Icons.money_off,
+        accent: AppColors.error,
+        trend: expensesChange,
+        hint: 'Egresos del período',
+        sparkline: salesData,
+        trendIsGoodWhenPositive: false,
+      ),
+    ];
+
+    if (isWide) {
+      return Row(children: _spacedRow(cards, 16));
+    }
+    if (isMedium) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: _spacedRow(cards.sublist(0, 2), 16)),
+          const SizedBox(height: 16),
+          Row(children: _spacedRow(cards.sublist(2), 16)),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < cards.length; i++) ...[
+          cards[i],
+          if (i != cards.length - 1) const SizedBox(height: 12),
+        ],
       ],
     );
   }
 
-  Widget _buildCompactKPICard({
-    required String title,
-    required String value,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    VoidCallback? onTap,
-  }) {
-    if (onTap != null) {
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.05),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Icon(icon, size: 18, color: color),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: color,
-                  fontWeight: FontWeight.w500,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-      );
+  List<Widget> _spacedRow(List<Widget> children, double gap) {
+    final result = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      result.add(Expanded(child: children[i]));
+      if (i != children.length - 1) result.add(SizedBox(width: gap));
     }
-    return Container(
-      padding: const EdgeInsets.all(12),
+    return result;
+  }
+
+  Widget _buildKpiCard({
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color accent,
+    double? trend,
+    String? note,
+    String? hint,
+    List<FlSpot>? sparkline,
+    VoidCallback? onTap,
+    bool trendIsGoodWhenPositive = true,
+  }) {
+    final hasTrend = trend != null;
+    final trendIsGood = !hasTrend || (trend >= 0) == trendIsGoodWhenPositive;
+    final trendColor = hasTrend
+        ? (trendIsGood ? AppColors.success : AppColors.error)
+        : accent;
+
+    final card = Container(
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
+            color: const Color(0xFF1F2937).withOpacity(0.06),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
           ),
         ],
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+          // La barra de acento va como hijo y no como borde: un `Border` no
+          // uniforme no admite `borderRadius` y la tarjeta se rompe.
+          Container(height: 2, color: accent),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        label.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.6,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(icon, size: 16, color: accent),
+                    ),
+                  ],
                 ),
-              ),
-              Icon(icon, size: 18, color: color),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+                const SizedBox(height: 8),
+                Container(height: 1, color: AppColors.border),
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.5,
+                          color: AppColors.textPrimary,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    if (sparkline != null && sparkline.length > 1) ...[
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        width: 54,
+                        height: 22,
+                        child: CustomPaint(
+                          painter: _SparklinePainter(
+                            spots: sparkline,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (hasTrend)
+                  _buildTrendChip(trend, trendColor)
+                else if (note != null)
+                  Text(
+                    note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: accent,
+                    ),
+                  )
+                else
+                  Text(
+                    hint ?? 'Este período',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textLight,
+                    ),
+                  ),
+              ],
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 10,
-              color: color,
-              fontWeight: FontWeight.w500,
-            ),
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
     );
+
+    if (onTap == null) return card;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: card,
+      ),
+    );
   }
 
-  Widget _buildKPICard(
-    String title,
-    String value,
-    String subtitle,
-    IconData icon,
-    Color color,
-  ) {
+  Widget _buildTrendChip(double trend, Color color) {
+    final positive = trend >= 0;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.25)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w500,
-                ),
+          Icon(
+            positive ? Icons.trending_up : Icons.trending_down,
+            size: 13,
+            color: color,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              '${positive ? '+' : ''}${trend.toStringAsFixed(1)}% vs. anterior',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: color,
               ),
-              Icon(icon, size: 20, color: color),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 12,
-              color: color,
-              fontWeight: FontWeight.w500,
             ),
           ),
         ],
@@ -901,230 +976,350 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 3, child: _buildSalesChart()),
-          const SizedBox(width: 24),
-          Expanded(flex: 2, child: _buildCategoryChart()),
-        ],
-      );
-    } else {
-      return Column(
-        children: [
-          _buildSalesChart(),
-          const SizedBox(height: 24),
-          _buildCategoryChart(),
+          Expanded(flex: 8, child: _buildSalesChart()),
+          const SizedBox(width: 16),
+          Expanded(flex: 5, child: _buildCategoryChart()),
         ],
       );
     }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSalesChart(),
+        const SizedBox(height: 16),
+        _buildCategoryChart(),
+      ],
+    );
   }
 
   Widget _buildSalesChart() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Tendencia de Ventas ($_selectedTimeFilter)',
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          height: 230,
-          padding: const EdgeInsets.fromLTRB(0, 12, 12, 0),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Center(
-            child: LineChart(
-              LineChartData(
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: _getYAxisInterval(),
-                  getDrawingHorizontalLine: (value) {
-                    return FlLine(color: AppColors.border, strokeWidth: 1);
-                  },
-                ),
-                titlesData: FlTitlesData(
-                  show: true,
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 40,
-                      interval: _getXAxisInterval(),
-                      getTitlesWidget: (double value, TitleMeta meta) {
-                        final label = _getChartLabel(value.toInt());
-                        if (label.isEmpty) return const SizedBox.shrink();
+    final spots = _dashboardData['salesData'] as List<FlSpot>? ?? const [];
 
-                        return SideTitleWidget(
-                          axisSide: meta.axisSide,
-                          child: Container(
-                            width: 35,
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              label,
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
-                                fontWeight: FontWeight.w500,
-                                fontSize: 10,
-                              ),
-                              textAlign: TextAlign.center,
-                              overflow: TextOverflow.visible,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      interval: _getYAxisInterval(),
-                      reservedSize: 60,
-                      getTitlesWidget: (double value, TitleMeta meta) {
-                        return Container(
-                          width: 55,
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Text(
-                            _formatYAxisLabel(value),
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w500,
-                              fontSize: 10,
-                            ),
-                            textAlign: TextAlign.right,
-                            overflow: TextOverflow.visible,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                borderData: FlBorderData(
-                  show: true,
-                  border: Border.all(color: AppColors.border, width: 1),
-                ),
-                minX: 0,
-                maxX: _getMaxX(),
-                minY: 0,
-                maxY: _getMaxY(),
-                clipData: FlClipData.none(),
-                lineBarsData: [
-                  LineChartBarData(
-                    spots: _dashboardData['salesData'] ?? [],
-                    isCurved: true,
-                    gradient: LinearGradient(
-                      colors: [
-                        AppColors.primary,
-                        AppColors.primary.withOpacity(0.3),
-                      ],
-                    ),
-                    barWidth: 3,
-                    isStrokeCapRound: true,
-                    dotData: const FlDotData(show: true),
-                    belowBarData: BarAreaData(
-                      show: true,
-                      gradient: LinearGradient(
-                        colors: [
-                          AppColors.primary.withOpacity(0.3),
-                          AppColors.primary.withOpacity(0.1),
-                        ],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Tendencia de ventas',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: AppColors.textPrimary,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      'Últimos $_selectedTimeFilter',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+              _periodPill(_selectedTimeFilter),
+              const SizedBox(width: 10),
+              _legendDot('Ventas', AppColors.primary),
+              const SizedBox(width: 2),
+              _buildCardMenu(
+                detailLabel: 'Ver ventas',
+                onDetail: () => Navigator.pushNamed(context, '/sales'),
+              ),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: 10),
+          Container(height: 1, color: AppColors.border),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 186,
+            child:
+                spots.isEmpty
+                    ? const Center(
+                      child: Text(
+                        'Sin datos para el período',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textLight,
+                        ),
+                      ),
+                    )
+                    : LineChart(
+                      LineChartData(
+                        gridData: FlGridData(
+                          show: true,
+                          drawVerticalLine: false,
+                          horizontalInterval: _getYAxisInterval(),
+                          getDrawingHorizontalLine:
+                              (value) =>
+                                  const FlLine(
+                                    color: Color(0xFFEFF1F5),
+                                    strokeWidth: 1,
+                                  ),
+                        ),
+                        titlesData: FlTitlesData(
+                          show: true,
+                          rightTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          topTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          bottomTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              reservedSize: 30,
+                              interval: _getXAxisInterval(),
+                              getTitlesWidget: (double value, TitleMeta meta) {
+                                final label = _getChartLabel(value.toInt());
+                                if (label.isEmpty) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Text(
+                                    label,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: AppColors.textLight,
+                                      fontWeight: FontWeight.w500,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          leftTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              interval: _getYAxisInterval(),
+                              reservedSize: 52,
+                              getTitlesWidget: (double value, TitleMeta meta) {
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: Text(
+                                    _formatYAxisLabel(value),
+                                    textAlign: TextAlign.right,
+                                    style: const TextStyle(
+                                      color: AppColors.textLight,
+                                      fontWeight: FontWeight.w500,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                        borderData: FlBorderData(show: false),
+                        minX: 0,
+                        maxX: _getMaxX(),
+                        minY: 0,
+                        maxY: _getMaxY(),
+                        clipData: FlClipData.none(),
+                        lineTouchData: LineTouchData(
+                          touchTooltipData: LineTouchTooltipData(
+                            getTooltipItems:
+                                (touchedSpots) => touchedSpots
+                                    .map(
+                                      (spot) => LineTooltipItem(
+                                        '\$ ${_formatCurrency(spot.y)}',
+                                        const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                          ),
+                        ),
+                        lineBarsData: [
+                          LineChartBarData(
+                            spots: spots,
+                            isCurved: true,
+                            gradient: const LinearGradient(
+                              colors: [AppColors.primary, Color(0xFF4A90E2)],
+                            ),
+                            barWidth: 2.4,
+                            isStrokeCapRound: true,
+                            dotData: FlDotData(
+                              show: true,
+                              getDotPainter:
+                                  (spot, percent, bar, index) =>
+                                      FlDotCirclePainter(
+                                        radius: 3,
+                                        color: Colors.white,
+                                        strokeWidth: 2,
+                                        strokeColor: AppColors.primary,
+                                      ),
+                            ),
+                            belowBarData: BarAreaData(
+                              show: true,
+                              gradient: LinearGradient(
+                                colors: [
+                                  AppColors.primary.withOpacity(0.22),
+                                  AppColors.primary.withOpacity(0.0),
+                                ],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildCategoryChart() {
     final categoryData =
-        _dashboardData['categoryData'] as List<Map<String, dynamic>>? ?? [];
+        _dashboardData['categoryData'] as List<Map<String, dynamic>>? ??
+        const [];
+    final total = categoryData.fold<double>(
+      0,
+      (sum, item) => sum + ((item['value'] as num?)?.toDouble() ?? 0),
+    );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Distribución por Categorías',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              // Pie Chart
               Expanded(
-                flex: 3,
-                child: SizedBox(
-                  height: 200,
-                  child: PieChart(
-                    PieChartData(
-                      sections: _buildPieSections(categoryData),
-                      borderData: FlBorderData(show: false),
-                      sectionsSpace: 2,
-                      centerSpaceRadius: 50,
-                      startDegreeOffset: -90,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Distribución por categorías',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${categoryData.length} categorías con movimiento',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 16),
-              // Legend
+              _buildCardMenu(
+                detailLabel: 'Ver categorías',
+                onDetail: () => Navigator.pushNamed(context, '/categories'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(height: 1, color: AppColors.border),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              SizedBox(
+                width: 140,
+                height: 140,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    PieChart(
+                      PieChartData(
+                        sections: _buildPieSections(categoryData),
+                        borderData: FlBorderData(show: false),
+                        sectionsSpace: 3,
+                        centerSpaceRadius: 26,
+                        startDegreeOffset: -90,
+                      ),
+                    ),
+                    Text(
+                      '${categoryData.length}',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
+                        color: AppColors.textPrimary,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
               Expanded(
-                flex: 2,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children:
-                      categoryData.map((item) {
+                      categoryData.take(5).map((item) {
+                        final value =
+                            (item['value'] as num?)?.toDouble() ?? 0;
+                        final pct = total <= 0 ? 0.0 : (value / total) * 100;
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           child: Row(
                             children: [
                               Container(
-                                width: 12,
-                                height: 12,
+                                width: 8,
+                                height: 8,
                                 decoration: BoxDecoration(
                                   color: Color(item['color'] ?? 0xFF9E9E9E),
-                                  borderRadius: BorderRadius.circular(2),
+                                  shape: BoxShape.circle,
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   item['name'] ?? 'Sin nombre',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     color: AppColors.textSecondary,
                                     fontWeight: FontWeight.w500,
                                   ),
-                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _formatCompact(value),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textLight,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                width: 34,
+                                child: Text(
+                                  '${pct.toStringAsFixed(0)}%',
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
@@ -1135,8 +1330,28 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
               ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 8),
+          Container(height: 1, color: AppColors.border),
+          const SizedBox(height: 2),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => Navigator.pushNamed(context, '/categories'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: const Size(0, 30),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              child: const Text('Ver detalle de categorías'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1147,92 +1362,319 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       return PieChartSectionData(
         color: Color(item['color'] ?? 0xFF9E9E9E),
         value: (item['value'] ?? 0).toDouble(),
-        radius: 60,
+        radius: 40,
         showTitle: false, // No mostrar títulos en el pie
       );
     }).toList();
   }
 
   Widget _buildInventorySection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+    final outOfStock = (_dashboardData['outOfStock'] as num?)?.toInt() ?? 0;
+    final lowStock = (_dashboardData['lowStock'] as num?)?.toInt() ?? 0;
+    final okStock = (_dashboardData['okStock'] as num?)?.toInt() ?? 0;
+    final total = outOfStock + lowStock + okStock;
+
+    final stats = <Widget>[
+      _buildInventoryStat(
+        label: 'Sin stock',
+        count: outOfStock,
+        color: AppColors.error,
+        total: total,
+        status: 'Acción crítica',
       ),
+      _buildInventoryStat(
+        label: 'Stock bajo',
+        count: lowStock,
+        color: AppColors.warning,
+        total: total,
+        status: 'Revisar pedidos',
+      ),
+      _buildInventoryStat(
+        label: 'Stock OK',
+        count: okStock,
+        color: AppColors.success,
+        total: total,
+        status: 'Normal',
+      ),
+    ];
+
+    return _panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Estado del Inventario',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
-                child: _buildInventoryItem(
-                  'Sin Stock',
-                  '${_dashboardData['outOfStock'] ?? 0}',
-                  Icons.warning,
-                  AppColors.error,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Estado del inventario',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$total productos monitoreados',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Container(width: 1, height: 40, color: AppColors.border),
-              Expanded(
-                child: _buildInventoryItem(
-                  'Stock Bajo',
-                  '${_dashboardData['lowStock'] ?? 0}',
-                  Icons.inventory_2,
-                  AppColors.warning,
-                ),
-              ),
-              Container(width: 1, height: 40, color: AppColors.border),
-              Expanded(
-                child: _buildInventoryItem(
-                  'Stock OK',
-                  '${_dashboardData['okStock'] ?? 0}',
-                  Icons.check_circle,
-                  AppColors.success,
+              TextButton.icon(
+                onPressed: () => Navigator.pushNamed(context, '/inventory'),
+                icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                label: const Text('Ver inventario'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Container(height: 1, color: AppColors.border),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 720) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < stats.length; i++) ...[
+                      stats[i],
+                      if (i != stats.length - 1)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 10),
+                          child: Divider(height: 1, color: AppColors.border),
+                        ),
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < stats.length; i++) ...[
+                    Expanded(child: stats[i]),
+                    if (i != stats.length - 1)
+                      Container(
+                        width: 1,
+                        height: 50,
+                        margin: const EdgeInsets.symmetric(horizontal: 16),
+                        color: AppColors.border,
+                      ),
+                  ],
+                ],
+              );
+            },
           ),
         ],
       ),
     );
   }
 
-  Widget _buildInventoryItem(
-    String title,
-    String value,
-    IconData icon,
-    Color color,
-  ) {
+  Widget _buildInventoryStat({
+    required String label,
+    required int count,
+    required Color color,
+    required int total,
+    required String status,
+  }) {
+    final pct = total <= 0 ? 0.0 : count / total;
+    final pctLabel = '${(pct * 100).toStringAsFixed(1)}%';
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 24, color: color),
-        const SizedBox(height: 8),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: color,
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                height: 1.1,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: pct,
+            minHeight: 6,
+            backgroundColor: color.withOpacity(0.12),
+            valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          title,
-          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          textAlign: TextAlign.center,
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '$pctLabel del catálogo',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textLight,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              status,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ],
         ),
       ],
+    );
+  }
+
+  /// Contenedor base de las tarjetas del dashboard: blanco, radio 12, borde
+  /// hairline y sombra mínima del design system.
+  Widget _panel({required Widget child, EdgeInsetsGeometry? padding}) {
+    return Container(
+      padding: padding ?? const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1F2937).withOpacity(0.06),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _legendDot(String label, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Pastilla compacta con el período activo, al estilo del selector de año
+  /// que acompaña a los gráficos.
+  Widget _periodPill(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textSecondary,
+        ),
+      ),
+    );
+  }
+
+  String _formatCompact(double value) {
+    if (value >= 1000000) {
+      return '${(value / 1000000).toStringAsFixed(1)}M';
+    }
+    if (value >= 1000) {
+      return '${(value / 1000).toStringAsFixed(1)}K';
+    }
+    return value.toStringAsFixed(0);
+  }
+
+  /// Menú de tres puntos de las tarjetas de gráficos.
+  Widget _buildCardMenu({
+    required String detailLabel,
+    required VoidCallback onDetail,
+  }) {
+    return PopupMenuButton<String>(
+      tooltip: 'Opciones',
+      padding: EdgeInsets.zero,
+      icon: const Icon(Icons.more_horiz, size: 20, color: AppColors.textLight),
+      onSelected: (value) {
+        if (value == 'refresh') {
+          _loadDashboardData();
+        } else if (value == 'detail') {
+          onDetail();
+        }
+      },
+      itemBuilder:
+          (context) => [
+            const PopupMenuItem<String>(
+              value: 'refresh',
+              height: 40,
+              child: Text(
+                'Actualizar datos',
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
+            PopupMenuItem<String>(
+              value: 'detail',
+              height: 40,
+              child: Text(detailLabel, style: const TextStyle(fontSize: 13)),
+            ),
+          ],
     );
   }
 
@@ -1512,6 +1954,12 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         .map((spot) => spot.y)
         .reduce((a, b) => a > b ? a : b);
 
+    // Un período sin ventas deja el máximo en 0 y fl_chart no dibuja un eje
+    // con minY == maxY.
+    if (maxValue <= 0) {
+      return 1000;
+    }
+
     // Agregar un 20% de margen superior para que el gráfico se vea mejor
     return maxValue * 1.2;
   }
@@ -1605,4 +2053,67 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         break;
     }
   }
+}
+
+/// Sparkline mínima para las tarjetas KPI: reutiliza los puntos del gráfico de
+/// ventas para dibujar una línea con relleno degradado, sin otro paquete.
+class _SparklinePainter extends CustomPainter {
+  _SparklinePainter({required this.spots, required this.color});
+
+  final List<FlSpot> spots;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (spots.length < 2 || size.width <= 0 || size.height <= 0) {
+      return;
+    }
+
+    var minY = spots.first.y;
+    var maxY = spots.first.y;
+    for (final spot in spots) {
+      if (spot.y < minY) minY = spot.y;
+      if (spot.y > maxY) maxY = spot.y;
+    }
+    final range = (maxY - minY) < 0.0001 ? 1.0 : maxY - minY;
+
+    final line = Path();
+    for (var i = 0; i < spots.length; i++) {
+      final dx = size.width * (i / (spots.length - 1));
+      final dy =
+          size.height - 2 - ((spots[i].y - minY) / range) * (size.height - 4);
+      if (i == 0) {
+        line.moveTo(dx, dy);
+      } else {
+        line.lineTo(dx, dy);
+      }
+    }
+
+    canvas.drawPath(
+      Path.from(line)
+        ..lineTo(size.width, size.height)
+        ..lineTo(0, size.height)
+        ..close(),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withOpacity(0.18), color.withOpacity(0.0)],
+        ).createShader(Offset.zero & size),
+    );
+
+    canvas.drawPath(
+      line,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.spots != spots;
 }

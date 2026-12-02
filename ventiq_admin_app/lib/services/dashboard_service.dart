@@ -649,7 +649,9 @@ class DashboardService {
       final ventasTotalesAnterior = rpcResponse['ventas_totales_anterior'] ?? 0;
       final totalProductos = rpcResponse['total_de_productos'] ?? 0;
       final totalOrdenes = rpcResponse['total_ordenes'] ?? 0;
+      final totalOrdenesAnterior = rpcResponse['total_ordenes_anterior'];
       final totalGastos = rpcResponse['total_gastos'] ?? 0;
+      final totalGastosAnterior = rpcResponse['total_gastos_anterior'];
       final tendenciasVenta =
           rpcResponse['tendencias_de_venta'] as List<dynamic>? ?? [];
       final totalProdCategoria =
@@ -664,13 +666,21 @@ class DashboardService {
       );
       final categoryData = _transformCategoriesToChartData(totalProdCategoria);
 
-      // Calcular cambio en ventas
-      double salesChangePercentage = 0.0;
-      if (ventasTotalesAnterior > 0) {
-        salesChangePercentage =
-            ((ventasTotales - ventasTotalesAnterior) / ventasTotalesAnterior) *
-            100;
-      }
+      // Comparativos contra el período anterior. Devuelven null cuando no hay
+      // base de comparación (período anterior en cero o RPC sin el campo), para
+      // que la vista muestre "sin comparación previa" en vez de un +0.0 % falso.
+      final salesChangePercentage = _variacionPorcentual(
+        ventasTotales,
+        ventasTotalesAnterior,
+      );
+      final ordersChangePercentage = _variacionPorcentual(
+        totalOrdenes,
+        totalOrdenesAnterior,
+      );
+      final expensesChangePercentage = _variacionPorcentual(
+        totalGastos,
+        totalGastosAnterior,
+      );
 
       return {
         'totalSales': ventasTotales.toDouble(),
@@ -678,6 +688,8 @@ class DashboardService {
         'totalProducts': totalProductos,
         'totalExpenses': totalGastos.toDouble(),
         'salesChange': salesChangePercentage,
+        'ordersChange': ordersChangePercentage,
+        'expensesChange': expensesChangePercentage,
         'outOfStock': estadoInventario['productos_sin_stock'] ?? 0,
         'lowStock': estadoInventario['stock_bajo'] ?? 0,
         'okStock': estadoInventario['stock_ok'] ?? 0,
@@ -690,6 +702,16 @@ class DashboardService {
     } catch (e) {
       return _getEmptyStoreAnalysis();
     }
+  }
+
+  /// Variación porcentual contra el período anterior.
+  ///
+  /// Devuelve `null` cuando el período anterior es cero o desconocido: no hay
+  /// base de comparación y pintar "+0.0 %" sería inventar el dato.
+  static double? _variacionPorcentual(num actual, dynamic anterior) {
+    final previo = (anterior is num) ? anterior.toDouble() : null;
+    if (previo == null || previo <= 0) return null;
+    return ((actual.toDouble() - previo) / previo) * 100;
   }
 
   /// Transforma las tendencias de venta a formato FlSpot

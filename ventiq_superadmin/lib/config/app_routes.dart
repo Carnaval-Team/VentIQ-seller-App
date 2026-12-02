@@ -125,6 +125,13 @@ class AppRoutes {
       label: 'Billeteras',
       group: 'Muévete',
     ),
+    // Programa global de puntos: valor del punto, caducidad, topes, pasivo y
+    // quién emite/canjea por tienda.
+    AppRoute(
+      route: '/puntos',
+      label: 'Programa de Puntos',
+      group: 'Puntos',
+    ),
     AppRoute(
       route: '/muevete/kyc',
       label: 'Verificación KYC',

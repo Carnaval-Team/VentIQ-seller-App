@@ -7,6 +7,7 @@ import '../widgets/bottom_navigation.dart';
 import '../widgets/app_drawer.dart';
 import '../services/category_service.dart';
 import '../services/user_preferences_service.dart';
+import 'cobrar_puntos_screen.dart';
 import '../services/changelog_service.dart';
 import '../services/currency_service.dart';
 import '../services/update_service.dart';
@@ -956,6 +957,11 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                 : null,
         actions: [
           // const OfflineStatusBadge(showLabel: false),
+          IconButton(
+            icon: const Icon(Icons.qr_code_scanner, color: Colors.white),
+            tooltip: 'Cobrar con puntos',
+            onPressed: () => CobrarPuntosScreen.abrir(context),
+          ),
           IconButton(
             icon: Icon(
               _isSearchOpen ? Icons.close : Icons.search,

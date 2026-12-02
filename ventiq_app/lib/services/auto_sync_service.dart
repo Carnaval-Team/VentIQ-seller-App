@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'user_preferences_service.dart';
+import 'puntos_local_service.dart';
 import 'category_service.dart';
 import 'product_service.dart';
 import 'payment_method_service.dart';
@@ -4757,6 +4758,15 @@ class AutoSyncService {
       // Guardar el ID de operación para usarlo en la actualización de estado
       orderData['_operation_id'] = operationId;
         await _persistPendingOrderSyncKeys(orderData);
+
+        // Puntos: la venta ya existe en el servidor. Si se emitió un código de
+        // reclamo offline para ella, se registra ahora. Nunca bloquea la
+        // sincronización: el servicio se traga el fallo y el token queda
+        // pendiente para la próxima subida.
+        await PuntosLocalService.instance.registrarPendiente(
+          clave: (orderData['client_uuid'] ?? orderData['id'])?.toString(),
+          idOperacion: operationId,
+        );
 
         if (yaExistia) {
           print(

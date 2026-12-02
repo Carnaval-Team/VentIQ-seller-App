@@ -15,6 +15,7 @@ import '../utils/uuid_generator.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'user_preferences_service.dart';
+import 'puntos_local_service.dart';
 import 'mesa_cuenta_service.dart';
 import 'sales_mode_service.dart';
 import 'store_config_service.dart';
@@ -1202,6 +1203,32 @@ class OrderService extends ChangeNotifier {
         // Limpiar persistencia cuando se finaliza la orden
         clearPersistentPreorder();
 
+        // Puntos del programa de fidelidad. Este es el ÚNICO camino online (lo
+        // comparten checkout y las dos preorden), así que el código se emite
+        // aquí una sola vez. Un fallo de puntos nunca tumba la venta: el
+        // servicio ya devuelve null en vez de lanzar.
+        Map<String, dynamic>? puntos;
+        final idOperacionPuntos = result['operationId'];
+        if (idOperacionPuntos is int) {
+          try {
+            final servicio = PuntosLocalService.instance;
+            final emitido = await servicio.emitir(
+              clave: 'ORD-$idOperacionPuntos',
+              puntos: await servicio.calcularPara(finalizedOrder),
+              idOperacion: idOperacionPuntos,
+            );
+            if (emitido != null) {
+              puntos = {
+                'token': emitido.token,
+                'puntos': emitido.puntos,
+                'confirmado': emitido.confirmado,
+              };
+            }
+          } catch (e) {
+            print('⚠️ No se pudieron emitir los puntos de la venta: $e');
+          }
+        }
+
         // Flujo de mesa: si esta venta provino de una cuenta abierta de
         // mesa, marcarla como cerrada en BD (estado=2) y vincularla a la
         // operación recién creada. No es bloqueante: si falla solo logueamos.
@@ -1233,6 +1260,7 @@ class OrderService extends ChangeNotifier {
           'success': true,
           'operationId': result['operationId'],
           'message': 'Orden registrada exitosamente',
+          'puntos': puntos,
         };
       } else {
         return {
