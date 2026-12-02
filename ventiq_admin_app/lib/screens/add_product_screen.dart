@@ -28,6 +28,8 @@ import 'barcode_scanner_screen.dart';
 
 import '../utils/reglas_producto_combustible.dart';
 
+import '../utils/number_formatter.dart';
+
 
 
 final _supabase = Supabase.instance.client;
@@ -42,7 +44,21 @@ class AddProductScreen extends StatefulWidget {
 
 
 
-  const AddProductScreen({Key? key, this.product, this.onProductSaved})
+  /// Cuando se monta dentro de otra pantalla (versión web), no pinta su
+  /// propio Scaffold ni AppBar.
+  final bool embedded;
+
+  /// Layout de dos columnas para escritorio: formulario a la izquierda y
+  /// resumen fijo a la derecha. En móvil se mantiene la lista de siempre.
+  final bool webLayout;
+
+  const AddProductScreen({
+    Key? key,
+    this.product,
+    this.onProductSaved,
+    this.embedded = false,
+    this.webLayout = false,
+  })
 
     : super(key: key);
 
@@ -2297,7 +2313,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
     return Scaffold(
 
-      appBar: AppBar(
+      appBar: widget.embedded ? null : AppBar(
 
         title: Text(
 
@@ -2441,7 +2457,11 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
                 key: _formKey,
 
-                child: ListView(
+                child: widget.webLayout
+
+                    ? _buildWebBody()
+
+                    : ListView(
 
                   controller: _scrollController,
 
@@ -2470,6 +2490,396 @@ class _AddProductScreenState extends State<AddProductScreen> {
   }
 
 
+
+  /// Cuerpo de dos columnas para escritorio: formulario a la izquierda y
+  /// resumen fijo a la derecha. Reutiliza las mismas secciones del layout
+  /// móvil, así que la lógica de guardado no se duplica.
+  Widget _buildWebBody() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 8,
+          child: ListView(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(4, 4, 16, 24),
+            children: [
+              _buildEssentialFieldsSection(),
+              const SizedBox(height: 16),
+              _buildPresentacionesAdicionalesSection(),
+              const SizedBox(height: 16),
+              _buildAdvancedFieldsSection(),
+            ],
+          ),
+        ),
+        Expanded(
+          flex: 4,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(0, 4, 4, 24),
+            child: _buildWebSummary(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _resumenCategoriaNombre() {
+    if (_selectedCategoryId == null) return 'Sin categoría';
+    for (final categoria in _categorias) {
+      if ((categoria['id'] as num?)?.toInt() == _selectedCategoryId) {
+        return categoria['denominacion']?.toString() ?? 'Sin categoría';
+      }
+    }
+    return 'Sin categoría';
+  }
+
+  String _resumenTipo() {
+    if (_esCombustible) return 'Combustible';
+    if (_esServicio) return 'Servicio';
+    if (_esPaquete) return 'Paquete';
+    if (_esElaborado) return 'Elaborado';
+    return 'Físico';
+  }
+
+  Color _resumenTipoColor() {
+    if (_esCombustible) return AppColors.success;
+    if (_esServicio) return const Color(0xFF7C3AED);
+    if (_esPaquete) return AppColors.textSecondary;
+    if (_esElaborado) return AppColors.warning;
+    return AppColors.info;
+  }
+
+  Widget _resumenChip(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.28)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _requisitoRow(bool cumple, String label) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(
+            cumple ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 15,
+            color: cumple ? AppColors.success : AppColors.textLight,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: cumple ? AppColors.textPrimary : AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWebSummary() {
+    final tipoColor = _resumenTipoColor();
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.description_outlined,
+                  size: 18,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Resumen del producto',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                _resumenChip(
+                  widget.product == null ? 'Nuevo' : 'Editar',
+                  AppColors.primary,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(height: 1, color: AppColors.border),
+            const SizedBox(height: 14),
+            Center(
+              child: Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: (_imagenPrincipalUrl ?? '').isEmpty
+                    ? const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.image_outlined,
+                          size: 22,
+                          color: AppColors.textLight,
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Sin imagen',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.textLight,
+                          ),
+                        ),
+                      ],
+                    )
+                    : Image.network(
+                      _imagenPrincipalUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.image_not_supported_outlined,
+                        size: 22,
+                        color: AppColors.textLight,
+                      ),
+                    ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            // El campo que usa el formulario es "Nombre del Producto"
+            // (`_denominacionController`); `_nombreComercialController` ya no se
+            // edita a mano, así que el resumen no lo usa.
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _denominacionController,
+              builder: (context, value, _) {
+                final nombre = value.text.trim();
+                return Text(
+                  nombre.isEmpty ? 'Producto sin nombre' : nombre,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: nombre.isEmpty
+                        ? AppColors.textLight
+                        : AppColors.textPrimary,
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 2),
+            Center(
+              child: Text(
+                _resumenCategoriaNombre(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: Wrap(
+                spacing: 6,
+                children: [
+                  _resumenChip(_resumenTipo(), tipoColor),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _skuController,
+                    builder: (context, value, _) {
+                      final sku = value.text.trim();
+                      if (sku.isEmpty) return const SizedBox.shrink();
+                      return _resumenChip(sku, AppColors.textSecondary);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _precioVentaController,
+              builder: (context, value, _) {
+                final cup = double.tryParse(
+                      value.text.replaceAll(',', '.').trim(),
+                    ) ??
+                    0;
+                final equivalente =
+                    (_usdRate > 0 && cup > 0) ? cup / _usdRate : 0.0;
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        cup > 0
+                            ? '${NumberFormatter.formatCurrency(cup)} CUP'
+                            : 'Sin precio',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: cup > 0
+                              ? AppColors.textPrimary
+                              : AppColors.textLight,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      if (equivalente > 0)
+                        Text(
+                          '≈ ${equivalente.toStringAsFixed(2)} USD',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            Container(height: 1, color: AppColors.border),
+            const SizedBox(height: 12),
+            const Text(
+              'REQUISITOS',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _denominacionController,
+              builder: (context, value, _) => _requisitoRow(
+                value.text.trim().isNotEmpty,
+                'Nombre del producto',
+              ),
+            ),
+            // Requisitos alineados con lo que `_saveProduct` valida de verdad:
+            // nombre, categoría, subcategoría, precio y presentación base.
+            _requisitoRow(_selectedCategoryId != null, 'Categoría'),
+            _requisitoRow(
+              _selectedSubcategorias.isNotEmpty,
+              'Subcategoría',
+            ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _precioVentaController,
+              builder: (context, value, _) => _requisitoRow(
+                (double.tryParse(
+                          value.text.replaceAll(',', '.').trim(),
+                        ) ??
+                        0) >
+                    0,
+                'Precio de venta',
+              ),
+            ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _unidadMedidaController,
+              builder: (context, value, _) => _requisitoRow(
+                _selectedBasePresentationId != null ||
+                    value.text.trim().isNotEmpty,
+                'Presentación base',
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(height: 1, color: AppColors.border),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 38,
+              child: FilledButton(
+                onPressed: _isLoading ? null : _saveProduct,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                ),
+                child:
+                    _isLoading
+                        ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                        : const Text(
+                          'Guardar producto',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              height: 36,
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.textPrimary,
+                  side: const BorderSide(color: AppColors.border),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                ),
+                child: const Text(
+                  'Cancelar',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildEssentialFieldsSection() {
 

@@ -177,7 +177,7 @@ export const APPS = [
       },
       {
         q: '¿Qué impresoras funcionan?',
-        a: 'Impresoras térmicas Bluetooth de 58 mm y 80 mm con protocolo ESC/POS, que es lo que usan casi todas las que se venden en Cuba.',
+        a: 'Impresoras térmicas Bluetooth de 58 mm y 80 mm con protocolo ESC/POS, el estándar que usan casi todas las impresoras de tickets del mercado.',
       },
       {
         q: '¿Puedo tener varias cajas en la misma tienda?',
@@ -1005,12 +1005,6 @@ export const EXTRA_APKS = [
     name: 'Inventtia Catálogo (build anterior)',
     note: 'Build previa del catálogo. Usa la de la página de Catálogo salvo que soporte te pida esta.',
     size: '26,2 MB',
-  },
-  {
-    file: 'vendedor cuba.apk',
-    name: 'Inventtia Caja (build Cuba)',
-    note: 'Misma build que la caja actual, publicada con el nombre anterior.',
-    size: '95,9 MB',
   },
   {
     file: 'flow.apk',

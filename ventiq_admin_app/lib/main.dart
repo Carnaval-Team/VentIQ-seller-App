@@ -16,7 +16,10 @@ import 'screens/activacion_tienda_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/products_dashboard_screen.dart';
 import 'screens/product_detail_screen.dart';
+import 'screens/product_detail_web_screen.dart';
 import 'screens/add_product_screen.dart';
+import 'screens/products_web_screen.dart';
+import 'screens/add_product_web_screen.dart';
 import 'screens/inventory_screen.dart';
 import 'screens/sales_screen.dart';
 import 'screens/tpv_prices_screen.dart';
@@ -163,11 +166,15 @@ class MyApp extends StatelessWidget {
             final product = settings.arguments as Product?;
             if (product != null) {
               return MaterialPageRoute(
-                builder: (context) => ProductDetailScreen(product: product),
+                builder: (context) => PlatformUtils.isWeb
+                    ? ProductDetailWebScreen(product: product)
+                    : ProductDetailScreen(product: product),
               );
             }
             return MaterialPageRoute(
-              builder: (context) => const ProductsScreen(),
+              builder: (context) => PlatformUtils.isWeb
+                  ? const ProductsWebScreen()
+                  : const ProductsScreen(),
             );
           case '/supplier-detail':
             final supplier = settings.arguments as Supplier?;
@@ -217,7 +224,9 @@ class MyApp extends StatelessWidget {
         '/dashboard': (context) => const PlatformAwareDashboardScreen(),
         '/dashboard-mobile': (context) => const DashboardScreen(),
         '/dashboard-web': (context) => const DashboardWebScreen(),
-        '/products': (context) => const ProductsScreen(),
+        '/products': (context) => PlatformUtils.isWeb
+            ? const ProductsWebScreen()
+            : const ProductsScreen(),
         '/precios-productos': (context) => const PreciosProductosScreen(),
         '/products-dashboard': (context) => const ProductsDashboardScreen(),
         // La ruta vieja apuntaba a una pantalla mock. La gestión real de
@@ -273,7 +282,9 @@ class MyApp extends StatelessWidget {
         '/communications': (context) => const CommunicationsScreen(),
         '/segments': (context) => const SegmentsScreen(),
         '/loyalty': (context) => const LoyaltyScreen(),
-        '/add-product': (context) => const AddProductScreen(),
+        '/add-product': (context) => PlatformUtils.isWeb
+            ? const AddProductWebScreen()
+            : const AddProductScreen(),
         '/store-registration': (context) => const StoreRegistrationScreen(),
         // Alta progresiva (fase 2 del plan alta-tienda-progresiva-go-live.md):
         // una tienda en `borrador` aterriza aquí en vez de en el dashboard, que

@@ -8,7 +8,6 @@ import '../../utils/combustible_acciones.dart';
 import '../../utils/combustible_liquidacion.dart';
 import '../../utils/formato_combustible.dart';
 import '../../widgets/combustible/combustible_detalle_sheet.dart';
-import '../../widgets/combustible/combustible_dialogos_comunes.dart';
 import '../../widgets/combustible/combustible_inicial_dialog.dart';
 import '../../widgets/combustible/combustible_liquidacion_dialog.dart';
 import '../../widgets/combustible/combustible_mermar_dialog.dart';
@@ -62,10 +61,15 @@ List<Tab> tabsInventario({
 /// vuelve a pedir `fn_combustible_resumen` (nada de optimismo) y se muestra el
 /// resultado real que devolvió la RPC.
 ///
+/// Jerarquía: card del producto (cabecera + totales del producto) y, dentro,
+/// una card por isotanque con sus cifras y **sus** acciones, sin preguntar
+/// sobre qué tanque actuar.
+///
 /// «Liquidar» (fase 7) se apoya en el preview del servidor: si no hay ventas
-/// pendientes, si ya se liquidaron o si la venta es mixta, el botón queda
-/// deshabilitado con el motivo escrito. La fila del isotanque lleva el chip
-/// «Liquidado» solo cuando el servidor confirma ventas ya liquidadas.
+/// pendientes, si ya se liquidaron o si la venta es mixta, el botón de ese
+/// isotanque queda deshabilitado con el motivo escrito. La card del isotanque
+/// lleva el chip «Liquidado» solo cuando el servidor confirma ventas ya
+/// liquidadas.
 class CombustiblesTab extends StatefulWidget {
   const CombustiblesTab({super.key, required this.idTienda});
 
@@ -272,9 +276,10 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
     setState(() {
       for (final item in estados) {
         _estadosLiquidacion[_claveLiquidacion(
-          item.par.idProducto,
-          item.par.isotanque,
-        )] = item.estado;
+              item.par.idProducto,
+              item.par.isotanque,
+            )] =
+            item.estado;
       }
       _cargandoLiquidacion = false;
     });
@@ -292,19 +297,21 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
       _estadoLiquidacion(idProducto, isotanque)?.preview?.tieneYaLiquidadas ==
       true;
 
-  /// Estado de liquidación del producto, ya con lo que se sabe del servidor.
-  DecisionLiquidacionCombustible _decisionLiquidacion(
+  /// Estado de liquidación de **un** isotanque.
+  ///
+  /// La decisión va por tanque y con una única entrada: que T-01 tenga ventas
+  /// pendientes no habilita el botón de T-02, ni al revés.
+  DecisionLiquidacionCombustible _decisionIsotanque(
     CombustibleProducto producto,
+    CombustibleIsotanque isotanque,
   ) {
-    final estados = <EstadoLiquidacionIsotanque>[
-      for (final isotanque in producto.isotanques)
+    final estado =
         _estadoLiquidacion(producto.idProducto, isotanque.isotanque) ??
-            EstadoLiquidacionIsotanque(isotanque: isotanque.isotanque),
-    ];
+        EstadoLiquidacionIsotanque(isotanque: isotanque.isotanque);
     return decidirLiquidacionCombustible(
       permisosListos: _permisosListos,
       puedeLiquidarRol: _puedeLiquidar,
-      estados: estados,
+      estados: [estado],
       comprobando: _cargandoLiquidacion,
     );
   }
@@ -312,7 +319,8 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
   Future<void> _cambiarPeriodo(PeriodoCombustible modo) async {
     if (modo == PeriodoCombustible.personalizado) {
       final ahora = DateTime.now();
-      final inicio = _inicioPersonalizado ?? DateTime(ahora.year, ahora.month, 1);
+      final inicio =
+          _inicioPersonalizado ?? DateTime(ahora.year, ahora.month, 1);
       final fin = _finPersonalizado ?? ahora;
       final elegido = await showDateRangePicker(
         context: context,
@@ -383,7 +391,7 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
                 _panelSinCombustibles()
               else
                 for (final producto in _resumen!.productos) ...[
-                  _tarjetaProducto(producto, tamano: tamano),
+                  _tarjetaProducto(producto),
                   const SizedBox(height: 12),
                 ],
             ],
@@ -466,7 +474,10 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
                       : AppColors.textLight,
                 ),
                 const SizedBox(width: 8),
-                Text(_etiquetaDeOpcion(opcion), style: const TextStyle(fontSize: 13)),
+                Text(
+                  _etiquetaDeOpcion(opcion),
+                  style: const TextStyle(fontSize: 13),
+                ),
               ],
             ),
           ),
@@ -535,17 +546,20 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
       cifraCompra(
         'Recibido',
         formatearCantidadCombustible(totales.recibido, unidad),
-        helper: 'Histórico: ${formatearCantidadCombustible(totales.recibidoTotal, unidad)}',
+        helper:
+            'Histórico: ${formatearCantidadCombustible(totales.recibidoTotal, unidad)}',
       ),
       cifraCompra(
         'Vendido',
         formatearCantidadCombustible(totales.vendido, unidad),
-        helper: 'Histórico: ${formatearCantidadCombustible(totales.vendidoTotal, unidad)}',
+        helper:
+            'Histórico: ${formatearCantidadCombustible(totales.vendidoTotal, unidad)}',
       ),
       cifraCompra(
         'Mermado',
         formatearCantidadCombustible(totales.mermado, unidad),
-        helper: 'Histórico: ${formatearCantidadCombustible(totales.mermadoTotal, unidad)}',
+        helper:
+            'Histórico: ${formatearCantidadCombustible(totales.mermadoTotal, unidad)}',
       ),
       cifraCompra(
         'Valor',
@@ -608,13 +622,9 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
   // Tarjeta por producto
   // =========================================================================
 
-  Widget _tarjetaProducto(
-    CombustibleProducto producto, {
-    required ComprasTamano tamano,
-  }) {
+  /// Card del producto: cabecera, totales del producto y una card por tanque.
+  Widget _tarjetaProducto(CombustibleProducto producto) {
     final unidad = unidadCombustibleDe(producto.um);
-    final compacto = tamano == ComprasTamano.compacto;
-    final mostrarValor = tamano == ComprasTamano.expandido;
 
     final meta = [
       if (producto.sku.isNotEmpty) 'SKU ${producto.sku}',
@@ -633,6 +643,14 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
       unidad: unidad,
     );
 
+    final mostrarInicial =
+        _permisosListos &&
+        _puedeRecibir &&
+        mostrarExistenciaInicialCombustible(
+          stockReal: producto.stockReal,
+          inicialesPorIsotanque: producto.isotanques.map((i) => i.inicialTotal),
+        );
+
     return panelCompras(
       children: [
         Text(
@@ -645,29 +663,25 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
         ),
         const SizedBox(height: 2),
         textoMetaCompras(meta),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
+        _bloqueTotalesProducto(producto, unidad: unidad),
+        const SizedBox(height: 14),
         if (producto.isotanques.isEmpty)
           _estadoVacio()
-        else if (compacto)
-          _isotanquesCompactos(producto, unidad: unidad)
         else
-          _tablaIsotanques(
-            producto,
-            unidad: unidad,
-            mostrarValor: mostrarValor,
-          ),
+          _tarjetasIsotanques(producto, unidad: unidad),
         if (textoDescuadre != null) ...[
           const SizedBox(height: 12),
-          avisoCompras(
-            textoDescuadre,
-            icono: Icons.warning_amber_rounded,
-          ),
+          avisoCompras(textoDescuadre, icono: Icons.warning_amber_rounded),
         ],
         if (textoSinAsignar != null) ...[
           const SizedBox(height: 12),
           avisoCompras(textoSinAsignar, icono: Icons.alt_route),
         ],
-        _acciones(producto),
+        if (mostrarInicial) ...[
+          const SizedBox(height: 14),
+          _bloqueExistenciaInicial(producto),
+        ],
       ],
     );
   }
@@ -714,123 +728,195 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
   }
 
   // =========================================================================
-  // Micro-tabla (PC / tablet)
+  // Totales del producto
   // =========================================================================
 
-  Widget _tablaIsotanques(
+  /// Cifras del producto, rotuladas, dentro de su card.
+  ///
+  /// No es una tabla: son las cifras que antes cerraban la micro-tabla y ahora
+  /// encabezan el producto. Se reparten en columnas según el ancho disponible
+  /// para que ninguna se corte.
+  Widget _bloqueTotalesProducto(
     CombustibleProducto producto, {
     required String unidad,
-    required bool mostrarValor,
   }) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppColors.border)),
-          ),
-          child: _filaColumnas(
-            nombre: 'Isotanque',
-            recibido: 'Recibido',
-            vendido: 'Vendido',
-            mermado: 'Mermado',
-            existencia: 'Existencia',
-            valor: mostrarValor ? 'Valor' : null,
-            encabezado: true,
-          ),
-        ),
-        for (final isotanque in producto.isotanques)
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: AppColors.border)),
-            ),
-            child: _filaColumnas(
-              nombre: isotanque.isotanque,
-              recibido: formatearCantidadCombustible(isotanque.recibido, unidad),
-              vendido: formatearCantidadCombustible(isotanque.vendido, unidad),
-              mermado: formatearCantidadCombustible(isotanque.mermado, unidad),
-              existencia: formatearCantidadCombustible(
-                isotanque.existenciaTeorica,
-                unidad,
+        tituloSeccionCompras('Totales del producto'),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cifras = <Widget>[
+              cifraCompra(
+                'Recibido',
+                formatearCantidadCombustible(producto.recibido, unidad),
+                helper:
+                    'Histórico: '
+                    '${formatearCantidadCombustible(producto.recibidoTotal, unidad)}',
               ),
-              valor: mostrarValor
-                  ? formatearValorCombustible(isotanque.valor)
-                  : null,
-              liquidado: _estaLiquidado(
-                producto.idProducto,
-                isotanque.isotanque,
+              cifraCompra(
+                'Vendido',
+                formatearCantidadCombustible(producto.vendido, unidad),
+                helper:
+                    'Histórico: '
+                    '${formatearCantidadCombustible(producto.vendidoTotal, unidad)}',
               ),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
-          child: _filaColumnas(
-            nombre: 'Total',
-            recibido: formatearCantidadCombustible(producto.recibido, unidad),
-            vendido: formatearCantidadCombustible(producto.vendido, unidad),
-            mermado: formatearCantidadCombustible(producto.mermado, unidad),
-            existencia: formatearCantidadCombustible(
-              producto.existenciaTeorica,
-              unidad,
-            ),
-            valor: mostrarValor
-                ? formatearValorCombustible(producto.valor)
-                : null,
-            fuerte: true,
-          ),
+              cifraCompra(
+                'Mermado',
+                formatearCantidadCombustible(producto.mermado, unidad),
+                helper:
+                    'Histórico: '
+                    '${formatearCantidadCombustible(producto.mermadoTotal, unidad)}',
+              ),
+              cifraCompra(
+                'Existencia',
+                formatearCantidadCombustible(
+                  producto.existenciaTeorica,
+                  unidad,
+                ),
+                helper:
+                    'Real: '
+                    '${formatearCantidadCombustible(producto.stockReal, unidad)}',
+              ),
+              cifraCompra(
+                'Valor',
+                formatearValorCombustible(producto.valor),
+                helper: 'Existencia actual',
+              ),
+            ];
+            final columnas = _columnasDeCifras(
+              constraints.maxWidth,
+              cifras.length,
+            );
+            final ancho =
+                (constraints.maxWidth - (columnas - 1) * 12) / columnas;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 14,
+              children: [
+                for (final cifra in cifras)
+                  SizedBox(width: ancho, child: cifra),
+              ],
+            );
+          },
         ),
       ],
     );
   }
 
-  Widget _filaColumnas({
-    required String nombre,
-    required String recibido,
-    required String vendido,
-    required String mermado,
-    required String existencia,
-    String? valor,
-    bool encabezado = false,
-    bool fuerte = false,
-    bool liquidado = false,
+  /// Columnas que caben para una cifra sin cortarla (~120 px por columna).
+  int _columnasDeCifras(double ancho, int total) {
+    final deseadas = ancho < comprasAnchoCompacto
+        ? 2
+        : ancho <= comprasAnchoExpandido
+        ? 3
+        : 5;
+    final posibles = ancho ~/ (120 + 12);
+    var columnas = deseadas < posibles ? deseadas : posibles;
+    if (columnas < 1) columnas = 1;
+    return columnas > total ? total : columnas;
+  }
+
+  // =========================================================================
+  // Tarjetas por isotanque
+  // =========================================================================
+
+  /// Una card por isotanque: 1 columna en móvil, 2 en tablet y 3 en PC.
+  ///
+  /// Sin tabla y sin scroll horizontal: las cards se reparten en filas de
+  /// `Expanded` y sobran huecos cuando la última fila queda incompleta.
+  Widget _tarjetasIsotanques(
+    CombustibleProducto producto, {
+    required String unidad,
   }) {
-    final estilo = TextStyle(
-      fontSize: encabezado ? 11 : 13,
-      fontWeight: encabezado
-          ? FontWeight.w600
-          : (fuerte ? FontWeight.w700 : FontWeight.w400),
-      color: encabezado ? AppColors.textSecondary : AppColors.textPrimary,
-      fontFeatures: encabezado
-          ? null
-          : const [FontFeature.tabularFigures()],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columnas = _columnasDeTarjetas(constraints.maxWidth);
+        final tarjetas = <Widget>[
+          for (final isotanque in producto.isotanques)
+            _cardIsotanque(producto, isotanque, unidad: unidad),
+        ];
+        final filas = <Widget>[];
+        for (var i = 0; i < tarjetas.length; i += columnas) {
+          final fin = i + columnas > tarjetas.length
+              ? tarjetas.length
+              : i + columnas;
+          final faltan = columnas - (fin - i);
+          if (filas.isNotEmpty) filas.add(const SizedBox(height: 12));
+          filas.add(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var j = i; j < fin; j++) ...[
+                  if (j > i) const SizedBox(width: 12),
+                  Expanded(child: tarjetas[j]),
+                ],
+                for (var k = 0; k < faltan; k++) ...[
+                  const SizedBox(width: 12),
+                  const Expanded(child: SizedBox.shrink()),
+                ],
+              ],
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: filas,
+        );
+      },
     );
+  }
 
-    Widget celda(String texto, {bool izquierda = false}) {
-      return Expanded(
-        flex: izquierda ? 3 : 2,
-        child: Text(
-          texto,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: izquierda ? TextAlign.left : TextAlign.right,
-          style: estilo,
-        ),
-      );
-    }
+  /// Por debajo de este ancho una card de isotanque se apila en una columna.
+  static const double _anchoMinimoTarjeta = 300;
 
-    return Row(
-      children: [
-        Expanded(
-          flex: 3,
-          child: Row(
+  int _columnasDeTarjetas(double ancho) {
+    final deseadas = ancho < comprasAnchoCompacto
+        ? 1
+        : ancho <= comprasAnchoExpandido
+        ? 2
+        : 3;
+    final posibles = (ancho + 12) ~/ (_anchoMinimoTarjeta + 12);
+    var columnas = deseadas < posibles ? deseadas : posibles;
+    if (columnas < 1) columnas = 1;
+    return columnas;
+  }
+
+  /// Card de un isotanque: nombre, chip «Liquidado», cifras y sus acciones.
+  Widget _cardIsotanque(
+    CombustibleProducto producto,
+    CombustibleIsotanque isotanque, {
+    required String unidad,
+  }) {
+    final liquidado = _estaLiquidado(producto.idProducto, isotanque.isotanque);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Flexible(
+              const Icon(
+                Icons.local_gas_station_outlined,
+                size: 16,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
                 child: Text(
-                  nombre,
+                  isotanque.isotanque,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: estilo,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
               if (liquidado) ...[
@@ -844,127 +930,72 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
               ],
             ],
           ),
-        ),
-        celda(recibido),
-        celda(vendido),
-        celda(mermado),
-        celda(existencia),
-        if (valor != null) celda(valor),
-      ],
+          const SizedBox(height: 10),
+          _cifrasEnDosColumnas([
+            (
+              'Recibido',
+              formatearCantidadCombustible(isotanque.recibido, unidad),
+            ),
+            (
+              'Vendido',
+              formatearCantidadCombustible(isotanque.vendido, unidad),
+            ),
+            (
+              'Mermado',
+              formatearCantidadCombustible(isotanque.mermado, unidad),
+            ),
+            (
+              'Existencia',
+              formatearCantidadCombustible(isotanque.existenciaTeorica, unidad),
+            ),
+            ('Valor', formatearValorCombustible(isotanque.valor)),
+          ]),
+          _accionesIsotanque(producto, isotanque),
+        ],
+      ),
     );
   }
 
-  // =========================================================================
-  // Tarjetas por isotanque (móvil)
-  // =========================================================================
-
-  Widget _isotanquesCompactos(
-    CombustibleProducto producto, {
-    required String unidad,
-  }) {
-    return Column(
-      children: [
-        for (final isotanque in producto.isotanques) ...[
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
+  /// «Existencia inicial» se queda a nivel de producto.
+  ///
+  /// Su caso es el combustible que ya estaba en los almacenes antes de
+  /// controlarse por isotanque: cuando todavía no hay tanque, o ninguno tiene
+  /// inicial, y solo se puede asignar una vez por tanque.
+  Widget _bloqueExistenciaInicial(CombustibleProducto producto) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariant,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Existencia inicial',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        isotanque.isotanque,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (_estaLiquidado(
-                      producto.idProducto,
-                      isotanque.isotanque,
-                    )) ...[
-                      const SizedBox(width: 6),
-                      pastillaCompras(
-                        'Liquidado',
-                        denso: true,
-                        color: AppColors.success,
-                        icono: Icons.check_circle_outline,
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _cifrasEnDosColumnas([
-                  (
-                    'Recibido',
-                    formatearCantidadCombustible(isotanque.recibido, unidad),
-                  ),
-                  (
-                    'Vendido',
-                    formatearCantidadCombustible(isotanque.vendido, unidad),
-                  ),
-                  (
-                    'Mermado',
-                    formatearCantidadCombustible(isotanque.mermado, unidad),
-                  ),
-                  (
-                    'Existencia',
-                    formatearCantidadCombustible(
-                      isotanque.existenciaTeorica,
-                      unidad,
-                    ),
-                  ),
-                  ('Valor', formatearValorCombustible(isotanque.valor)),
-                ]),
-              ],
-            ),
+          ),
+          const SizedBox(height: 4),
+          textoMetaCompras(
+            'Es del producto, no de un isotanque: sirve para el combustible que '
+            'ya estaba en los almacenes antes de controlarse por tanque y solo '
+            'se puede asignar una vez por isotanque.',
           ),
           const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: () => _abrirExistenciaInicial(producto),
+              child: const Text('Asignar existencia inicial'),
+            ),
+          ),
         ],
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceVariant,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Total del producto',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 10),
-              _cifrasEnDosColumnas([
-                ('Recibido', formatearCantidadCombustible(producto.recibido, unidad)),
-                ('Vendido', formatearCantidadCombustible(producto.vendido, unidad)),
-                ('Mermado', formatearCantidadCombustible(producto.mermado, unidad)),
-                (
-                  'Existencia',
-                  formatearCantidadCombustible(producto.existenciaTeorica, unidad),
-                ),
-                ('Valor', formatearValorCombustible(producto.valor)),
-              ]),
-            ],
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -994,40 +1025,32 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
   // Acciones del isotanque
   // =========================================================================
 
-  /// Barra de acciones de la tarjeta.
+  /// Acciones de **ese** isotanque, sin preguntar sobre qué tanque actuar.
   ///
-  /// Qué se puede hacer depende del rol y de si el producto ya tiene isotanques:
-  /// un botón deshabilitado siempre lleva su motivo escrito al lado, nunca queda
-  /// como botón muerto. «Liquidar» es de la fase 7.
-  Widget _acciones(CombustibleProducto producto) {
-    final sinIsotanques = producto.isotanques.isEmpty;
+  /// Lo que antes resolvía la barra única del producto (permisos y motivo del
+  /// preview de liquidación) se calcula aquí con un solo estado: un botón
+  /// deshabilitado siempre lleva su motivo escrito al lado, nunca queda como
+  /// botón muerto. «Liquidar» es de la fase 7.
+  Widget _accionesIsotanque(
+    CombustibleProducto producto,
+    CombustibleIsotanque isotanque,
+  ) {
     final puedeRecibir = _permisosListos && _puedeRecibir;
-    final puedeMermar = _permisosListos && _puedeMermar && !sinIsotanques;
-    final puedeDetalle = !sinIsotanques;
-    final decision = _decisionLiquidacion(producto);
-    final mostrarInicial =
-        puedeRecibir &&
-        mostrarExistenciaInicialCombustible(
-          stockReal: producto.stockReal,
-          inicialesPorIsotanque: producto.isotanques.map((i) => i.inicialTotal),
-        );
+    final puedeMermar = _permisosListos && _puedeMermar;
+    final decision = _decisionIsotanque(producto, isotanque);
 
     final motivos = <String>[
       if (!_permisosListos) 'Comprobando tus permisos de escritura…',
       if (_permisosListos && !_puedeRecibir)
-        'Recibir más y asignar existencia inicial necesitan rol de gerente o '
-            'dueño.',
+        'Recibir más necesita rol de gerente o dueño.',
       if (_permisosListos && !_puedeMermar)
         'Mermar necesita rol de gerente o dueño.',
       if (_permisosListos && !_puedeLiquidar)
         'Liquidar necesita rol de gerente, dueño o superadministrador.',
-      if (sinIsotanques)
-        'Este combustible todavía no tiene operaciones en un isotanque.',
       // El motivo del preview solo se añade cuando el rol sí permite liquidar:
       // si no, ya está dicho arriba y repetirlo confunde.
       if (_permisosListos &&
           _puedeLiquidar &&
-          !sinIsotanques &&
           !decision.habilitado &&
           decision.motivo != null)
         decision.motivo!,
@@ -1038,32 +1061,34 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
       children: [
         const SizedBox(height: 12),
         const Divider(height: 1, thickness: 1, color: AppColors.border),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Wrap(
-          spacing: 8,
-          runSpacing: 4,
+          spacing: 6,
+          runSpacing: 0,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             TextButton(
-              onPressed: puedeDetalle ? () => _abrirDetalle(producto) : null,
+              onPressed: () => _abrirDetalle(producto, isotanque),
               child: const Text('Detalle'),
             ),
-            if (mostrarInicial)
-              OutlinedButton(
-                onPressed: () => _abrirExistenciaInicial(producto),
-                child: const Text('Existencia inicial'),
-              ),
             OutlinedButton(
-              onPressed: puedeMermar ? () => _abrirMermar(producto) : null,
+              onPressed: puedeMermar
+                  ? () => _abrirMermar(producto, isotanque)
+                  : null,
               child: const Text('Mermar'),
             ),
             OutlinedButton(
-              onPressed: puedeRecibir ? () => _abrirRecibirMas(producto) : null,
+              onPressed: puedeRecibir
+                  ? () => _abrirRecibirMas(
+                      producto,
+                      isotanqueInicial: isotanque.isotanque,
+                    )
+                  : null,
               child: const Text('Recibir más'),
             ),
             FilledButton(
               onPressed: decision.habilitado
-                  ? () => _abrirLiquidar(producto)
+                  ? () => _abrirLiquidar(producto, isotanque)
                   : null,
               child: const Text('Liquidar'),
             ),
@@ -1083,7 +1108,11 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
         children: [
           const Padding(
             padding: EdgeInsets.only(top: 1),
-            child: Icon(Icons.lock_outline, size: 12, color: AppColors.textLight),
+            child: Icon(
+              Icons.lock_outline,
+              size: 12,
+              color: AppColors.textLight,
+            ),
           ),
           const SizedBox(width: 4),
           Expanded(
@@ -1101,9 +1130,10 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
     );
   }
 
-  Future<void> _abrirDetalle(CombustibleProducto producto) async {
-    final isotanque = await _resolverIsotanque(producto, 'Detalle');
-    if (isotanque == null || !mounted) return;
+  Future<void> _abrirDetalle(
+    CombustibleProducto producto,
+    CombustibleIsotanque isotanque,
+  ) async {
     await showCombustibleDetalleSheet(
       context: context,
       idTienda: widget.idTienda,
@@ -1112,15 +1142,17 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
     );
   }
 
-  Future<void> _abrirMermar(CombustibleProducto producto) async {
-    final isotanque = await _resolverIsotanque(producto, 'Mermar');
-    if (isotanque == null || !mounted) return;
+  Future<void> _abrirMermar(
+    CombustibleProducto producto,
+    CombustibleIsotanque isotanque,
+  ) async {
     final resultado = await showCombustibleMermarDialog(
       context: context,
       idTienda: widget.idTienda,
       producto: producto,
       isotanque: isotanque.isotanque,
     );
+    if (!mounted) return;
     await _refrescarConResultado(
       resultado,
       unidad: unidadCombustibleDe(producto.um),
@@ -1133,16 +1165,23 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
       idTienda: widget.idTienda,
       producto: producto,
     );
+    if (!mounted) return;
     await _refrescarConResultado(
       resultado,
       unidad: unidadCombustibleDe(producto.um),
     );
   }
 
-  /// «Recibir más». Si el producto tiene una compra con pendiente, primero
-  /// ofrece recibirla por el camino normal (que cierra el vínculo): duplicar ese
-  /// flujo con una entrada libre dejaría el pendiente sin cerrar.
-  Future<void> _abrirRecibirMas(CombustibleProducto producto) async {
+  /// «Recibir más» del isotanque de la card: el formulario abre con ese
+  /// isotanque ya escrito (y su chip marcado), sin preguntar cuál.
+  ///
+  /// Si el producto tiene una compra con pendiente, primero ofrece recibirla
+  /// por el camino normal (que cierra el vínculo): duplicar ese flujo con una
+  /// entrada libre dejaría el pendiente sin cerrar.
+  Future<void> _abrirRecibirMas(
+    CombustibleProducto producto, {
+    String? isotanqueInicial,
+  }) async {
     if (_verificandoPendiente) return;
     setState(() => _verificandoPendiente = true);
 
@@ -1183,7 +1222,9 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
       context: context,
       idTienda: widget.idTienda,
       producto: producto,
+      isotanqueInicial: isotanqueInicial,
     );
+    if (!mounted) return;
     await _refrescarConResultado(
       resultado,
       unidad: unidadCombustibleDe(producto.um),
@@ -1223,7 +1264,8 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(_CaminoRecepcion.cancelar),
+            onPressed: () =>
+                Navigator.of(context).pop(_CaminoRecepcion.cancelar),
             child: const Text('Cancelar'),
           ),
           TextButton(
@@ -1241,67 +1283,25 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
     return respuesta ?? _CaminoRecepcion.cancelar;
   }
 
-  /// Isotanque sobre el que actuar: el único, o el que elija el usuario.
-  Future<CombustibleIsotanque?> _resolverIsotanque(
-    CombustibleProducto producto,
-    String accion,
-  ) async {
-    final isotanques = producto.isotanques;
-    if (isotanques.isEmpty) return null;
-    if (isotanques.length == 1) return isotanques.first;
-    final elegido = await elegirIsotanqueCombustible(
-      context: context,
-      isotanques: isotanques,
-      producto: producto.producto,
-      unidad: unidadCombustibleDe(producto.um),
-      titulo: '$accion · ¿qué isotanque?',
-    );
-    if (elegido == null) return null;
-    for (final isotanque in isotanques) {
-      if (isotanque.isotanque == elegido) return isotanque;
-    }
-    return null;
-  }
-
-  /// «Liquidar»: abre el diálogo con el periodo y el isotanque ya fijados.
+  /// «Liquidar»: abre el diálogo con el periodo y **ese** isotanque ya fijados.
   ///
-  /// Si el producto tiene varios tanques, solo se ofrecen los que el preview da
-  /// por liquidables. Al volver, se recarga el resumen **y** el preview: el chip
-  /// «Liquidado» y el motivo del botón son datos del servidor.
-  Future<void> _abrirLiquidar(CombustibleProducto producto) async {
-    final decision = _decisionLiquidacion(producto);
+  /// La decisión es del tanque, no del producto: si T-02 no tiene ventas
+  /// pendientes, su botón queda deshabilitado aunque T-01 sí liquide. Al volver,
+  /// se recarga el resumen y el preview: el chip «Liquidado» y el motivo del
+  /// botón son datos del servidor.
+  Future<void> _abrirLiquidar(
+    CombustibleProducto producto,
+    CombustibleIsotanque isotanque,
+  ) async {
+    final decision = _decisionIsotanque(producto, isotanque);
     if (!decision.habilitado) return;
-
-    final candidatos = <CombustibleIsotanque>[
-      for (final isotanque in producto.isotanques)
-        if (decision.isotanques.isEmpty ||
-            decision.isotanques.contains(isotanque.isotanque))
-          isotanque,
-    ];
-    if (candidatos.isEmpty) return;
-
-    CombustibleIsotanque elegido = candidatos.first;
-    if (candidatos.length > 1) {
-      final nombre = await elegirIsotanqueCombustible(
-        context: context,
-        isotanques: candidatos,
-        producto: producto.producto,
-        unidad: unidadCombustibleDe(producto.um),
-        titulo: 'Liquidar · ¿qué isotanque?',
-      );
-      if (nombre == null || !mounted) return;
-      elegido = candidatos.firstWhere(
-        (isotanque) => isotanque.isotanque == nombre,
-        orElse: () => candidatos.first,
-      );
-    }
 
     final rango = _rangoActual();
     final resultado = await showCombustibleLiquidacionDialog(
       context: context,
       idTienda: widget.idTienda,
       producto: producto,
-      isotanque: elegido.isotanque,
+      isotanque: isotanque.isotanque,
       desde: rango.desde,
       hasta: rango.hasta,
       esDueno: _esDueno,

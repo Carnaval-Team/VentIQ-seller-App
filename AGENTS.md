@@ -35,11 +35,19 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - El contador compartido valida las líneas `producto-v1` en su moneda nativa, excluye transferencias/pendientes y conserva conteos al cambiar de moneda. No compensar faltantes de una moneda con sobrantes de otra.
 - Pruebas del contador y listado: desde `ventiq_app`, `flutter test --no-pub test/bill_count_dialog_test.dart test/order_card_totals_test.dart test/preorder_totales_moneda_test.dart test/home/app_compile_test.dart`.
 - La factura PDF del cliente se genera mediante `OrdersScreen.buildCustomerInvoicePdf` sin consultas remotas: usa la orden persistida (incluidos ingredientes) y `getStorePrintInfo`. El login cachea también dirección, ubicación y teléfono; caché vacío permite generar sin esos datos opcionales. Verificación: `flutter test --no-pub test/customer_invoice_offline_test.dart test/home/app_compile_test.dart`.
+
+## Catálogo del admin
+
 - En el admin, `especial` pertenece a `app_dat_categoria_tienda`, no a la subcategoría ni al nomenclador global de categorías. El diálogo combinado del alta de productos envía el valor a `ProductService.createCategoria`. Verificación desde `ventiq_admin_app`: `flutter test --no-pub test/add_product_category_special_test.dart test/app_compile_test.dart`.
+
+## Pendientes producto-v1
 
 - En pendientes `producto-v1`, `es_pagada=false` no equivale a cuenta por cobrar: esa clasificación usa la selección explícita pendiente. El alta diferida (`fn_m01_registrar_orden_pendiente_v1`) no registra dinero; `cobro_diferido=true` se conserva en su solicitud original. Confirmar (`fn_m01_confirmar_orden_pendiente_v1`) cobra el total acumulado si no hubo abonos reales, o su diferencia si los hubo, y completa atómicamente. El sync no debe fabricar recibos desde las selecciones. Requiere `sql_updates/fn_m01_pendientes_cobro_al_confirmar_v1.sql` y cliente recompilado; la propuesta anterior de saldo queda sustituida. Las v1 anteriores sin evidencia requieren revisión, nunca reinterpretación automática de pagos. No asumir instalación en main ni degradar a confirmación legacy.
 - Ese cobro de saldo es solo online. Persistir solicitud/UUID antes de enviar y reutilizarlos si se pierde la respuesta, incluso si el detalle cacheado está incompleto; no solicitar dinero ni conteo de nuevo al reintentar. Para un cobro nuevo, una lectura v1 incompleta conserva su versión y bloquea hasta recargar. `BillCountDialog.expectedNativeCash` recibe solo el efectivo pendiente por moneda.
-- Verificación de edición/cobro pendiente desde `ventiq_app`: `flutter test --no-pub test/pending_order_edit_v1_test.dart test/pending_order_payment_v1_test.dart test/order_detail_payment_scroll_test.dart test/m01_r13_r16_sql_contract_test.dart test/bill_count_dialog_test.dart test/home/app_compile_test.dart`. El harness SQL ampliado debe probarse aparte en newa con ROLLBACK.
+- La ruta v1 usa `PendingOrderEditV1` y `fn_m01_editar_orden_pendiente_v1`, sin fallback a la edición legacy. La ruta antigua se conserva para órdenes antiguas y tiendas con el flag apagado; no convierte órdenes ni aplica cobros nuevos implícitamente.
+- La edición de una orden sincronizada requiere conexión. Las líneas existentes usan sus snapshots; las añadidas tienen identidad, moneda, precio nativo, medio y tasa propios. Una línea v1 retirada con cantidad cero no debe hacer que el lector degrade el resto de la orden a legacy.
+- La propuesta SQL añade la RPC y un helper privado de restitución por traza; también serializa cobro y edición con un bloqueo de la operación, verificando antes el hash del cuerpo de cobro revisado. Los contratos Dart solo inspeccionan el texto SQL. La ejecución PostgreSQL se prueba en newa mediante `sql_updates/probar_edicion_pendiente_v1_rollback.sql`; concurrencia de dos sesiones y pruebas en dispositivo son puertas separadas, no cubiertas por ese harness.
+- Verificación de edición/cobro pendiente desde `ventiq_app`: `flutter test --no-pub test/pending_order_edit_v1_test.dart test/pending_order_payment_v1_test.dart test/order_detail_payment_scroll_test.dart test/m01_r13_r16_sql_contract_test.dart test/bill_count_dialog_test.dart test/offline_pending_order_detail_test.dart test/rpc_m01_test.dart test/order_product_summary_test.dart test/home/app_compile_test.dart`. El harness SQL ampliado debe probarse aparte en newa con ROLLBACK.
 
 ## Servicios e inventario
 
@@ -120,10 +128,11 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - Verificación desde `ventiq_app`: `flutter test --no-pub test/order_product_summary_test.dart test/order_card_totals_test.dart test/offline_pending_order_detail_test.dart test/home/app_compile_test.dart`.
 - En pruebas nativas, `getOfflineData` lee SQLite, no el JSON legacy de SharedPreferences. Para pruebas unitarias de imágenes se inyecta `UserPreferencesService` mediante `preferences`.
 
-## Edición de pendientes producto-v1
+## Diseño de tarjetas y paneles (admin web)
 
-- La ruta v1 usa `PendingOrderEditV1` y `fn_m01_editar_orden_pendiente_v1`, sin fallback a la edición legacy. La ruta antigua se conserva para órdenes antiguas y tiendas con el flag apagado; no convierte órdenes ni aplica cobros nuevos implícitamente.
-- La edición de una orden sincronizada requiere conexión. Las líneas existentes usan sus snapshots; las añadidas tienen identidad, moneda, precio nativo, medio y tasa propios. Una línea v1 retirada con cantidad cero no debe hacer que el lector degrade el resto de la orden a legacy.
-- Verificación local desde `ventiq_app`: `flutter test --no-pub test/pending_order_edit_v1_test.dart test/offline_pending_order_detail_test.dart test/rpc_m01_test.dart test/m01_r13_r16_sql_contract_test.dart test/order_product_summary_test.dart test/home/app_compile_test.dart`.
-- La propuesta SQL añade la RPC y un helper privado de restitución por traza; también serializa cobro y edición con un bloqueo de la operación, verificando antes el hash del cuerpo de cobro revisado. Los contratos Dart solo inspeccionan el texto SQL. La ejecución PostgreSQL se prueba en newa mediante `sql_updates/probar_edicion_pendiente_v1_rollback.sql`; concurrencia de dos sesiones y pruebas en dispositivo son puertas separadas, no cubiertas por ese harness.
+- Un `Border` no uniforme **no admite** `borderRadius` en `BoxDecoration`: lanza un assert en runtime y la tarjeta queda en blanco (`dart analyze` no lo detecta). El acento va como hijo: `Border.all` uniforme + `Container(clipBehavior: Clip.antiAlias, child: Column([Container(height: 2, color: accent), contenido]))`.
+- Un `Container` con `alignment` ocupa todo el ancho disponible; dentro de un `Wrap` convierte un selector segmentado en una columna de pastillas de ancho completo. Para pastillas usar `TextButton` con `minimumSize: Size(0, 28)`.
+- `fl_chart` 0.68: el radio total de la dona es `centerSpaceRadius + section.radius`; dimensionar el `SizedBox` a `2 * (centro + anillo)`.
+- En escritorio (≥ 1100 px) no montar `AdminBottomNavigation`: la navegación es el `endDrawer` y la barra inferior rompe la densidad.
+- Receta completa y checklist en la skill `ventiq-dashboard-ui` (`.dsh/skills/ventiq-dashboard-ui.md`; requiere reiniciar DSH para aparecer en el catálogo). Verificación mínima: `analyze_files` + `test/app_compile_test.dart`; el assert del primer punto solo se ve con hot reload.
 

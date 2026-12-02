@@ -46,6 +46,8 @@ import '../widgets/scrolling_text.dart';
 import '../widgets/notification_widget.dart';
 import '../utils/app_snackbar.dart';
 import '../utils/uuid_generator.dart';
+import '../services/puntos_local_service.dart';
+import '../widgets/puntos_reclamo_sheet.dart';
 import '../widgets/bill_count_dialog.dart';
 import 'checkout_screen.dart';
 import 'orders_screen.dart';
@@ -2557,6 +2559,21 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
             duration: Duration(seconds: 2),
           ),
         );
+
+        // Puntos ganados por el cliente: se enseñan antes de salir.
+        final puntos = result['puntos'];
+        if (puntos is Map && mounted) {
+          await PuntosReclamoSheet.mostrar(
+            context,
+            token: TokenPuntos(
+              token: puntos['token'] as String,
+              puntos: (puntos['puntos'] as num).toInt(),
+              confirmado: puntos['confirmado'] == true,
+            ),
+            cliente: updatedOrder.buyerName,
+          );
+        }
+
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(
@@ -2598,6 +2615,13 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
 
     final offlineOrderId = '${DateTime.now().millisecondsSinceEpoch}';
     final clientUuid = UuidGenerator.v4();
+
+    // Puntos: mismo criterio que el checkout offline, con el client_uuid como
+    // llave para que el sincronizador los encuentre al subir la venta.
+    final puntosOffline = await PuntosLocalService.instance.emitir(
+      clave: clientUuid,
+      puntos: await PuntosLocalService.instance.calcularPara(order),
+    );
 
     double subtotal = 0.0;
     final paymentBreakdown = <String, Map<String, dynamic>>{};
@@ -2740,6 +2764,15 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
         duration: Duration(seconds: 2),
       ),
     );
+    if (puntosOffline != null && mounted) {
+      await PuntosReclamoSheet.mostrar(
+        context,
+        token: puntosOffline,
+        cliente: order.buyerName,
+      );
+      if (!mounted) return;
+    }
+
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(

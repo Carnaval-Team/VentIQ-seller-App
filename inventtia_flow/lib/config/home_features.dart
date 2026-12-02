@@ -90,23 +90,25 @@ class HomeFeatures {
 
   /// Programa de fidelidad: puntos por reservas completadas.
   ///
-  /// **Ya implementado**: `flow.regla_fidelidad` + `flow.puntos_movimiento` +
-  /// `flow.cliente_mi_fidelidad()` (migración `31_fidelidad.sql`), más las RPC de
-  /// configuración y auditoría de la `32`. Los puntos se acreditan con un
-  /// **trigger** cuando una reserva pasa a *Completado* — no redefiniendo
-  /// `staff_marcar_estado_agenda`, para no pisar una función viva que podría estar
-  /// desviada del repo.
+  /// **Desde la fase 7 del plan de puntos globales hay UN SOLO LIBRO**:
+  /// `pts.pts_movimiento`. El trigger de reservas completadas
+  /// (`flow._acreditar_puntos_agenda`) escribe ahí con `origen='flow_reserva'`,
+  /// y `flow.fn_saldo_puntos` delega en `pts.fn_saldo`. `flow.puntos_movimiento`
+  /// queda **deprecado y en solo lectura**.
+  ///
+  /// Las reglas siguen siendo de Flow (`flow.regla_fidelidad`, por entidad y
+  /// moneda) porque es lo que configura el administrador de la entidad. El
+  /// cliente llama `public.fn_flow_mi_fidelidad()`: PostgREST no expone el
+  /// schema `flow`, así que sin esa fachada el RPC no sería alcanzable.
   ///
   /// **Los puntos no tocan el precio.** Solo se acumulan y se muestran: el canje
   /// por descuento es un paso aparte, a propósito. Dos cambios de precio a la vez
   /// en el mismo camino crítico son mucho más difíciles de verificar.
   ///
   /// El saldo **no es una columna**: es la suma del libro de movimientos, así que
-  /// no puede desincronizarse de la auditoría. Tampoco hay cron de vencimiento:
-  /// el saldo ya excluye los puntos caducados, se haya asentado o no el asiento.
+  /// no puede desincronizarse de la auditoría.
   ///
   /// Se auto-detecta: si la migración 31 no está aplicada, el banner no se pinta.
-  /// Antes anunciaba un "20 % de descuento" que no existía en ninguna tabla.
   static const bool fidelidad = true;
 
   /// Descuento del beneficio de bienvenida **aplicado al precio** de la reserva.

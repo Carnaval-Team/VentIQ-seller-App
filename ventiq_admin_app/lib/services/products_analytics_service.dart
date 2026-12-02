@@ -58,6 +58,44 @@ class ProductsAnalyticsService {
       final productosNoElaborados = detalles['productos_no_elaborados'] ?? 0;
       final productosElaborados = totalProductos - productosNoElaborados;
 
+      // La RPC no devuelve unidades totales ni número de categorías: antes
+      // viajaban como 0 fijo. Se calculan desde el inventario actual
+      // (`cantidad_final` de la última fila de cada producto) y las categorías
+      // con al menos un producto. Todo cliente, sin tocar la RPC.
+      var stockTotalUnidades = 0;
+      var categoriasPrincipales = 0;
+      try {
+        final inventario = await _supabase
+            .from('app_dat_inventario_productos')
+            .select(
+              'id, id_producto, cantidad_final, cantidad_inicial, '
+              'app_dat_producto!inner(id_tienda, id_categoria)',
+            )
+            .eq('app_dat_producto.id_tienda', idTienda)
+            .order('id', ascending: true);
+
+        final stockPorProducto = <String, double>{};
+        final categoriasConProducto = <String>{};
+
+        for (final item in inventario) {
+          final idProducto = item['id_producto'].toString();
+          final cantidadFinal = (item['cantidad_final'] as num?)?.toDouble();
+          final cantidadInicial = (item['cantidad_inicial'] as num?)?.toDouble();
+          stockPorProducto[idProducto] = cantidadFinal ?? cantidadInicial ?? 0;
+
+          final idCategoria =
+              item['app_dat_producto']?['id_categoria']?.toString();
+          if (idCategoria != null) categoriasConProducto.add(idCategoria);
+        }
+
+        stockTotalUnidades = stockPorProducto.values
+            .fold<double>(0, (total, cantidad) => total + cantidad)
+            .round();
+        categoriasPrincipales = categoriasConProducto.length;
+      } catch (stockError) {
+        print('⚠️ No se pudo calcular stock total/categorías: $stockError');
+      }
+
       return {
         'totalProductos': totalProductos,
         'productosActivos': metricas['productos_activos'] ?? 0,
@@ -66,8 +104,8 @@ class ProductsAnalyticsService {
         'productosElaborados': productosElaborados, // ✅ Calculado
         'valorTotalInventario':
             (metricas['valor_inventario'] ?? 0.0).toDouble(),
-        'stockTotalUnidades': 0,
-        'categoriasPrincipales': 0,
+        'stockTotalUnidades': stockTotalUnidades,
+        'categoriasPrincipales': categoriasPrincipales,
         'productosStockBajo': productosStockBajo, // ✅ Desde alertas reales
         'productosSinMovimiento': metricas['sin_movimiento'] ?? 0,
         'valorPromedioPorProducto':

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../config/app_colors.dart';
+import '../models/puntos.dart';
+import '../services/puntos_admin_service.dart';
+import '../services/user_preferences_service.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 
@@ -13,6 +16,39 @@ class AnalyticsScreen extends StatefulWidget {
 
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
   String _selectedPeriod = '30d';
+
+  /// Pasivo real del programa de puntos (`pts.fn_pasivo`). Esta tarjeta
+  /// enseñaba cifras inventadas; ahora enseña las del libro.
+  PuntosPasivo? _pasivoPuntos;
+  bool _cargandoPasivo = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarPasivoPuntos();
+  }
+
+  Future<void> _cargarPasivoPuntos() async {
+    try {
+      final idTienda = await UserPreferencesService().getIdTienda();
+      if (idTienda == null) {
+        if (mounted) setState(() => _cargandoPasivo = false);
+        return;
+      }
+
+      final pasivo = await PuntosAdminService().pasivo(idTienda);
+      if (!mounted) return;
+      setState(() {
+        _pasivoPuntos = pasivo.ok ? pasivo : null;
+        _cargandoPasivo = false;
+      });
+    } catch (_) {
+      // Sin programa instalado o sin permiso: la tarjeta queda vacía, la
+      // pantalla sigue sirviendo para el resto de métricas.
+      if (!mounted) return;
+      setState(() => _cargandoPasivo = false);
+    }
+  }
   
   // Mock data basado en el esquema de base de datos
   final Map<String, dynamic> _promotionStats = {
@@ -48,14 +84,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     'clientes_segmentados': 3420,
     'segmento_mas_activo': 'Clientes Premium',
     'conversion_promedio': 22.1,
-  };
-
-  final Map<String, dynamic> _loyaltyStats = {
-    'eventos_fidelizacion': 89,
-    'puntos_otorgados': 45670,
-    'puntos_canjeados': 12340,
-    'clientes_activos': 567,
-    'recompensas_disponibles': 23,
   };
 
   @override
@@ -319,6 +347,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   Widget _buildLoyaltyAnalytics() {
+    final pasivo = _pasivoPuntos;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -329,43 +359,75 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               children: [
                 const Icon(Icons.loyalty, color: Colors.amber),
                 const SizedBox(width: 8),
-                const Text('Análisis de Fidelización', 
+                const Text('Análisis de Fidelización',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Eventos', _loyaltyStats['eventos_fidelizacion'].toString(), Icons.event, Colors.amber)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Clientes', _loyaltyStats['clientes_activos'].toString(), Icons.people, Colors.blue)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Puntos +', NumberFormat('#,###').format(_loyaltyStats['puntos_otorgados']), Icons.add_circle, Colors.green)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Puntos -', NumberFormat('#,###').format(_loyaltyStats['puntos_canjeados']), Icons.remove_circle, Colors.red)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.amber.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.amber.withOpacity(0.3)),
-              ),
-              child: Row(
+            if (_cargandoPasivo)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: LinearProgressIndicator(),
+              )
+            else if (pasivo == null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'El programa de puntos no está disponible para esta tienda.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              )
+            else ...[
+              Row(
                 children: [
-                  const Icon(Icons.card_giftcard, color: Colors.amber),
+                  Expanded(child: _buildStatCard('Puntos emitidos',
+                      NumberFormat('#,###').format(pasivo.emitidos),
+                      Icons.add_circle, Colors.green)),
                   const SizedBox(width: 8),
-                  Text('${_loyaltyStats['recompensas_disponibles']} recompensas disponibles',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Expanded(child: _buildStatCard('Puntos canjeados',
+                      NumberFormat('#,###').format(pasivo.canjeados),
+                      Icons.remove_circle, Colors.red)),
                 ],
               ),
-            ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: _buildStatCard('Saldo vivo',
+                      NumberFormat('#,###').format(pasivo.saldoVivo),
+                      Icons.savings_outlined, Colors.indigo)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _buildStatCard('Valor en USD',
+                      '\$${NumberFormat('#,##0.00').format(pasivo.valorUsdVivo)}',
+                      Icons.attach_money, Colors.amber)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.people_outline, color: Colors.amber),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${pasivo.usuariosConSaldo} clientes con saldo · '
+                        '1 punto = ${NumberFormat('#,##0.00').format(pasivo.valorPuntoUsd)} USD',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

@@ -49,6 +49,9 @@ dependencies:
   
   # Barcode scanner
   mobile_scanner: ^7.4.2
+
+  # QR de reclamo de puntos al cerrar la venta
+  qr_flutter: ^4.1.0
   
   # Connectivity monitoring
   connectivity_plus: ^7.0.0

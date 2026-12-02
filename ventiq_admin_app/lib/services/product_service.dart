@@ -262,15 +262,64 @@ class ProductService {
         return _convertToProduct(productoJson as Map<String, dynamic>);
       }).toList();
 
-      print('✅ Productos convertidos exitosamente: ${productos.length}');
+      // La RPC no devuelve `es_combustible` ni `es_paquete`: sin esto, cualquier
+      // pantalla que liste productos los pinta como "Físico" y los filtros de
+      // Combustibles/Paquetes no encuentran nada. Se completan aquí, en el
+      // cliente, con una sola consulta por lote de ids.
+      final productosConTipo = await _enriquecerBanderasTipo(productos);
 
-      return productos;
+      print('✅ Productos convertidos exitosamente: ${productosConTipo.length}');
+
+      return productosConTipo;
     } catch (e, stackTrace) {
       print('❌ Error en getProductsByTienda: $e');
 
       print('📍 StackTrace: $stackTrace');
 
       throw Exception('Error al obtener productos: $e');
+    }
+  }
+
+  /// Completa `esCombustible` y `esPaquete`, que la RPC del listado no devuelve.
+  ///
+  /// Una sola consulta para todos los ids; si falla, se devuelve la lista tal
+  /// cual para no romper el listado.
+  static Future<List<Product>> _enriquecerBanderasTipo(
+    List<Product> productos,
+  ) async {
+    final ids = productos
+        .map((producto) => int.tryParse(producto.id))
+        .whereType<int>()
+        .toList();
+    if (ids.isEmpty) return productos;
+
+    try {
+      final rows = await _supabase
+          .from('app_dat_producto')
+          .select('id, es_combustible, es_paquete')
+          .inFilter('id', ids);
+
+      final flags = <String, ({bool combustible, bool paquete})>{};
+      for (final row in (rows as List)) {
+        final id = row['id']?.toString();
+        if (id == null) continue;
+        flags[id] = (
+          combustible: row['es_combustible'] == true,
+          paquete: row['es_paquete'] == true,
+        );
+      }
+
+      return productos.map((producto) {
+        final flag = flags[producto.id];
+        if (flag == null) return producto;
+        return producto.copyWith(
+          esCombustible: flag.combustible,
+          esPaquete: flag.paquete,
+        );
+      }).toList();
+    } catch (e) {
+      print('⚠️ No se pudieron completar las banderas de tipo: $e');
+      return productos;
     }
   }
 

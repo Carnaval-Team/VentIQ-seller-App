@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ventiq_admin_app/models/combustible.dart';
+import 'package:ventiq_admin_app/models/combustible_liquidacion.dart';
 import 'package:ventiq_admin_app/screens/inventario/combustibles_tab.dart';
+import 'package:ventiq_admin_app/utils/combustible_liquidacion.dart';
 import 'package:ventiq_admin_app/utils/formato_combustible.dart';
 
 /// Contrato de la pestaña Combustibles (fase 5, solo lectura).
@@ -47,8 +49,7 @@ void main() {
 
   group('parseo del jsonb real de fn_combustible_resumen', () {
     test('tienda 4: GASOLINA sin isotanques, descuadre y sin asignar', () {
-      final json =
-          jsonDecode(respuestaRealTienda4) as Map<String, dynamic>;
+      final json = jsonDecode(respuestaRealTienda4) as Map<String, dynamic>;
       final resumen = CombustibleResumen.fromJson(json);
 
       expect(resumen.idTienda, 4);
@@ -75,8 +76,7 @@ void main() {
     });
 
     test('isotanques con la forma de iso_json', () {
-      final json =
-          jsonDecode(respuestaConIsotanques) as Map<String, dynamic>;
+      final json = jsonDecode(respuestaConIsotanques) as Map<String, dynamic>;
       final resumen = CombustibleResumen.fromJson(json);
       final producto = resumen.productos.single;
 
@@ -211,10 +211,7 @@ void main() {
     });
 
     test('sin asignar: alerta de periodo y de histórico', () {
-      expect(
-        textoSinAsignarCombustible(periodo: 0, total: 0),
-        isNull,
-      );
+      expect(textoSinAsignarCombustible(periodo: 0, total: 0), isNull);
 
       final conPeriodo = textoSinAsignarCombustible(periodo: 4, total: 9);
       expect(conPeriodo, contains('4 L vendidos sin isotanque en el periodo'));
@@ -236,8 +233,10 @@ void main() {
       );
       expect(rango.desde, DateTime(2026, 11, 1));
       expect(rango.hasta, DateTime(2026, 11, 30));
-      expect(etiquetaDePeriodoCombustible(PeriodoCombustible.esteMes),
-          'Este mes');
+      expect(
+        etiquetaDePeriodoCombustible(PeriodoCombustible.esteMes),
+        'Este mes',
+      );
     });
 
     test('mes anterior cruza el año', () {
@@ -273,7 +272,12 @@ void main() {
     test('sin combustibles no hay quinta pestaña', () {
       final tabs = tabsInventario(tieneCombustibles: false, angosto: false);
       expect(tabs, hasLength(4));
-      expect(tabs.map((t) => t.text), ['Dashboard', 'Stock', 'Movimientos', 'Almacenes']);
+      expect(tabs.map((t) => t.text), [
+        'Dashboard',
+        'Stock',
+        'Movimientos',
+        'Almacenes',
+      ]);
     });
 
     test('con combustibles la pestaña va al final con su icono', () {
@@ -288,6 +292,103 @@ void main() {
       expect((angosto.last.icon as Icon).size, 16);
       final amplio = tabsInventario(tieneCombustibles: true, angosto: false);
       expect((amplio.last.icon as Icon).size, 18);
+    });
+  });
+
+  group('acciones por isotanque', () {
+    CombustibleLiquidacionPreview preview({
+      required String isotanque,
+      required bool puedeLiquidar,
+      String? motivo,
+      int yaLiquidadas = 0,
+    }) {
+      return CombustibleLiquidacionPreview.fromJson({
+        'isotanque': isotanque,
+        'puede_liquidar': puedeLiquidar,
+        'motivo_no_liquidable': motivo,
+        'ordenes_ya_liquidadas': [
+          for (var i = 0; i < yaLiquidadas; i++)
+            {'id_operacion_venta': 400 + i, 'id_liquidacion': 70 + i},
+        ],
+      });
+    }
+
+    test('la decisión de liquidar se resuelve por isotanque', () {
+      final t01 = EstadoLiquidacionIsotanque(
+        isotanque: 'T-01',
+        preview: preview(isotanque: 'T-01', puedeLiquidar: true),
+      );
+      final t02 = EstadoLiquidacionIsotanque(
+        isotanque: 'T-02',
+        preview: preview(
+          isotanque: 'T-02',
+          puedeLiquidar: false,
+          motivo: 'NO_HAY_ORDENES',
+        ),
+      );
+
+      // Cada card pasa un único estado: la de T-01 no puede habilitar T-02.
+      final d01 = decidirLiquidacionCombustible(
+        permisosListos: true,
+        puedeLiquidarRol: true,
+        estados: [t01],
+        comprobando: false,
+      );
+      final d02 = decidirLiquidacionCombustible(
+        permisosListos: true,
+        puedeLiquidarRol: true,
+        estados: [t02],
+        comprobando: false,
+      );
+
+      expect(d01.habilitado, isTrue);
+      expect(d01.isotanques, ['T-01']);
+      expect(d02.habilitado, isFalse);
+      expect(d02.motivo, contains('No hay ventas de este isotanque'));
+      expect(d02.motivo, isNot(contains('T-01')));
+    });
+
+    test('un tanque ya liquidado deshabilita solo su card y dice cuántas', () {
+      final t02 = EstadoLiquidacionIsotanque(
+        isotanque: 'T-02',
+        preview: preview(
+          isotanque: 'T-02',
+          puedeLiquidar: false,
+          motivo: 'YA_LIQUIDADAS',
+          yaLiquidadas: 2,
+        ),
+      );
+
+      final decision = decidirLiquidacionCombustible(
+        permisosListos: true,
+        puedeLiquidarRol: true,
+        estados: [t02],
+        comprobando: false,
+      );
+
+      expect(decision.habilitado, isFalse);
+      expect(decision.motivo, contains('Ya se liquidaron 2 ventas'));
+      expect(decision.isotanques, isEmpty);
+    });
+
+    test('sin rol de liquidación ningún tanque habilita su botón', () {
+      final t01 = EstadoLiquidacionIsotanque(
+        isotanque: 'T-01',
+        preview: preview(isotanque: 'T-01', puedeLiquidar: true),
+      );
+
+      final decision = decidirLiquidacionCombustible(
+        permisosListos: true,
+        puedeLiquidarRol: false,
+        estados: [t01],
+        comprobando: false,
+      );
+
+      expect(decision.habilitado, isFalse);
+      expect(
+        decision.motivo,
+        'Liquidar necesita rol de gerente, dueño o superadministrador.',
+      );
     });
   });
 }

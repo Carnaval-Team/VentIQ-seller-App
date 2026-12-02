@@ -16,6 +16,8 @@ import '../services/auth_service.dart';
 import '../services/campana_service.dart';
 import '../services/coleccion_service.dart';
 import '../services/fidelidad_service.dart';
+import '../services/puntos_service.dart';
+import 'puntos/escanear_puntos_screen.dart';
 import '../services/home_catalog_service.dart';
 import '../services/pregunta_resena_service.dart';
 import '../services/resena_service.dart';
@@ -133,6 +135,11 @@ class HomeClientScreenState extends State<HomeClientScreen>
   /// En ese caso el banner no se pinta, en vez de anunciar un "20 % de descuento"
   /// inventado como hacía antes.
   MiFidelidad? _fidelidad;
+
+  /// Billetera GLOBAL de puntos (`pts.fn_mi_wallet`): la misma que ven VentIQ y
+  /// Muevete. Es la fuente buena; la de arriba sobrevive solo como legado hasta
+  /// que se unifique su libro (fase 7 del plan).
+  MiBilletera? _billetera;
 
   /// Mensaje del último fallo de lectura. `null` cuando el catálogo cargó.
   String? _error;
@@ -553,6 +560,11 @@ class HomeClientScreenState extends State<HomeClientScreen>
   /// devuelve `null` y el banner simplemente no aparece. Un fallo de la fidelidad
   /// nunca debe romper el Home ni impedir reservar.
   Future<void> _cargarFidelidad() async {
+    // Billetera global primero: es la que vale.
+    final billetera = await PuntosService.miBilletera();
+    if (!mounted) return;
+    setState(() => _billetera = billetera);
+
     if (!HomeFeatures.fidelidad) return;
     final fidelidad = await FidelidadService.miFidelidad();
     if (!mounted) return;
@@ -1449,7 +1461,96 @@ class HomeClientScreenState extends State<HomeClientScreen>
     );
   }
 
+  /// Tarjeta de la billetera GLOBAL de puntos.
+  ///
+  /// Muestra el saldo real y su valor en USD. Al tocarla se abre el detalle con
+  /// los movimientos y el botón para escanear un código de compra.
+  Widget _buildBilleteraBanner(MiBilletera b) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, right: 16, bottom: 22),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(21),
+        onTap: () async {
+          final credito = await PuntosBilleteraSheet.mostrar(context, b);
+          if (credito == true) await _cargarFidelidad();
+        },
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(21),
+          child: Container(
+            height: 142,
+            padding: const EdgeInsets.all(20),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF2C3654), Color(0xFF1FA8B8)],
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        'TU BILLETERA DE PUNTOS',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        b.etiquetaPuntos,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 32,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        b.etiquetaValor,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Toca para ver movimientos o escanear un código',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.loyalty,
+                  color: Colors.white.withValues(alpha: 0.25),
+                  size: 84,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildLoyaltyBanner() {
+    // Billetera global primero: si tiene puntos, es la que se enseña. El
+    // banner legado queda detrás para no romper instalaciones sin migrar.
+    final billetera = _billetera;
+    if (billetera != null && billetera.hayAlgo) {
+      return _buildBilleteraBanner(billetera);
+    }
+
     final f = _fidelidad;
 
     // Sin migración 31, sin sesión o sin regla configurada no hay nada honesto

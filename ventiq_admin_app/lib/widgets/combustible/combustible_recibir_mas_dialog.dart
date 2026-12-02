@@ -17,16 +17,23 @@ import '../../utils/formato_combustible.dart';
 import 'combustible_dialogos_comunes.dart';
 
 /// Abre el formulario. Devuelve el `jsonb` de la RPC, o `null` si se canceló.
+///
+/// [isotanqueInicial] prefija el campo (y marca su chip) cuando la acción viene
+/// de la card de un isotanque concreto: la entrada es de ese tanque.
 Future<Map<String, dynamic>?> showCombustibleRecibirMasDialog({
   required BuildContext context,
   required int idTienda,
   required CombustibleProducto producto,
+  String? isotanqueInicial,
 }) {
   return showDialog<Map<String, dynamic>>(
     context: context,
     barrierDismissible: false,
-    builder: (_) =>
-        _CombustibleRecibirMasDialog(idTienda: idTienda, producto: producto),
+    builder: (_) => _CombustibleRecibirMasDialog(
+      idTienda: idTienda,
+      producto: producto,
+      isotanqueInicial: isotanqueInicial,
+    ),
   );
 }
 
@@ -34,10 +41,12 @@ class _CombustibleRecibirMasDialog extends StatefulWidget {
   const _CombustibleRecibirMasDialog({
     required this.idTienda,
     required this.producto,
+    this.isotanqueInicial,
   });
 
   final int idTienda;
   final CombustibleProducto producto;
+  final String? isotanqueInicial;
 
   @override
   State<_CombustibleRecibirMasDialog> createState() =>
@@ -48,8 +57,8 @@ class _CombustibleRecibirMasDialogState
     extends State<_CombustibleRecibirMasDialog> {
   /// Una sola clave por formulario: reintentar después de un error reutiliza la
   /// misma y el servidor responde con `idempotent_replay` en vez de duplicar.
-  late final String _claveIdempotencia =
-      FondoInversionService().newIdempotencyKey();
+  late final String _claveIdempotencia = FondoInversionService()
+      .newIdempotencyKey();
 
   final _isotanqueCtrl = TextEditingController();
   final _cantidadCtrl = TextEditingController();
@@ -74,8 +83,13 @@ class _CombustibleRecibirMasDialogState
   @override
   void initState() {
     super.initState();
+    final inicial = (widget.isotanqueInicial ?? '').trim();
     final isotanques = widget.producto.isotanques;
-    if (isotanques.length == 1) {
+    if (inicial.isNotEmpty) {
+      // La acción viene de la card de ese isotanque: se escribe tal cual para
+      // que su chip también quede marcado.
+      _isotanqueCtrl.text = inicial;
+    } else if (isotanques.length == 1) {
       _isotanqueCtrl.text = isotanques.first.isotanque;
     }
     if (widget.producto.precioPromedio > 0) {
@@ -320,7 +334,8 @@ class _CombustibleRecibirMasDialogState
       isExpanded: true,
       decoration: combustibleCampo(
         etiqueta: 'Zona de almacén',
-        ayuda: 'Si no eliges, el sistema usa la zona con más existencia del '
+        ayuda:
+            'Si no eliges, el sistema usa la zona con más existencia del '
             'producto y, si no hay ninguna, la primera del almacén.',
       ),
       items: [

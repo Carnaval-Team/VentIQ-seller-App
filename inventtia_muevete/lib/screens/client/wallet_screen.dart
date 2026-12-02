@@ -9,8 +9,10 @@ import '../../providers/wallet_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/profile_photo_service.dart';
+import '../../services/puntos_service.dart';
 import '../../services/wallet_service.dart';
 import '../../utils/helpers.dart';
+import '../../widgets/puntos_card.dart';
 import '../../widgets/wallet_balance_card.dart';
 import '../../widgets/transaction_list_item.dart';
 
@@ -27,13 +29,43 @@ class _WalletScreenState extends State<WalletScreen> {
   /// % de recarga que configura el superadmin (`configuracion_tarifas`).
   double _recargaPct = 0;
 
+  /// Billetera global de puntos. `null` mientras no cargue o si el programa no
+  /// está disponible: la tarjeta simplemente no se pinta.
+  MiBilletera? _puntos;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadWalletData();
       _loadConfiguracion();
+      _cargarPuntos();
     });
+  }
+
+  Future<void> _cargarPuntos() async {
+    final b = await PuntosService.miBilletera();
+    if (!mounted) return;
+    setState(() => _puntos = b);
+  }
+
+  /// Escanea el código del TPV y recarga la tarjeta con el saldo nuevo.
+  Future<void> _escanearPuntos() async {
+    final resultado = await PuntosScannerDialog.mostrar(context);
+    if (!mounted || resultado == null) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(resultado.mensaje),
+        backgroundColor: resultado.acreditado
+            ? AppTheme.success
+            : (resultado.pendiente ? AppTheme.warning : AppTheme.error),
+      ),
+    );
+
+    if (resultado.acreditado || resultado.pendiente) {
+      await _cargarPuntos();
+    }
   }
 
   Future<void> _loadConfiguracion() async {
@@ -615,6 +647,16 @@ class _WalletScreenState extends State<WalletScreen> {
                       // Withdraw flow
                     },
                   ),
+
+                  // Puntos globales: moneda distinta del saldo en CUP, así que
+                  // va en su propia tarjeta. Solo se pinta si hay programa y
+                  // saldo o movimientos que enseñar.
+                  if (_puntos != null && _puntos!.hayAlgo)
+                    PuntosCard(
+                      billetera: _puntos!,
+                      isDark: isDark,
+                      onEscanear: _escanearPuntos,
+                    ),
                   const SizedBox(height: 28),
                   // Activity section header
                   Text(

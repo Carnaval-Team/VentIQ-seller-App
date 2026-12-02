@@ -401,10 +401,19 @@ class MarketingService {
   }
 
   // =====================================================
-  // LOYALTY FUNCTIONS
+  // LOYALTY FUNCTIONS (LEGADO)
   // =====================================================
+  //
+  // ⚠ Esto es el programa de fidelización VIEJO, sobre
+  // `public.app_mkt_eventos_fidelizacion`. No es la billetera de puntos: esa
+  // vive en el schema `pts` y se administra con `PuntosAdminService`.
+  //
+  // Se conserva por compatibilidad, pero DOS fuentes de puntos que no se hablan
+  // es peor que una: un `registerLoyaltyEvent` aquí no mueve el saldo global ni
+  // aparece en `fn_pts_pasivo`. No usar en código nuevo.
 
-  /// Obtiene resumen de fidelización
+  /// Obtiene resumen de fidelización.
+  @Deprecated('Legado. La billetera de puntos es PuntosAdminService (schema pts).')
   Future<Map<String, dynamic>> getLoyaltySummary({int? storeId}) async {
     try {
       final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
@@ -417,14 +426,17 @@ class MarketingService {
       );
 
       print('✅ Respuesta fidelización: $response');
-      return response ?? _getMockLoyaltyData();
+      // Antes caía a datos inventados: era imposible distinguir "no hay datos"
+      // de "no se pudo consultar".
+      return response ?? {};
     } catch (e) {
       print('❌ Error obteniendo resumen fidelización: $e');
-      return _getMockLoyaltyData();
+      return {};
     }
   }
 
-  /// Lista eventos de fidelización
+  /// Lista eventos de fidelización (legado).
+  @Deprecated('Legado. La billetera de puntos es PuntosAdminService (schema pts).')
   Future<List<Map<String, dynamic>>> listLoyaltyEvents({
     int? storeId,
     int limit = 50,
@@ -450,7 +462,11 @@ class MarketingService {
     }
   }
 
-  /// Registra un evento de fidelización
+  /// Registra un evento de fidelización (legado).
+  ///
+  /// NO acredita puntos en la billetera global. Si escribes aquí, crees un
+  /// sistema paralelo de puntos que el cliente no verá.
+  @Deprecated('Legado. Acreditar puntos se hace por pts (fn_pts_registrar_reclamo).')
   Future<int> registerLoyaltyEvent({
     required int clientId,
     required int storeId,
@@ -594,18 +610,6 @@ class MarketingService {
       'campanas_ejecutadas': 2,
       'comunicaciones_enviadas': 8,
       'eventos_fidelizacion': 25,
-    };
-  }
-
-  Map<String, dynamic> _getMockLoyaltyData() {
-    return {
-      'clientes_registrados': 150,
-      'clientes_con_puntos': 89,
-      'total_puntos_emitidos': 12500,
-      'eventos_mes_actual': 34,
-      'clientes_nivel_oro': 12,
-      'clientes_nivel_plata': 28,
-      'clientes_nivel_bronce': 49,
     };
   }
 

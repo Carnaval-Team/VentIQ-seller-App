@@ -159,4 +159,5 @@ keystores/
 # Artefactos de build y logs locales (los AAB de release van a Play Console)
 /deliverables/
 /tmp/
-
+# Un .rar/.zip con las claves se coló en el repo el 2026-11-30: bloquearlo.
+keystores.*

@@ -37,7 +37,6 @@ const APK_UPDATED = {
   'carnaval-delivery.apk': '2026-10-26',
   'carnaval proveedores.apk': '2026-02-16',
   'superadmin.apk': '2026-09-23',
-  'vendedor cuba.apk': '2026-10-27',
 };
 
 /* ------------------------------------------------------------------ utils */

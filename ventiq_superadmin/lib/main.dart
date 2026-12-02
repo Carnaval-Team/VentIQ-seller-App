@@ -36,6 +36,7 @@ import 'screens/muevete/muevete_map_screen.dart';
 import 'screens/muevete/muevete_map_upload_screen.dart';
 import 'screens/muevete/muevete_ratings_screen.dart';
 import 'screens/muevete/muevete_wallets_screen.dart';
+import 'screens/puntos/puntos_screen.dart';
 import 'screens/muevete/muevete_kyc_screen.dart';
 import 'screens/muevete/muevete_planes_screen.dart';
 import 'screens/muevete/muevete_cargas_screen.dart';
@@ -236,6 +237,11 @@ class VentIQSuperAdminApp extends StatelessWidget {
             (context) => const RouteGuard(
               route: '/muevete/billeteras',
               child: MueveteWalletsScreen(),
+            ),
+        '/puntos':
+            (context) => const RouteGuard(
+              route: '/puntos',
+              child: PuntosScreen(),
             ),
         '/muevete/kyc':
             (context) => const RouteGuard(

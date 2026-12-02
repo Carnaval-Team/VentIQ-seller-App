@@ -87,8 +87,9 @@ https://vsieeihstajlrdvpuooh.supabase.co/storage/v1/object/public/apk/<archivo>.
 > El enlace histórico `vendedor.apk` **no existe** en el bucket (devuelve 400).
 > Se sustituyó por `inventtia caja.apk`. `scripts/verify.mjs` falla si vuelve a aparecer.
 
-Builds alternativas (`flow.apk`, `vendedor cuba.apk`, `inventtia catalogo.apk`,
-`carnaval.apk`) se listan al final de `descargas.html` por si soporte las pide.
+Builds alternativas (`flow.apk`, `inventtia catalogo.apk`, `carnaval.apk`) se listan al
+final de `descargas.html` por si soporte las pide. El APK antiguo `vendedor cuba.apk` sigue
+en el bucket pero ya no se enlaza: era el mismo binario que `inventtia caja.apk`.
 
 ## Por qué existe `responsive.css`
 
