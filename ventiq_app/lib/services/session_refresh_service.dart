@@ -133,6 +133,16 @@ class SessionRefreshService {
   Future<void> _onAuthState(AuthState event) async {
     final session = event.session;
     if (session != null) {
+      if (event.event == AuthChangeEvent.tokenRefreshed ||
+          event.event == AuthChangeEvent.signedIn) {
+        // El token acaba de salir del servidor: su `iat` es la hora real.
+        // Corrige el reloj antes de alinear el vencimiento, si no gotrue ve
+        // el JWT como ya vencido y lo rota cada décima de segundo.
+        final issuedAt = sessionTokenIssuedAt(session);
+        if (issuedAt != null) {
+          ServerTimeService().noteServerInstant(issuedAt);
+        }
+      }
       alignSessionExpiryToDeviceClock(session, ServerTimeService().now());
       // Se recuerda la expiración ya alineada: es la referencia para saber,
       // cuando llegue el `signedOut`, si el token había caducado o el cierre

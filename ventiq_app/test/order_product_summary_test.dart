@@ -76,10 +76,32 @@ Future<void> pumpSummary(
 );
 
 void main() {
+  testWidgets(
+    'miniatura conserva tamaño y muestra fallback si falla la imagen',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: OrderProductThumbnail(url: 'imagen-no-valida', size: 160),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(OrderProductThumbnail)),
+        const Size(160, 160),
+      );
+      expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('separa cantidad, nombre, total, almacén y precio unitario', (
     tester,
   ) async {
     await pumpSummary(tester);
+    expect(find.byType(OrderProductThumbnail), findsOneWidget);
+    expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
     expect(find.text('2x'), findsOneWidget);
     expect(find.text('Amoxicilina 500mg (Cápsulas)'), findsOneWidget);
     expect(find.text('1\u202F240.00 CUP'), findsOneWidget);

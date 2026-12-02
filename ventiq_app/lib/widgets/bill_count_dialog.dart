@@ -17,6 +17,7 @@ class BillCountDialog extends StatefulWidget {
   /// debe ser solo la parte en efectivo — no el total de la orden.
   /// Si es null, se usa [order.total].
   final double? expectedAmount;
+  final Map<String, double>? expectedNativeCash;
 
   /// Opcional y **aditivo**: recibe el importe nativo contado por divisa
   /// (`{'USD': 18.0}`) al confirmar, para quien necesite persistirlo sin volver
@@ -33,6 +34,7 @@ class BillCountDialog extends StatefulWidget {
     this.confirmLabel = 'Confirmar Pago',
     this.cancelLabel = 'Cancelar',
     this.expectedAmount,
+    this.expectedNativeCash,
     this.onConfirmWithTotals,
   }) : super(key: key);
 
@@ -45,6 +47,7 @@ class _BillCountDialogState extends State<BillCountDialog> {
   final Map<String, double> _totalsByCurrency = {};
 
   Map<String, double>? get _expectedByCurrency {
+    if (widget.expectedNativeCash != null) return widget.expectedNativeCash;
     if (widget.order.versionMonetaria != 'producto-v1' &&
         !widget.order.items.any((item) => item.seleccion != null)) {
       return null;

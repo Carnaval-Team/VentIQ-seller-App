@@ -55,12 +55,15 @@ class CheckoutV1 {
     final monedas = <String, String>{};
     final aplicaciones = <String, List<Map<String, dynamic>>>{};
     for (final linea in lineas) {
-      if (linea.pendiente || linea.neto == '0' || linea.neto == '0.00') continue;
+      if (linea.pendiente || linea.neto == '0' || linea.neto == '0.00') {
+        continue;
+      }
       if (!linea.tasaDisponible) continue;
       final clave = '${linea.moneda}|${linea.medio}';
       totales[clave] =
           (totales[clave] ?? ExactMoney.cero) + ExactMoney.parse(linea.neto);
-      cups[clave] = (cups[clave] ?? ExactMoney.cero) + ExactMoney.parse(linea.cup);
+      cups[clave] =
+          (cups[clave] ?? ExactMoney.cero) + ExactMoney.parse(linea.cup);
       medios[clave] = linea.medio;
       monedas[clave] = linea.moneda;
       aplicaciones.putIfAbsent(clave, () => []).add({
@@ -177,12 +180,14 @@ class VentaV1Lineas {
   static LineaCobro? desdeMapa(Map<String, dynamic> json) {
     try {
       final seleccion = ProductCurrencySeleccion.fromJson(json);
-      final ajuste = seleccion.ajustesAutomaticos.isEmpty
-          ? null
-          : seleccion.ajustesAutomaticos.first;
-      final tasa = seleccion.monedaVenta == 'CUP'
-          ? '1'
-          : seleccion.snapshotTasa?['valor_publicado']?.toString();
+      final ajuste =
+          seleccion.ajustesAutomaticos.isEmpty
+              ? null
+              : seleccion.ajustesAutomaticos.first;
+      final tasa =
+          seleccion.monedaVenta == 'CUP'
+              ? '1'
+              : seleccion.snapshotTasa?['valor_publicado']?.toString();
       final calculo = LineMoneyCalculator.calcular(
         moneda: seleccion.monedaVenta,
         cantidad: seleccion.cantidad,
@@ -235,6 +240,7 @@ class SolicitudV1 {
     return {
       'version_monetaria': 'producto-v1',
       'client_uuid': clientUuid,
+      'cobro_diferido': true,
       'id_tienda': '$idTienda',
       'id_tpv': '$idTpv',
       'id_vendedor': '$idVendedor',
@@ -290,6 +296,7 @@ class ContratoPendiente {
         if (seleccion != null && item is Map) item['seleccion'] = seleccion;
       }
     }
-    if (version == 'producto-v1') pending.remove('desglose_pagos');
+    // El pago de la venta se guarda con la orden. No depende del medio
+    // elegido en cada producto y puede incluir un importe 0.
   }
 }

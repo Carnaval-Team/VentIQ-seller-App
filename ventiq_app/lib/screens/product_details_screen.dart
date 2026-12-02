@@ -659,6 +659,16 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
                 fallbackStock:
                     (productData['cantidad'] as num?)?.toDouble() ??
                     widget.product.cantidadReal.toDouble(),
+                // La fila guarda las columnas reales. El detalle cacheado
+                // trae es_elaborado = es_elaborado OR es_servicio.
+                esElaborado:
+                    productData.containsKey('es_elaborado')
+                        ? productData['es_elaborado'] == true
+                        : null,
+                esServicio:
+                    productData.containsKey('es_servicio')
+                        ? productData['es_servicio'] == true
+                        : null,
               );
               // Los precios vigentes CUP/USD viajan en el detalle cacheado;
               // sin aplicarlos aquí el detalle offline sale sin divisa.

@@ -1655,18 +1655,25 @@ class UserPreferencesService {
 
   Future<bool> updatePendingOrderPayments(
     String orderId,
-    List<Map<String, dynamic>> payments,
-  ) async {
+    List<Map<String, dynamic>> payments, {
+    int? operationId,
+    String? clientUuid,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     final pendingOrders = await getPendingOrders();
     var changed = false;
 
     for (final order in pendingOrders) {
-      if (order['id']?.toString() != orderId) continue;
-      if (order['version_monetaria'] == ProductCurrencySeleccion.version) {
-        return false;
+      if (!_esLaMismaOrdenPendiente(
+        order,
+        orderId: orderId,
+        operationId: operationId,
+        clientUuid: clientUuid,
+      )) {
+        continue;
       }
       order['desglose_pagos'] = payments;
+      order['pagos'] = payments;
       order['last_modified'] = DateTime.now().toIso8601String();
       changed = true;
       break;
@@ -1676,6 +1683,82 @@ class UserPreferencesService {
       await prefs.setString(_pendingOrdersKey, jsonEncode(pendingOrders));
     }
     return changed;
+  }
+
+  static const String _pagosVentaKey = 'venta_pagos_guardados_v1';
+
+  bool _esLaMismaOrdenPendiente(
+    Map<String, dynamic> order, {
+    required String orderId,
+    int? operationId,
+    String? clientUuid,
+  }) {
+    if (orderId.isNotEmpty && order['id']?.toString() == orderId) return true;
+    if (clientUuid != null &&
+        clientUuid.isNotEmpty &&
+        order['client_uuid']?.toString() == clientUuid) {
+      return true;
+    }
+    if (operationId == null) return false;
+    final raw = order['id_operacion'];
+    final id =
+        raw is int
+            ? raw
+            : (raw is num ? raw.toInt() : int.tryParse('${raw ?? ''}'));
+    return id == operationId;
+  }
+
+  /// Pago de la venta guardado al generarla. Incluye importes 0 y no es el
+  /// cobro ya recibido en el servidor.
+  Future<Map<String, dynamic>> mapaPagosVenta() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_pagosVentaKey);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return {};
+  }
+
+  Future<void> guardarPagosVenta({
+    String? orderId,
+    int? operationId,
+    String? clientUuid,
+    required List<Map<String, dynamic>> payments,
+  }) async {
+    await updatePendingOrderPayments(
+      orderId ?? '',
+      payments,
+      operationId: operationId,
+      clientUuid: clientUuid,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    final map = await mapaPagosVenta();
+    void put(String? key) {
+      if (key == null || key.isEmpty) return;
+      map[key] = payments;
+    }
+
+    put(orderId);
+    if (operationId != null) put('op:$operationId');
+    if (clientUuid != null && clientUuid.isNotEmpty) put('uuid:$clientUuid');
+    await prefs.setString(_pagosVentaKey, jsonEncode(map));
+  }
+
+  static List<Map<String, dynamic>> pagosDeMapa(
+    Map<String, dynamic> map, {
+    String? orderId,
+    int? operationId,
+    String? clientUuid,
+  }) {
+    dynamic raw;
+    if (operationId != null) raw = map['op:$operationId'];
+    if (raw == null && clientUuid != null && clientUuid.isNotEmpty) {
+      raw = map['uuid:$clientUuid'];
+    }
+    if (raw == null && orderId != null && orderId.isNotEmpty) raw = map[orderId];
+    return PriceUtils.normalizePayments(raw);
   }
 
   /// Fusiona campos en una orden pendiente ya guardada (uuids de idempotencia,

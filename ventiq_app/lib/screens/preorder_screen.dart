@@ -64,11 +64,13 @@ class _PreorderScreenState extends State<PreorderScreen> {
   final Map<String, Future<List<Map<String, dynamic>>>> _ingredientesCache = {};
   final Map<int, Future<int?>> _almacenVentaCache = {};
   final Map<int, Future<bool>> _esElaboradoCache = {};
+  final Map<int, FlagsProductoVenta> _flagsTabla = {};
 
   void _limpiarCacheEnvio() {
     _ingredientesCache.clear();
     _almacenVentaCache.clear();
     _esElaboradoCache.clear();
+    _flagsTabla.clear();
   }
 
   Future<int?> _almacenVentaCached(int idProducto) => _almacenVentaCache
@@ -120,6 +122,53 @@ class _PreorderScreenState extends State<PreorderScreen> {
     } catch (e) {
       debugPrint('⚠️ Precarga es_elaborado falló, se resuelve por id: $e');
     }
+  }
+
+  /// Columnas reales de `app_dat_producto`, las mismas que lee
+  /// `fn_resolver_origen_venta`. El detalle del TPV mezcla el servicio dentro
+  /// de `es_elaborado`; sin esta lectura un servicio sin receta se bloquea.
+  Future<void> _cargarFlagsTabla(
+    Iterable<int> ids, {
+    required bool offline,
+  }) async {
+    final faltan = ids.where((id) => !_flagsTabla.containsKey(id)).toSet();
+    if (faltan.isEmpty) return;
+    if (offline) {
+      final data = await _userPreferencesService.getOfflineData();
+      final products = data?['products'];
+      if (products is Map) {
+        _flagsTabla.addAll(
+          ProductDetailService.flagsDesdeProductosCache(products, faltan),
+        );
+      }
+      return;
+    }
+    try {
+      final rows = await Supabase.instance.client
+          .from('app_dat_producto')
+          .select('id, es_elaborado, es_servicio')
+          .inFilter('id', faltan.toList());
+      for (final r in rows) {
+        final id = (r['id'] as num?)?.toInt();
+        if (id == null) continue;
+        _flagsTabla[id] = FlagsProductoVenta(
+          esElaborado: r['es_elaborado'] == true,
+          esServicio: r['es_servicio'] == true,
+        );
+      }
+    } catch (e) {
+      debugPrint(
+        '⚠️ Flags de venta no se pudieron leer, se usan los de la línea: $e',
+      );
+    }
+  }
+
+  FlagsProductoVenta _flagsDe(OrderItem item) {
+    return _flagsTabla[item.producto.id] ??
+        FlagsProductoVenta(
+          esElaborado: item.producto.esElaborado,
+          esServicio: item.producto.esServicio,
+        );
   }
 
   Future<bool> _esElaboradoCached(int idProducto) =>
@@ -1653,6 +1702,11 @@ class _PreorderScreenState extends State<PreorderScreen> {
         if (e.value > 1) e.key,
     };
 
+    await _cargarFlagsTabla(
+      items.map((item) => item.producto.id),
+      offline: isOfflineMode,
+    );
+
     // Online: todas las consultas de red se lanzan EN PARALELO antes de
     // evaluar. La evaluación sigue siendo secuencial (el pozo compartido
     // depende del orden de las líneas), pero ya no espera N viajes en serie.
@@ -1661,10 +1715,10 @@ class _PreorderScreenState extends State<PreorderScreen> {
       final pendientes = <Future<Object?>>[];
       for (var idx = 0; idx < items.length; idx++) {
         final item = items[idx];
-        if (item.producto.esServicio) continue;
-        if (item.producto.esElaborado || item.producto.esServicio) {
-          final soloServicio =
-              item.producto.esServicio && !item.producto.esElaborado;
+        final flags = _flagsDe(item);
+        if (flags.esServicioPuro) continue;
+        if (flags.omiteStockPropio) {
+          final soloServicio = flags.esServicioPuro;
           pendientes.add(
             (soloServicio
                     ? Future<int?>.value(null)
@@ -1687,22 +1741,24 @@ class _PreorderScreenState extends State<PreorderScreen> {
 
     for (var idx = 0; idx < items.length; idx++) {
       final item = items[idx];
+      final flags = _flagsDe(item);
       try {
-        final isElaboradoOrServicio =
-            item.producto.esElaborado || item.producto.esServicio;
-
-        // Elaborados y servicios: misma puerta. La receta se expande
-        // (elaborado→elaborado y servicio→elaborado) dentro de
-        // getProductIngredients; sin receta o anidado faltante se bloquea.
-        if (isElaboradoOrServicio) {
+        // Misma puerta que fn_resolver_origen_venta: el servicio puro no
+        // mueve inventario. Elaborado o servicio con receta se expande.
+        if (flags.esServicioPuro) {
+          print(
+            'ℹ️ Servicio ${item.nombre} sin inventario propio; se omite stock',
+          );
+          continue;
+        }
+        if (flags.omiteStockPropio) {
           print(
             '🍽️ Verificando BOM de ${item.nombre} '
-            '(elaborado=${item.producto.esElaborado}, '
-            'servicio=${item.producto.esServicio}, offline=$isOfflineMode)',
+            '(elaborado=${flags.esElaborado}, '
+            'servicio=${flags.esServicio}, offline=$isOfflineMode)',
           );
 
-          final soloServicio =
-              item.producto.esServicio && !item.producto.esElaborado;
+          final soloServicio = flags.esServicioPuro;
           final int? idAlmacenVenta;
           if (isOfflineMode || soloServicio) {
             idAlmacenVenta = await _userPreferencesService.getIdAlmacen();
@@ -1733,7 +1789,7 @@ class _PreorderScreenState extends State<PreorderScreen> {
 
           if (ingredientes.isEmpty) {
             // Servicio sin BOM: nada que descontar. Elaborado sin hojas: bloquear.
-            if (item.producto.esElaborado) {
+            if (flags.esElaborado) {
               problems.add({
                 'nombre': item.nombre,
                 'cantidad_pedida': item.cantidad,
@@ -1976,7 +2032,7 @@ class _PreorderScreenState extends State<PreorderScreen> {
         }
       } catch (e) {
         print('⚠️ Error verificando stock para ${item.nombre}: $e');
-        if (item.producto.esServicio || item.producto.esElaborado) {
+        if (flags.omiteStockPropio && !flags.esServicioPuro) {
           problems.add({
             'nombre': item.nombre,
             'cantidad_pedida': item.cantidad,

@@ -162,6 +162,33 @@ void main() {
     await tester.tap(find.text('Guardar desglose'));
     await tester.pump();
     expect(saved, false);
-    expect(find.text('Introduce un importe mayor que cero'), findsOneWidget);
+    expect(find.text('Introduce un importe válido'), findsOneWidget);
+  });
+
+  testWidgets('un importe 0 se conserva si el resto cubre el total', (
+    tester,
+  ) async {
+    List<Map<String, dynamic>>? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CheckoutPaymentLinesEditor(
+            initialPayments: const [
+              {'id_medio_pago': 1, 'monto': 940.0, 'moneda': 'CUP'},
+              {'id_medio_pago': 1, 'monto': 0.0, 'moneda': 'CUP'},
+            ],
+            methods: [efectivo],
+            rates: const {'CUP': 1},
+            totalCup: 940,
+            onSave: (lines) => saved = lines,
+          ),
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.text('Guardar desglose'));
+    await tester.tap(find.text('Guardar desglose'));
+    await tester.pump();
+    expect(saved, hasLength(2));
+    expect(saved!.last['monto'], 0);
   });
 }

@@ -1,9 +1,36 @@
 # Referencia multimoneda: intención confirmada y plan preliminar
 
 - Fecha de creación: 2026-11-13.
-- Última actualización: 2026-11-21. El párrafo de «Estado» bajo el título sigue siendo histórico (scripts 1–47). Lo vigente: «Estado al 2026-11-21» y, debajo, «Estado al 2026-11-19».
+- Última actualización: 2026-12-01. El párrafo de «Estado» bajo el título sigue siendo histórico (scripts 1–47). Para edición/cobro de pendientes manda «Continuidad vigente — edición y cobro de pendientes producto-v1». También siguen vigentes la decisión del tab TPVs del 2026-12-01 y los pendientes generales; «Estado al 2026-11-23» y «Estado al 2026-11-19» son fotografías históricas.
 - Estado: contrato de venta, plan técnico y desglose MC aprobados; MC-001–MC-004 completados y REP aprobada. MC-005 cerrada el 2026-11-14 por orden del usuario. En newa el usuario aplicó los scripts 1–24. El harness de rol pasó en una sesión: vendedor de otra tienda, escalación y replay secuencial, con ROLLBACK. No se probó la carrera de dos sesiones ni el anónimo; newa no tiene superadmin inactivo. Los cortes R0h de Admin Lite quedan fuera. MC-006 a MC-011 quedaron aplicadas en newa. MC-012 a MC-015 y MC-018 a MC-021 están en el cliente. Los scripts 32 a 38 quedaron aplicados en newa. MC-029 a MC-033 leen la política sin encenderla: el flag sigue apagado y una caché incompleta bloquea la orden nueva. MC-034 a MC-038 están en el cliente: el cobro nuevo agrupa netos ya fijados, el envío guarda la clave y no cae al registro anterior, y el script 39 quedó aplicado en newa: la guarda existe, solo actúa al insertar y el flag sigue apagado. MC-039 a MC-046 quedaron en el cliente y el usuario aplicó los scripts 40 a 44 en newa. La lectura de catálogo devuelve las funciones, el RLS de las tablas nuevas y el flag apagado. el usuario aplicó los scripts 45 y 46: anon ya no ejecuta esas funciones y la comanda queda solo en cocina al pedido. MC-049 a MC-051 quedaron en la decisión local y en la lectura de newa: el flag sigue apagado, no hay venta v1 aceptada, no hay autorización para encender una tienda y no hay ticket físico. MC-016 de Admin Lite queda fuera. MC-017 y main siguen cerrados. El script 47 está para pegar y no está aplicado: no enciende ninguna tienda. El detalle del vendedor elige CUP o USD cuando la tienda lo tiene activo y rechaza la moneda sin precio configurado. S01 de configuración ya estaba aplicado.
 - Apps implicadas en el alcance inmediato: `ventiq_app`, configuración de tienda en `ventiq_admin_app` y persistencia/RPC en Supabase.
+
+## Continuidad vigente — edición y cobro de pendientes producto-v1
+
+**Corrección vigente: cobrar al confirmar, no al crear.** Una pendiente de 1000 a la que se añaden 200 debe cobrar **1200 completos** si no recibió dinero antes. `VentaV1Cliente` ya no registra pagos al alta ni el sync los fabrica desde las selecciones; la confirmación usa el total nativo pendiente, descontando solo abonos reales de órdenes con evidencia del contrato diferido. Las v1 anteriores ambiguas se bloquean para revisión sin migrar/reinterpretar pagos.
+
+Paquete de confirmación: **`sql_updates/fn_m01_pendientes_cobro_al_confirmar_v1.sql`**, ya presente en newa el 2026-12-01 por la tarde. No volver a pegarlo. El harness `sql_updates/probar_edicion_pendiente_v1_rollback.sql` sigue sin ejecutarse. Sustituye `fn_m01_cobrar_saldo_pendiente_v1.sql`. El pago de la venta es del cliente: se guarda al crear, por medio y moneda, admite importe 0 y el editor usa la tasa del snapshot. La orden 315 (65 500 CUP + 77,05 USD a 850) no tiene filas en `app_dat_pago_venta`. No hay despliegue en main.
+
+**No está listo para promoción a main.** Las filas siguientes describen el corte previo; este párrafo prevalece cuando haya diferencias. El detalle de evidencia, archivos y comando de pruebas está en `tasks/hallazgos_pruebas_newa.md`, sección «Continuidad — edición y cobro de pendientes producto-v1» y filas H18–H20. Este estado prevalece, para este flujo, sobre las fotografías históricas de abajo.
+
+| Pieza | Estado real al pausar |
+|---|---|
+| Órdenes anteriores | No se migran. El usuario las recreará manualmente; no reinterpretar pagos ni tasas históricas |
+| Cliente de edición e imágenes | Implementado localmente: moneda/medio al añadir, snapshots conservados, totales nativos, imágenes y fallback desde el catálogo existente |
+| RPC de edición y bloqueo con cobro | Instalados en newa y comprobados por catálogo/permisos. Preflight de inventario corregido a la firma completa de siete argumentos |
+| Harness original | Usuario informó ejecución sin errores con ROLLBACK. No acredita el harness ampliado actual |
+| H19: cuenta por cobrar / saldo nuevo | SQL de confirmación ya está en newa. El pago de la venta queda en el cliente, separado por moneda y con la tasa de la orden. La 315 sigue sin confirmar |
+| H20: scroll del detalle móvil | Cambio local de ciclo de vida de secciones/controlador. Widget test pasó; el bloqueo original todavía debe verificarse en el teléfono |
+| Última verificación amplia | 2026-12-01 por la tarde: las dos RPC nuevas están en newa. Pruebas focalizadas del desglose, la tasa 850, el pendiente offline y la compilación pasan. No se repitió la suite de 105 ni el harness. El análisis ampliado de seis archivos sigue con avisos |
+| Main | Sin despliegue ni activación de este trabajo. La comparación previa encontró expansión `_m01`/columnas ya presentes, no el contrato nativo completo; no se repitió esa auditoría en este corte |
+
+Orden para retomar:
+
+1. **Verificación local realizada:** 80 pruebas de la suite registrada en hallazgos pasan; revisados los últimos cambios y el análisis estático (con incidencias pendientes). Se mantiene v1 sin fallback a legacy ante lecturas incompletas. Repetir ante cualquier cambio posterior.
+2. **Hecho en newa:** `fn_m01_registrar_orden_pendiente_v1` y `fn_m01_confirmar_orden_pendiente_v1` ya existen. No volver a pegar el script. No pegar `fn_m01_cobrar_saldo_pendiente_v1.sql` ni reinstalar el editor.
+3. Si instala, ejecutar `sql_updates/probar_edicion_pendiente_v1_rollback.sql` completo, con `BEGIN` y `ROLLBACK`: abonos reales, 1000+200=1200, cierre rechazado sin cobro, cobro único y replay. Esa versión no está validada en PostgreSQL.
+4. Recompilar el TPV con la tasa del snapshot y probar en móvil conectado a newa. La orden 315 debe editar su pago como 65 500 CUP + 77,05 USD sin faltante. Seguir con confirmar el total pendiente, contador, impresión, scroll y fotos. Completar offline con caché fresco y vacío/stale; este cobro exige conexión y no usa una cola offline.
+5. Validar concurrencia con dos sesiones. H9 ya está en newa. H17 ya está en el listado; falta el smoke de la op 209. R16 sigue abierto (`fn_m01_ajustar_linea_v1`). Solo después preparar el delta para main, respaldo/reversa y aprobación del usuario. No copiar newa en bloque ni alterar funciones que en main están más nuevas.
 
 ## Estado al 2026-11-23 — pendientes en newa (antes de main)
 
@@ -24,11 +51,35 @@ Concentración actual: **smokear en dispositivo lo que queda**; el pase a main e
 | G1 / G2 / G4 | G2 + espejo + G1 (doc) + **H9** en newa. Runbook: `docs/plan-multimoneda/runbook_pase_newa_main.md`. G4 snapshot el día del pase |
 | Promoción a main / M01 | **No autorizada aún.** Prep Fase 0 lista salvo G4 + OK dueño |
 | H1 datos main | **Medido 2026-11-23:** 0 huérfanos |
-| Operaciones de inventario del Admin (2026-11-28) | **Cliente:** detalle del pago por medio y moneda (C18). **H17 decidido: un total por moneda.** `fn_listar_operaciones_inventario_new` (idéntica en newa y main) daba total 0 en v1 y sin moneda en `medios_pago`/items. Script `sql_updates/fix_listar_operaciones_inventario_totales_moneda.sql` (aditivo, sin cambiar firma) + cliente listos; **falta aplicar en newa y smoke**. En main va con el pase; bloquea encender v1 en main, no la fase 1 |
+| Operaciones de inventario del Admin (2026-11-28) | **Cliente:** detalle del pago por medio y moneda (C18). **H17 decidido: un total por moneda.** Lectura 2026-12-01: newa ya llama `fn_venta_totales_por_moneda`. **Falta el smoke** de la op 209. En main el script sigue sin aplicar y va con el pase; bloquea encender v1 en main, no la fase 1 |
 | Sesión Admin restaurada sin login (2026-11-28) | **H16:** `user_id` no se reponía al recuperar la sesión desde el almacén nativo; corregido en cliente. Existe en el Admin publicado; viaja con la versión. Smoke en dispositivo pendiente |
 | Verificación local 2026-11-23 | TPV: sync/offline/órdenes/readiness/catálogo OK. Admin: contrato SQL + C17 + turnos/entregas + compile OK. newa: H1 sin huérfanos; RPC C9/C11–C13/C17/C6 + C14 egreso-saldo presentes |
 
 R03/R04 C17: ver ampliación más abajo en el documento (script aplicado en newa).
+
+## Decisión 2026-12-01 — tab TPVs, resumen por usuario
+
+Estado: **aprobado** por el usuario e **implementado** en el cliente el 2026-12-01. Solo cliente, en `ventiq_admin_app/lib/screens/sales_screen.dart` y `lib/models/resumen_tpv_usuario.dart`. No hay RPC nueva, no se toca `fn_reporte_ventas_por_turno` ni su v2, y no entra en el pase a main.
+
+La fuente sigue siendo `SalesService.getSalesVendorReportByTurno`: una fila por turno de `app_dat_caja_turno` cuya apertura cae en el período. El tab deja de pintar esa lista tal cual y agrupa en el cliente.
+
+- Una tarjeta por `uuid_usuario`, aunque la persona haya usado varios TPV. Entran todos los turnos del período, abiertos y cerrados.
+- Con un solo turno la tarjeta queda como está hoy: TPV, número de turno, apertura, cierre, efectivo, transferencias, egresos, desglose por divisa y los botones Egresos, Órdenes, Transferencias y Órdenes pendientes, acotados a ese turno.
+- Con varios turnos el nombre no cambia. El subtítulo dice cuántos turnos hay, cuántos están abiertos y qué TPV intervienen. El rango va de la apertura más antigua al último cierre, o «en curso» si alguno sigue abierto. Efectivo, transferencias, egresos y el desglose se suman **dentro de cada divisa**.
+- «Productos diferentes» también se suma en ese resumen. El mismo producto en dos turnos puede contarse dos veces: es un límite aceptado del agregado, no un dato exacto. En la tarjeta de cada turno el conteo sigue siendo el de ese turno.
+- El botón **Ver turnos** aparece con dos o más turnos, abiertos o cerrados, e indica la cantidad. Abre una hoja con una tarjeta por turno, idéntica a la de hoy. Sus cuatro botones siguen limitados a ese turno y a su rango de ids de operación.
+- En la tarjeta resumen, Egresos, Órdenes, Transferencias y Órdenes pendientes cubren la unión de los turnos de esa persona en el período. Una orden entra si cae en el rango de alguno de esos turnos. Cada rango se evalúa aparte: está prohibido estirar un solo rango desde la primera apertura hasta el último cierre, porque eso metería ventas de los huecos. Los egresos del resumen son la unión de los que ya se cargan por `id_turno` (C11: el egreso pertenece al turno por id, sin ventana de fecha).
+- El analista (`_buildAnalystContextSnapshot` / R10) sigue recibiendo `_vendorReports` crudo, una fila por turno con su `desglose_monedas`. El agregado es solo de la lista del tab.
+
+Reglas de este plan que el cambio no puede romper:
+
+- No sumar importes nativos de monedas distintas (invariante 1). `total_base` y `importe_consolidado` sí se suman: ya están en una sola divisa.
+- La pertenencia de una venta u orden a un turno sigue siendo el rango de ids de operación de `fn_reporte_ventas_por_turno` (criterio de main, más la ventana de fecha solo cuando no hay `id_operacion_cierre`).
+- No es una pestaña nueva ni un desglose visual nuevo (nota de M06). Se reutiliza la tarjeta del tab TPVs.
+- El fallback v2 → v1 solo cuando la función no existe se queda como está. Un error de red o de permisos no abre la v1.
+- `widget_data_repository` usa `getSalesVendorReport` (por vendedor), no esta lista. No entra en este cambio.
+
+Verificación local 2026-12-01: `flutter test --no-pub test/resumen_tpv_usuario_test.dart` (6 pruebas: un solo turno se conserva, suma por divisa, hueco entre rangos, ventana de cada turno y unión de egresos). `dart analyze` de `resumen_tpv_usuario.dart`, `sales_service.dart` y `sales_screen.dart` no agregó errores. Falta abrir el tab con una persona que tenga dos turnos en el período.
 
 ## Estado al 2026-11-19 — cambios desde la redacción
 

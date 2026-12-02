@@ -4,12 +4,54 @@ import '../money/ticket_v1.dart';
 import '../services/moneda_venta_service.dart';
 import '../utils/price_utils.dart';
 
+class OrderProductThumbnail extends StatelessWidget {
+  final String? url;
+  final double size;
+
+  const OrderProductThumbnail({super.key, this.url, this.size = 40});
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = ColoredBox(
+      color: const Color(0xFFF1F5F9),
+      child: Center(
+        child: Icon(
+          Icons.image_not_supported_outlined,
+          size: size > 80 ? 40 : 20,
+          color: const Color(0xFF64748B),
+        ),
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox.square(
+        dimension: size,
+        child:
+            url == null || url!.trim().isEmpty
+                ? placeholder
+                : Image.network(
+                  url!.trim(),
+                  fit: BoxFit.cover,
+                  cacheWidth:
+                      (size * MediaQuery.devicePixelRatioOf(context)).round(),
+                  excludeFromSemantics: true,
+                  loadingBuilder:
+                      (_, child, progress) =>
+                          progress == null ? child : placeholder,
+                  errorBuilder: (_, __, ___) => placeholder,
+                ),
+      ),
+    );
+  }
+}
+
 class OrderProductSummary extends StatelessWidget {
   final OrderItem item;
   final String Function(double) formatAmount;
   final String currency;
   final double usdRate;
   final bool showSku;
+  final String? photoUrl;
 
   const OrderProductSummary({
     super.key,
@@ -18,6 +60,7 @@ class OrderProductSummary extends StatelessWidget {
     required this.currency,
     required this.usdRate,
     this.showSku = false,
+    this.photoUrl,
   });
 
   static const _accent = Color(0xFF1D4ED8);
@@ -102,13 +145,21 @@ class OrderProductSummary extends StatelessWidget {
             ],
           ],
         );
-        final metadataInset = stacked ? 0.0 : 44.0;
+        final metadataInset = stacked ? 0.0 : 92.0;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (stacked) ...[
+              OrderProductThumbnail(url: photoUrl ?? item.producto.foto),
+              const SizedBox(height: 8),
+            ],
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (!stacked) ...[
+                  OrderProductThumbnail(url: photoUrl ?? item.producto.foto),
+                  const SizedBox(width: 8),
+                ],
                 Semantics(
                   label: 'Cantidad: $quantity',
                   child: ExcludeSemantics(

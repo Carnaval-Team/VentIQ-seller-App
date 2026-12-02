@@ -30,6 +30,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog
+SET lock_timeout = '3s'
 AS $function$
 DECLARE
     v_actor uuid := auth.uid();
@@ -92,8 +93,10 @@ BEGIN
     END IF;
 
     PERFORM pg_catalog.set_config('app.m01_venta_v1_interna', 'yes', true);
+    -- Enmienda: uuid registra el actor (FK a auth.users); v_uuid es la clave
+    -- idempotente del cliente y solo va a idempotencia/pagos.
     INSERT INTO public.app_dat_operaciones (id_tipo_operacion, uuid, id_tienda)
-    VALUES (2, v_uuid, v_cuenta.id_tienda)
+    VALUES (2, v_actor, v_cuenta.id_tienda)
     RETURNING id INTO v_operacion;
     INSERT INTO public.app_dat_operacion_venta (
         id_operacion, id_tpv, es_pagada, version_monetaria,

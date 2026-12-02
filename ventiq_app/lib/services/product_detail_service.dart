@@ -11,6 +11,28 @@ import '../utils/ttl_cache.dart';
 import 'product_recipe_cache_service.dart';
 import 'user_preferences_service.dart';
 
+/// `es_elaborado` y `es_servicio` como están en `app_dat_producto`.
+///
+/// `get_detalle_producto` mete el OR en `es_elaborado` y no devuelve
+/// `es_servicio`. El servidor no usa ese OR para decidir: un servicio puro
+/// (`es_servicio` y no `es_elaborado`) sale por la ruta 1 de
+/// `fn_resolver_origen_venta` con `descontar = nada` — ni stock propio ni receta.
+class FlagsProductoVenta {
+  const FlagsProductoVenta({
+    required this.esElaborado,
+    required this.esServicio,
+  });
+
+  final bool esElaborado;
+  final bool esServicio;
+
+  /// Servicio que no es elaborado: el servidor no mueve su inventario.
+  bool get esServicioPuro => esServicio && !esElaborado;
+
+  /// Elaborado o servicio: el stock del SKU no es el límite de la venta.
+  bool get omiteStockPropio => esElaborado || esServicio;
+}
+
 class ProductDetailService {
   static final ProductDetailService _instance =
       ProductDetailService._internal();
@@ -135,9 +157,13 @@ class ProductDetailService {
 
       debugPrint('📦 Respuesta de detalles recibida');
 
-      // Transform Supabase response to Product model
-      final Product producto = await _unirPreciosVigentes(
-        _transformToProduct(response, fallbackStock: fallbackStock),
+      // Transform Supabase response to Product model. Las columnas reales
+      // sustituyen el OR de get_detalle_producto: si no, un servicio puro
+      // queda como elaborado y la preorden lo bloquea por no tener receta.
+      final Product producto = await _aplicarFlagsDeTabla(
+        await _unirPreciosVigentes(
+          _transformToProduct(response, fallbackStock: fallbackStock),
+        ),
       );
       if (revision == _revisionDetalle) {
         _cacheDetalle.put(claveCache, producto);
@@ -158,23 +184,96 @@ class ProductDetailService {
   Future<Product?> _getProductDetailOffline(int productId) async {
     final entrada = await _detalleCompletoOffline(productId);
     if (entrada == null) return null;
-    final producto = _transformToProduct(
+    var producto = _transformToProduct(
       entrada.detalle,
       fallbackStock: entrada.fallbackStock,
+      esElaborado: entrada.flags?.esElaborado,
+      esServicio: entrada.flags?.esServicio,
     );
     // Los precios vigentes (CUP/USD por variante) se cachearon en el sync:
     // sin ellos el detalle offline salía sin precio en las divisas.
     final filas = entrada.detalle['precios_vigentes'];
     if (filas is List && filas.isNotEmpty) {
-      return aplicarPreciosVigentes(producto, filas);
+      producto = aplicarPreciosVigentes(producto, filas);
     }
     return producto;
+  }
+
+  /// Lee `es_elaborado` y `es_servicio` de la tabla. Si falla, se queda el
+  /// detalle: es el mismo dato de antes, no un bloqueo nuevo.
+  Future<Product> _aplicarFlagsDeTabla(Product producto) async {
+    try {
+      final fila = await _supabase
+          .from('app_dat_producto')
+          .select('es_elaborado, es_servicio')
+          .eq('id', producto.id)
+          .maybeSingle();
+      if (fila == null) return producto;
+      return producto.copiar(
+        esElaborado: fila['es_elaborado'] == true,
+        esServicio: fila['es_servicio'] == true,
+      );
+    } catch (e) {
+      debugPrint('⚠️ Flags de producto ${producto.id}: $e');
+      return producto;
+    }
+  }
+
+  /// Flags guardados en el cache offline. La fila manda sobre
+  /// `detalles_completos`, donde `es_elaborado` es el OR y falta `es_servicio`.
+  /// Si no hay `es_servicio` explícito, el id no entra: el OR no se puede separar.
+  static Map<int, FlagsProductoVenta> flagsDesdeProductosCache(
+    Map<dynamic, dynamic> products,
+    Set<int> ids,
+  ) {
+    final out = <int, FlagsProductoVenta>{};
+    if (ids.isEmpty) return out;
+    for (final categoryProducts in products.values) {
+      if (categoryProducts is! List) continue;
+      for (final raw in categoryProducts) {
+        if (raw is! Map) continue;
+        final row = Map<String, dynamic>.from(raw);
+        final pid = row['id'];
+        final id = pid is int ? pid : (pid is num ? pid.toInt() : null);
+        if (id == null || !ids.contains(id) || out.containsKey(id)) continue;
+        final detalle = row['detalles_completos'];
+        final producto =
+            detalle is Map && detalle['producto'] is Map
+                ? Map<String, dynamic>.from(detalle['producto'] as Map)
+                : null;
+        final esServicio = _flagExplicito(row, producto, 'es_servicio');
+        if (esServicio == null) continue;
+        out[id] = FlagsProductoVenta(
+          esElaborado: _flagExplicito(row, producto, 'es_elaborado') ?? false,
+          esServicio: esServicio,
+        );
+      }
+    }
+    return out;
+  }
+
+  static bool? _flagExplicito(
+    Map<String, dynamic> row,
+    Map<String, dynamic>? producto,
+    String clave,
+  ) {
+    if (row.containsKey(clave)) return row[clave] == true;
+    if (producto != null && producto.containsKey(clave)) {
+      return producto[clave] == true;
+    }
+    return null;
   }
 
   /// Devuelve el `detalles_completos` crudo del producto en el cache offline
   /// (misma forma que la respuesta de `get_detalle_producto`) más la cantidad
   /// a nivel fila, o null si no está cacheado.
-  Future<({Map<String, dynamic> detalle, double? fallbackStock})?>
+  Future<
+    ({
+      Map<String, dynamic> detalle,
+      double? fallbackStock,
+      FlagsProductoVenta? flags,
+    })?
+  >
   _detalleCompletoOffline(int productId) async {
     final offlineData = await _userPrefs.getOfflineData();
     final products = offlineData?['products'];
@@ -194,6 +293,9 @@ class ProductDetailService {
           return (
             detalle: Map<String, dynamic>.from(detalle),
             fallbackStock: (map['cantidad'] as num?)?.toDouble(),
+            flags: flagsDesdeProductosCache({
+              '0': [map],
+            }, {productId})[productId],
           );
         }
         return null; // producto encontrado pero sin detalles completos
@@ -290,8 +392,15 @@ class ProductDetailService {
   static Product productoDesdeRespuestaDetalle(
     Map<String, dynamic> respuesta, {
     double? fallbackStock,
+    bool? esElaborado,
+    bool? esServicio,
   }) {
-    return _transformToProduct(respuesta, fallbackStock: fallbackStock);
+    return _transformToProduct(
+      respuesta,
+      fallbackStock: fallbackStock,
+      esElaborado: esElaborado,
+      esServicio: esServicio,
+    );
   }
 
   /// Transform Supabase response to Product model.
@@ -433,6 +542,8 @@ class ProductDetailService {
   static Product _transformToProduct(
     Map<String, dynamic> response, {
     double? fallbackStock,
+    bool? esElaborado,
+    bool? esServicio,
   }) {
     final productRaw = response['producto'];
     if (productRaw is! Map) {
@@ -457,7 +568,6 @@ class ProductDetailService {
     final esRefrigerado = productData['es_refrigerado'] as bool? ?? false;
     final esFragil = productData['es_fragil'] as bool? ?? false;
     final esPeligroso = productData['es_peligroso'] as bool? ?? false;
-    final esElaborado = productData['es_elaborado'] as bool? ?? false;
 
     // Extract category information
     final categoria = productData['categoria'] as Map<String, dynamic>?;
@@ -570,8 +680,9 @@ class ProductDetailService {
       esComprable: true, // Default value
       esInventariable: true, // Default value
       esPorLotes: productData['es_por_lotes'] as bool? ?? false,
-      esElaborado: productData['es_elaborado'] as bool? ?? false,
-      esServicio: productData['es_servicio'] as bool? ?? false,
+      esElaborado:
+          esElaborado ?? (productData['es_elaborado'] as bool? ?? false),
+      esServicio: esServicio ?? (productData['es_servicio'] as bool? ?? false),
       esPaquete: productData['es_paquete'] as bool? ?? false,
       categoria: categoryName,
       variantes: variants,

@@ -13,12 +13,12 @@ import 'package:ventiq_app/services/reauthentication_service.dart';
 import 'package:ventiq_app/services/user_preferences_service.dart';
 import 'package:ventiq_app/utils/session_expiry.dart';
 
-Map<String, dynamic> sessionData(DateTime expiresAt) {
+Map<String, dynamic> sessionData(DateTime expiresAt, {DateTime? issuedAt}) {
   String encode(Object value) =>
       base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
   return {
     'access_token':
-        '${encode({'alg': 'HS256', 'typ': 'JWT'})}.${encode({'sub': 'test-user', 'exp': expiresAt.millisecondsSinceEpoch ~/ 1000})}.test-signature',
+        '${encode({'alg': 'HS256', 'typ': 'JWT'})}.${encode({'sub': 'test-user', 'exp': expiresAt.millisecondsSinceEpoch ~/ 1000, if (issuedAt != null) 'iat': issuedAt.millisecondsSinceEpoch ~/ 1000})}.test-signature',
     'refresh_token': 'test-refresh-token',
     'token_type': 'bearer',
     'user': {
@@ -110,6 +110,47 @@ void main() {
       'date': HttpDate.format(DateTime.now()),
     });
   });
+
+  test(
+    'un login con el reloj adelantado una hora no dispara el refresh',
+    () async {
+      final issuedAt = DateTime.now().toUtc().subtract(const Duration(hours: 1));
+      // El JWT vence a la hora del servidor (dentro de una hora), que en el
+      // reloj adelantado del dispositivo ya es "ahora".
+      final expiresAt = issuedAt.add(const Duration(hours: 1));
+      var tokenCalls = 0;
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/token')) {
+            tokenCalls++;
+            return http.Response(
+              jsonEncode(sessionData(expiresAt, issuedAt: issuedAt)),
+              200,
+              request: request,
+            );
+          }
+          return http.Response('{}', 200, request: request);
+        }),
+      );
+      final service = SessionRefreshService.forTesting(client: client);
+      service.start();
+      await client.auth.signInWithPassword(
+        email: 'test@example.com',
+        password: 'test-password',
+      );
+      await Future<void>.delayed(Duration.zero);
+      final session = client.auth.currentSession;
+      expect(session, isNotNull);
+      expect(session!.isExpired, isFalse);
+      expect(await service.ensureFreshSession(), isTrue);
+      expect(tokenCalls, 1);
+      service.stop();
+      await client.dispose();
+    },
+  );
 
   test(
     'la petición RPC no renueva un token vigente con reloj adelantado una hora',

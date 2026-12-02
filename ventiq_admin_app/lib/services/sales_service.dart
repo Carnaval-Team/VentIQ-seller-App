@@ -119,8 +119,7 @@ class ProductSalesReportPorMoneda {
   }) {
     final totalVendido = (json['total_vendido'] as num?)?.toDouble() ?? 0.0;
     final utilidad =
-        json['utilidad_disponible'] == true ||
-        json['utilidad_disponible'] == 1;
+        json['utilidad_disponible'] == true || json['utilidad_disponible'] == 1;
     return ProductSalesReportPorMoneda(
       idTienda: (json['id_tienda'] as num?)?.toInt() ?? 0,
       idProducto: (json['id_producto'] as num?)?.toInt() ?? 0,
@@ -151,9 +150,7 @@ class ProductSalesReportPorMoneda {
   }
 
   /// Adapta una fila CUP consolidada del reporte legacy.
-  factory ProductSalesReportPorMoneda.fromCupReport(
-    ProductSalesReport report,
-  ) {
+  factory ProductSalesReportPorMoneda.fromCupReport(ProductSalesReport report) {
     final sinTasa = report.precioCosto > 0 && report.valorUsd <= 0;
     final disponible = !sinTasa;
     return ProductSalesReportPorMoneda(
@@ -243,7 +240,9 @@ List<TotalesPorMonedaProducto> agregarTotalesPorMoneda(
     if (f.gananciaNativa != null) {
       a.ganancia = (a.ganancia ?? 0) + f.gananciaNativa!;
     }
-    if (!f.utilidadDisponible || f.costoNativo == null || f.gananciaNativa == null) {
+    if (!f.utilidadDisponible ||
+        f.costoNativo == null ||
+        f.gananciaNativa == null) {
       a.utilidadCompleta = false;
     }
   }
@@ -303,10 +302,9 @@ List<SupplierSalesReport> agregarProveedoresPorMoneda(
   final reports = map.values.map((a) {
     final costo = a.utilidadCompleta ? (a.costo ?? 0.0) : 0.0;
     final ganancia = a.utilidadCompleta ? (a.ganancia ?? 0.0) : 0.0;
-    final margen =
-        a.utilidadCompleta && a.ingresos > 0
-            ? (ganancia / a.ingresos) * 100
-            : 0.0;
+    final margen = a.utilidadCompleta && a.ingresos > 0
+        ? (ganancia / a.ingresos) * 100
+        : 0.0;
     return SupplierSalesReport(
       idProveedor: a.idProveedor,
       nombreProveedor: a.nombreProveedor,
@@ -557,6 +555,7 @@ class ProductAnalysis {
 class SupplierSalesReport {
   final int idProveedor;
   final String nombreProveedor;
+
   /// Moneda de venta de esta fila (CUP / USD). No se mezcla con otras.
   final String moneda;
   final double totalVentas;
@@ -771,17 +770,15 @@ class SalesService {
       final rpcName = porTurnos
           ? 'fn_reporte_ventas_con_proveedor_por_turno_v2'
           : useCurrentPrices
-              ? 'fn_reporte_ventas_con_proveedor_precios_actuales'
-              : 'fn_reporte_ventas_con_proveedor5';
+          ? 'fn_reporte_ventas_con_proveedor_precios_actuales'
+          : 'fn_reporte_ventas_con_proveedor5';
       print('   RPC : $rpcName');
       print('   Tienda : $idTienda');
       print('   Desde  : ${desde ?? "(sin filtro)"}');
       print('   Hasta  : ${hasta ?? "(sin filtro)"}');
       print('   Filtro : ${porTurnos ? 'turnos_abiertos' : filtro}');
 
-      final Map<String, dynamic> params = {
-        'p_id_tienda': idTienda,
-      };
+      final Map<String, dynamic> params = {'p_id_tienda': idTienda};
       if (!porTurnos) params['p_filtro_fecha'] = filtro;
       if (desde != null) params['p_fecha_desde'] = desde;
       if (hasta != null) params['p_fecha_hasta'] = hasta;
@@ -1579,7 +1576,9 @@ class SalesService {
       );
     } catch (e) {
       if (e is ReporteContratoException || !rpcAusente(e)) rethrow;
-      print('⚠️ fn_reporte_ventas_por_moneda_v2 no disponible ($e). Fallback v1');
+      print(
+        '⚠️ fn_reporte_ventas_por_moneda_v2 no disponible ($e). Fallback v1',
+      );
     }
 
     print('Calling fn_reporte_ventas_por_moneda with: $params');
@@ -1670,6 +1669,8 @@ class SalesService {
     required String uuidUsuario,
     int? idOperacionDesde,
     int? idOperacionHasta,
+    int? idEstado,
+    int? idTpv,
   }) async {
     try {
       // Get store ID from preferences
@@ -1690,10 +1691,10 @@ class SalesService {
         'con_inventario_param': false,
         'fecha_desde_param': fechaDesde.toIso8601String().split('T')[0],
         'fecha_hasta_param': fechaHasta.toIso8601String().split('T')[0],
-        'id_estado_param': null, // Todos los estados
+        'id_estado_param': idEstado,
         'id_tienda_param': idTienda,
         'id_tipo_operacion_param': null, // Todas las operaciones
-        'id_tpv_param': null,
+        'id_tpv_param': idTpv,
         'id_usuario_param': uuidUsuario,
         'limite_param': null,
         'pagina_param': null,

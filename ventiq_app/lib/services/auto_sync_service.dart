@@ -625,6 +625,10 @@ class AutoSyncService {
             'descripcion': prod.descripcion,
             'cantidad': prod.cantidad,
             'subcategoria': subcategory,
+            // Columnas reales, no el OR de get_detalle_producto. Sin esto un
+            // servicio offline queda como elaborado y la preorden le exige receta.
+            'es_elaborado': prod.esElaborado,
+            'es_servicio': prod.esServicio,
           });
         }
       }
@@ -4528,36 +4532,25 @@ class AutoSyncService {
       if (resultado['success'] != true) {
         throw Exception(resultado['error'] ?? 'La venta v1 no se envio');
       }
-      // La copia local que queda en la cola hasta el cierre de turno debe
-      // reflejar el cobro que realmente se registró: sin esto, un detalle
-      // abierto con datos locales muestra el desglose viejo.
-      final gruposSync = CheckoutV1.agrupar(
-        VentaV1Lineas.desdeMapas(
-          selecciones.whereType<Map<String, dynamic>>().toList(),
-        ),
+      // El alta diferida no cobra. El pago de la venta queda en la orden,
+      // con sus importes 0, hasta que se confirme.
+      final guardado = orderData['desglose_pagos'] ?? orderData['pagos'];
+      final pagos =
+          guardado is List
+              ? [
+                for (final pago in guardado)
+                  if (pago is Map) Map<String, dynamic>.from(pago),
+              ]
+              : <Map<String, dynamic>>[];
+      orderData['pagos'] = pagos;
+      orderData['desglose_pagos'] = pagos;
+      final op = resultado['operationId'];
+      await _userPreferencesService.guardarPagosVenta(
+        orderId: orderData['id']?.toString(),
+        operationId: op is int ? op : (op is num ? op.toInt() : null),
+        clientUuid: orderData['client_uuid']?.toString(),
+        payments: pagos,
       );
-      if (gruposSync.isNotEmpty) {
-        final nombresMedios = <int, String>{
-          for (final m in await _userPreferencesService
-              .getPaymentMethodsOffline())
-            if (m['id'] is num)
-              (m['id'] as num).toInt(): m['denominacion']?.toString() ?? '',
-        };
-        orderData['pagos'] = [
-          for (final g in gruposSync)
-            <String, dynamic>{
-              'id_medio_pago': g.medio,
-              if (nombresMedios[g.medio] != null)
-                'denominacion': nombresMedios[g.medio],
-              'moneda': g.moneda,
-              'monto': double.tryParse(g.neto) ?? 0.0,
-              'monto_cup_equivalente': double.tryParse(g.cup) ?? 0.0,
-            },
-        ];
-        await _userPreferencesService.patchPendingOrder(orderData['id'].toString(), {
-          'pagos': orderData['pagos'],
-        });
-      }
       return;
     }
     if (decision.ruta != RutaEnvio.legacy) {

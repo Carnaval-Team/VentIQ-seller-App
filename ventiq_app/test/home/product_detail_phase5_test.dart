@@ -78,6 +78,61 @@ void main() {
       expect(p.presentacionesCount, 1);
     });
 
+    test('las columnas de la fila separan un servicio del OR del detalle', () {
+      final Map<String, dynamic> cache = <String, dynamic>{
+        '12': <dynamic>[
+          <String, dynamic>{
+            'id': 2624,
+            'denominacion': 'CARGA DE ACEITE',
+            'es_elaborado': false,
+            'es_servicio': true,
+            'detalles_completos': <String, dynamic>{
+              'producto': <String, dynamic>{
+                'id': 2624,
+                'es_elaborado': true,
+              },
+            },
+          },
+        ],
+      };
+
+      final FlagsProductoVenta? flags =
+          ProductDetailService.flagsDesdeProductosCache(cache, <int>{
+            2624,
+          })[2624];
+
+      expect(flags, isNotNull);
+      expect(flags!.esServicio, isTrue);
+      expect(flags.esElaborado, isFalse);
+      expect(flags.esServicioPuro, isTrue);
+
+      final Product detalle = ProductDetailService.productoDesdeRespuestaDetalle(
+        cache['12'][0]['detalles_completos'] as Map<String, dynamic>,
+        esElaborado: flags.esElaborado,
+        esServicio: flags.esServicio,
+      );
+      expect(detalle.esServicio, isTrue);
+      expect(detalle.esElaborado, isFalse);
+    });
+
+    test('sin es_servicio explícito no se inventa el flag', () {
+      final flags = ProductDetailService.flagsDesdeProductosCache(
+        <String, dynamic>{
+          '1': <dynamic>[
+            <String, dynamic>{
+              'id': 7,
+              'detalles_completos': <String, dynamic>{
+                'producto': <String, dynamic>{'es_elaborado': true},
+              },
+            },
+          ],
+        },
+        <int>{7},
+      );
+
+      expect(flags, isEmpty);
+    });
+
     test('sin inventario usa el stock del listado como fallback', () {
       final Map<String, dynamic> respuesta = _respuestaDetalle();
       respuesta['inventario'] = <dynamic>[];

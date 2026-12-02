@@ -14,8 +14,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/order.dart';
 import '../money/ticket_v1.dart';
+import '../money/detalle_moneda.dart';
+import '../money/product_currency_order.dart';
+import '../money/pending_order_edit_v1.dart';
+import '../money/exact_money.dart';
 import '../models/payment_method.dart';
 import '../services/order_service.dart';
+import '../services/pending_order_payment_v1_service.dart';
 import '../utils/price_utils.dart';
 import '../services/payment_method_service.dart';
 import '../services/printer_manager.dart';
@@ -31,6 +36,7 @@ import '../utils/receipt_options.dart';
 import '../utils/connection_error_handler.dart';
 import '../utils/navigation_helper.dart';
 import '../widgets/bottom_navigation.dart';
+import '../widgets/checkout_payment_lines_editor.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/sales_monitor_fab.dart';
 // import '../widgets/offline_status_badge.dart';
@@ -63,6 +69,23 @@ bool _rpcAusente(Object error, String functionName) {
       text.contains('could not find the function') ||
       text.contains('schema cache') ||
       (text.contains('does not exist') && text.contains(fn));
+}
+
+class OrderDetailScrollView extends StatelessWidget {
+  final ScrollController controller;
+  final List<Widget> children;
+
+  const OrderDetailScrollView({super.key, required this.controller, required this.children});
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    controller: controller,
+    primary: false,
+    physics: const AlwaysScrollableScrollPhysics(),
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+  );
 }
 
 class OrderCardNativeTotals extends StatelessWidget {
@@ -134,6 +157,8 @@ class OrdersScreen extends StatefulWidget {
 
 class _OrdersScreenState extends State<OrdersScreen> {
   final OrderService _orderService = OrderService();
+  final PendingOrderPaymentV1Service _pendingPaymentV1 = PendingOrderPaymentV1Service();
+  final Set<int> _confirmingNativePayments = {};
   final PrinterManager _printerManager = PrinterManager();
   final UserPreferencesService _userPreferencesService =
       UserPreferencesService();
@@ -157,6 +182,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   bool _solicitarImagenOperacion = false;
   bool _isShowSkuEnabled = false;
   List<Map<String, dynamic>> _defaultOrderItems = [];
+  final Map<int, String> _orderProductPhotos = {};
 
   @override
   void initState() {
@@ -1134,15 +1160,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(VentiqHomeTheme.radiusField),
-            borderSide: const BorderSide(
-              color: VentiqHomeTheme.primary,
-              width: 1.5,
-            ),
+            borderSide: const BorderSide(color: VentiqHomeTheme.primary, width: 1.5),
           ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 12,
-          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         ),
       ),
     );
@@ -1788,6 +1808,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _showOrderDetails(Order order) async {
+    _orderProductPhotos.addAll(
+      await _orderService.loadOrderProductPhotos(order.items.map((item) => item.producto.id)),
+    );
     if (order.operationId != null) {
       final payments = await _orderService.getSalePayments(order.operationId!);
       if (payments.isNotEmpty) {
@@ -1802,6 +1825,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     int smsBannerRefreshKey = 0;
     Order currentOrder = order;
     Future<bool>? isCuentaPorCobrarFuture;
+    final detailScrollController = ScrollController();
 
     Navigator.push(
       context,
@@ -1889,83 +1913,85 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 return SafeArea(
                   top: false,
                   child: Scaffold(
-                  backgroundColor: VentiqHomeTheme.surface,
-                  appBar: AppBar(
-                    backgroundColor: VentiqHomeTheme.primary,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    scrolledUnderElevation: 0,
-                    surfaceTintColor: Colors.transparent,
-                    leading: IconButton(
-                      icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                    title: Text(
-                      order.id,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.2,
+                    backgroundColor: VentiqHomeTheme.surface,
+                    appBar: AppBar(
+                      backgroundColor: VentiqHomeTheme.primary,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      scrolledUnderElevation: 0,
+                      surfaceTintColor: Colors.transparent,
+                      leading: IconButton(
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                        onPressed: () => Navigator.pop(context),
                       ),
-                    ),
-                    actions: [
-                      Container(
-                        margin: const EdgeInsets.symmetric(
-                          vertical: 10,
-                          horizontal: 12,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(
-                            VentiqHomeTheme.radiusChip,
-                          ),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.28),
-                          ),
-                        ),
-                        child: Text(
-                          order.status.displayName,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.2,
-                          ),
+                      title: Text(
+                        order.id,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
                         ),
                       ),
-                    ],
-                  ),
-                  body: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-                    children: [
-                      // ── Resumen general ──────────────────────────────────
-                      _buildDetailSection(
-                        title: 'Información General',
-                        icon: Icons.info_outline,
-                        child: Column(
-                          children: [
-                            _buildDetailRowNew(
-                              'Fecha',
-                              _formatDate(order.fechaCreacion),
+                      actions: [
+                        Container(
+                          margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(VentiqHomeTheme.radiusChip),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                          ),
+                          child: Text(
+                            order.status.displayName,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.2,
                             ),
-                            _buildDetailRowNew(
-                              'Productos',
-                              '${order.distinctItemCount}',
-                            ),
-                            // Orden v1: el total no es un escalar — se
-                            // desglosa una fila por moneda de venta más el
-                            // equivalente contable en CUP.
-                            if (order.versionMonetaria == 'producto-v1') ...[
-                              for (final entry
-                                  in TicketV1.totalesNativos(order).entries)
+                          ),
+                        ),
+                      ],
+                    ),
+                    body: OrderDetailScrollView(
+                      controller: detailScrollController,
+                      children: [
+                        // ── Resumen general ──────────────────────────────────
+                        _buildDetailSection(
+                          title: 'Información General',
+                          icon: Icons.info_outline,
+                          child: Column(
+                            children: [
+                              _buildDetailRowNew('Fecha', _formatDate(order.fechaCreacion)),
+                              _buildDetailRowNew('Productos', '${order.distinctItemCount}'),
+                              // Orden v1: el total no es un escalar — se
+                              // desglosa una fila por moneda de venta más el
+                              // equivalente contable en CUP.
+                              if (order.versionMonetaria == 'producto-v1') ...[
+                                for (final entry in TicketV1.totalesNativos(order).entries)
+                                  _buildDetailRowNew(
+                                    'Total ${entry.key}',
+                                    '${entry.value.toMoneyString(2)} ${entry.key}',
+                                    valueStyle: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.2,
+                                      color: VentiqHomeTheme.primary,
+                                    ),
+                                  ),
                                 _buildDetailRowNew(
-                                  'Total ${entry.key}',
-                                  '${entry.value.toMoneyString(2)} ${entry.key}',
+                                  'Equiv. CUP',
+                                  '${TicketV1.equivalenteCupOrden(order).toMoneyString(2)} CUP',
+                                  valueStyle: const TextStyle(
+                                    fontSize: 13,
+                                    color: VentiqHomeTheme.textSecondary,
+                                  ),
+                                ),
+                              ] else ...[
+                                _buildDetailRowNew(
+                                  'Total',
+                                  formatDetailAmount(displayTotal),
                                   valueStyle: const TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.w800,
@@ -1973,159 +1999,126 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                     color: VentiqHomeTheme.primary,
                                   ),
                                 ),
-                              _buildDetailRowNew(
-                                'Equiv. CUP',
-                                '${TicketV1.equivalenteCupOrden(order).toMoneyString(2)} CUP',
-                                valueStyle: const TextStyle(
-                                  fontSize: 13,
-                                  color: VentiqHomeTheme.textSecondary,
-                                ),
-                              ),
-                            ] else ...[
-                              _buildDetailRowNew(
-                                'Total',
-                                formatDetailAmount(displayTotal),
-                                valueStyle: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.2,
-                                  color: VentiqHomeTheme.primary,
-                                ),
-                              ),
-                              if (detailUsdRate > 0)
+                                if (detailUsdRate > 0)
+                                  _buildDetailRowNew(
+                                    detailCurrency == 'USD' ? 'Equiv. CUP' : 'Equiv. USD',
+                                    // displayTotal siempre es CUP (viene de order.total / descuento).
+                                    // Cuando detailCurrency=='USD' el total ya se mostró
+                                    // dividido por tasa, así que el equivalente CUP es displayTotal tal cual.
+                                    detailCurrency == 'USD'
+                                        ? '${displayTotal.toMoneyString(2)} CUP'
+                                        : '${(displayTotal / detailUsdRate).toMoneyString(2)} USD',
+                                    valueStyle: const TextStyle(
+                                      fontSize: 13,
+                                      color: VentiqHomeTheme.textSecondary,
+                                    ),
+                                  ),
+                              ],
+                              if (hasDiscount) ...[
                                 _buildDetailRowNew(
-                                  detailCurrency == 'USD'
-                                      ? 'Equiv. CUP'
-                                      : 'Equiv. USD',
-                                  // displayTotal siempre es CUP (viene de order.total / descuento).
-                                  // Cuando detailCurrency=='USD' el total ya se mostró
-                                  // dividido por tasa, así que el equivalente CUP es displayTotal tal cual.
-                                  detailCurrency == 'USD'
-                                      ? '${displayTotal.toMoneyString(2)} CUP'
-                                      : '${(displayTotal / detailUsdRate).toMoneyString(2)} USD',
+                                  'Precio original',
+                                  formatDetailAmount(originalTotal),
                                   valueStyle: const TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 13.5,
                                     color: VentiqHomeTheme.textSecondary,
+                                    decoration: TextDecoration.lineThrough,
                                   ),
                                 ),
-                            ],
-                            if (hasDiscount) ...[
-                              _buildDetailRowNew(
-                                'Precio original',
-                                formatDetailAmount(originalTotal),
-                                valueStyle: const TextStyle(
-                                  fontSize: 13.5,
-                                  color: VentiqHomeTheme.textSecondary,
-                                  decoration: TextDecoration.lineThrough,
+                                _buildDetailRowNew(
+                                  'Descuento',
+                                  '$label  −${formatDetailAmount(saved)}',
+                                  valueStyle: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: VentiqHomeTheme.success,
+                                  ),
                                 ),
-                              ),
-                              _buildDetailRowNew(
-                                'Descuento',
-                                '$label  −${formatDetailAmount(saved)}',
-                                valueStyle: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: VentiqHomeTheme.success,
-                                ),
-                              ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                      ),
 
-                      // ── Cuenta por Cobrar ─────────────────────────────────
-                      FutureBuilder<bool>(
-                        future: isCuentaPorCobrarFuture,
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
-                            return const SizedBox.shrink();
-                          }
-                          if (snapshot.hasData && snapshot.data == true) {
-                            final montoPendiente = order.items
-                                .where(
-                                  (item) =>
-                                      item.paymentMethod?.esPagoPendiente ??
-                                      false,
-                                )
-                                .fold<double>(
-                                  0.0,
-                                  (sum, item) => sum + item.subtotal,
-                                );
-                            return Column(
-                              children: [
-                                _buildDetailSection(
-                                  title: 'Cuenta por Cobrar',
-                                  icon: Icons.account_balance_wallet_outlined,
-                                  child: Column(
-                                    children: [
-                                      _buildDetailRowNew(
-                                        'Estado',
-                                        'Pago pendiente',
-                                        valueStyle: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.bold,
-                                          color: VentiqHomeTheme.warning,
-                                        ),
-                                      ),
-                                      if (montoPendiente > 0)
+                        // ── Cuenta por Cobrar ─────────────────────────────────
+                        FutureBuilder<bool>(
+                          future: isCuentaPorCobrarFuture,
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState == ConnectionState.waiting) {
+                              return const SizedBox.shrink();
+                            }
+                            if (snapshot.hasData && snapshot.data == true) {
+                              final montoPendiente = order.items
+                                  .where((item) => item.paymentMethod?.esPagoPendiente ?? false)
+                                  .fold<double>(0.0, (sum, item) => sum + item.subtotal);
+                              return Column(
+                                children: [
+                                  _buildDetailSection(
+                                    title: 'Cuenta por Cobrar',
+                                    icon: Icons.account_balance_wallet_outlined,
+                                    child: Column(
+                                      children: [
                                         _buildDetailRowNew(
-                                          'Monto pendiente',
-                                          MonedaVentaService.formatearPrecio(
-                                            montoPendiente,
-                                            conSimbolo: true,
-                                          ),
+                                          'Estado',
+                                          'Pago pendiente',
                                           valueStyle: TextStyle(
                                             fontSize: 14,
                                             fontWeight: FontWeight.bold,
-                                            color: VentiqHomeTheme.danger,
+                                            color: VentiqHomeTheme.warning,
                                           ),
                                         ),
-                                    ],
+                                        if (montoPendiente > 0)
+                                          _buildDetailRowNew(
+                                            'Monto pendiente',
+                                            MonedaVentaService.formatearPrecio(
+                                              montoPendiente,
+                                              conSimbolo: true,
+                                            ),
+                                            valueStyle: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.bold,
+                                              color: VentiqHomeTheme.danger,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 12),
-                              ],
-                            );
-                          }
-                          return const SizedBox.shrink();
-                        },
-                      ),
-
-                      // ── Estado Carnaval ───────────────────────────────────
-                      if (_getCarnavalOrderId(order.notas) != null) ...[
-                        const SizedBox(height: 12),
-                        _buildDetailSection(
-                          title: 'Estado Carnaval',
-                          icon: Icons.store_outlined,
-                          child: FutureBuilder<String?>(
-                            future: _orderService.getCarnavalOrderStatus(
-                              _getCarnavalOrderId(order.notas)!,
-                            ),
-                            builder: (context, snapshot) {
-                              if (snapshot.connectionState ==
-                                  ConnectionState.waiting) {
-                                return _buildDetailRowNew(
-                                  'Estado',
-                                  'Cargando...',
-                                );
-                              }
-                              if (snapshot.hasData) {
-                                return _buildDetailRowNew(
-                                  'Estado',
-                                  snapshot.data!,
-                                  valueStyle: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.purple,
-                                  ),
-                                );
-                              }
-                              return const SizedBox.shrink();
-                            },
-                          ),
+                                  const SizedBox(height: 12),
+                                ],
+                              );
+                            }
+                            return const SizedBox.shrink();
+                          },
                         ),
-                      ],
+
+                        // ── Estado Carnaval ───────────────────────────────────
+                        if (_getCarnavalOrderId(order.notas) != null) ...[
+                          const SizedBox(height: 12),
+                          _buildDetailSection(
+                            title: 'Estado Carnaval',
+                            icon: Icons.store_outlined,
+                            child: FutureBuilder<String?>(
+                              future: _orderService.getCarnavalOrderStatus(
+                                _getCarnavalOrderId(order.notas)!,
+                              ),
+                              builder: (context, snapshot) {
+                                if (snapshot.connectionState == ConnectionState.waiting) {
+                                  return _buildDetailRowNew('Estado', 'Cargando...');
+                                }
+                                if (snapshot.hasData) {
+                                  return _buildDetailRowNew(
+                                    'Estado',
+                                    snapshot.data!,
+                                    valueStyle: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.purple,
+                                    ),
+                                  );
+                                }
+                                return const SizedBox.shrink();
+                              },
+                            ),
+                          ),
+                        ],
 
                       // ── Paquete (paquetería) ──────────────────────────────
                       if (_getPackageNumber(order) != null) ...[
@@ -2133,185 +2126,156 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         _buildPackageSection(order),
                       ],
 
-                      // ── Datos del cliente / Remitente y destinatario ──────
-                      const SizedBox(height: 12),
-                      _buildDetailSection(
-                        title:
-                            _getPackageInfo(order) != null
-                                ? 'Remitente y Destinatario'
-                                : 'Datos del Cliente',
-                        icon:
-                            _getPackageInfo(order) != null
-                                ? Icons.swap_horiz
-                                : Icons.person_outline,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (_getPackageInfo(order) != null) ...[
-                              _buildPartyBlock(
-                                title: 'Remitente',
-                                icon: Icons.outbox_outlined,
-                                color: VentiqHomeTheme.primary,
-                                data:
-                                    _getPackageInfo(order)!['remitente']
-                                        as Map<String, dynamic>?,
-                              ),
-                              const SizedBox(height: 10),
-                              _buildPartyBlock(
-                                title: 'Destinatario',
-                                icon: Icons.move_to_inbox_outlined,
-                                color: VentiqHomeTheme.success,
-                                data:
-                                    _getPackageInfo(order)!['destinatario']
-                                        as Map<String, dynamic>?,
-                              ),
-                              const SizedBox(height: 4),
-                            ] else if (order.buyerName != null ||
-                                order.buyerPhone != null) ...[
-                              if (order.buyerName != null)
-                                _buildDetailRowNew('Nombre', order.buyerName!),
-                              if (order.buyerPhone != null &&
-                                  order.buyerPhone!.isNotEmpty)
-                                _buildDetailRowNew(
-                                  'Teléfono',
-                                  order.buyerPhone!,
-                                ),
-                              if (order.extraContacts != null &&
-                                  order.extraContacts!.isNotEmpty)
-                                _buildDetailRowNew(
-                                  'Contactos extra',
-                                  order.extraContacts!,
-                                ),
-                              const SizedBox(height: 8),
-                            ],
-                            if (order.operationId != null)
-                              _buildOperationPhotoDetail(
-                                order.operationId!,
-                                refreshKey: operationPhotoRefreshKey,
-                                canEdit:
-                                    _solicitarImagenOperacion &&
-                                    !_isOfflineMode,
-                                onPhotoChanged: () {
-                                  setDetailState(() {
-                                    operationPhotoRefreshKey += 1;
-                                  });
-                                },
-                              ),
-                            if (order.buyerName == null &&
-                                order.buyerPhone == null)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Text(
-                                  'Sin datos de cliente registrados',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: VentiqHomeTheme.textSecondary,
-                                    fontStyle: FontStyle.italic,
-                                  ),
-                                ),
-                              ),
-                            if (_getCarnavalOrderId(order.notas) == null &&
-                                _getPackageInfo(order) == null)
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  onPressed:
-                                      () => _showEditCustomerSheet(
-                                        order,
-                                        onCustomerUpdated: refreshOrderData,
-                                      ),
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 16,
-                                  ),
-                                  label: const Text('Editar datos del cliente'),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: VentiqHomeTheme.primary,
-                                    side: const BorderSide(
-                                      color: VentiqHomeTheme.primary,
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 10,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-
-                      // ── Desglose de pagos ─────────────────────────────────
-                      // En cuenta por cobrar no aporta; el cobro aún no se desglosa.
-                      FutureBuilder<bool>(
-                        future: isCuentaPorCobrarFuture,
-                        builder: (context, snapshot) {
-                          final isCuentaPorCobrar =
-                              snapshot.data == true ||
-                              (snapshot.connectionState ==
-                                      ConnectionState.waiting &&
-                                  hasLocalPagoPendiente);
-                          if (isCuentaPorCobrar) {
-                            return const SizedBox.shrink();
-                          }
-                          if (order.operationId == null &&
-                              _getLocalPaymentBreakdown(order).isEmpty) {
-                            return const SizedBox.shrink();
-                          }
-                          return Column(
+                        // ── Datos del cliente / Remitente y destinatario ──────
+                        const SizedBox(height: 12),
+                        _buildDetailSection(
+                          title:
+                              _getPackageInfo(order) != null
+                                  ? 'Remitente y Destinatario'
+                                  : 'Datos del Cliente',
+                          icon:
+                              _getPackageInfo(order) != null
+                                  ? Icons.swap_horiz
+                                  : Icons.person_outline,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const SizedBox(height: 12),
-                              _buildDetailSection(
-                                title: 'Desglose de Pagos',
-                                icon: Icons.payments_outlined,
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  16,
+                              if (_getPackageInfo(order) != null) ...[
+                                _buildPartyBlock(
+                                  title: 'Remitente',
+                                  icon: Icons.outbox_outlined,
+                                  color: VentiqHomeTheme.primary,
+                                  data:
+                                      _getPackageInfo(order)!['remitente'] as Map<String, dynamic>?,
                                 ),
-                                child: _buildPaymentBreakdown(
-                                  order,
-                                  refreshKey: paymentBreakdownRefreshKey,
-                                  onPaymentUpdated: () async {
-                                    // Traer pagos frescos (efectivo↔transfer)
-                                    // y remount del banner SMS.
-                                    var applied = false;
-                                    if (currentOrder.operationId != null) {
-                                      final payments = await _orderService
-                                          .getSalePayments(
-                                            currentOrder.operationId!,
-                                          );
-                                      if (payments.isNotEmpty) {
-                                        _orderService.applyLocalOrderPagos(
-                                          currentOrder.id,
-                                          payments,
-                                        );
-                                        setDetailState(() {
-                                          currentOrder = currentOrder.copyWith(
-                                            pagos: payments,
-                                          );
-                                        });
-                                        applied = true;
-                                      }
-                                    }
-                                    if (!applied) {
-                                      // Offline o sin opId: leer de memoria.
-                                      refreshOrderData();
-                                    }
+                                const SizedBox(height: 10),
+                                _buildPartyBlock(
+                                  title: 'Destinatario',
+                                  icon: Icons.move_to_inbox_outlined,
+                                  color: VentiqHomeTheme.success,
+                                  data:
+                                      _getPackageInfo(order)!['destinatario']
+                                          as Map<String, dynamic>?,
+                                ),
+                                const SizedBox(height: 4),
+                              ] else if (order.buyerName != null || order.buyerPhone != null) ...[
+                                if (order.buyerName != null)
+                                  _buildDetailRowNew('Nombre', order.buyerName!),
+                                if (order.buyerPhone != null && order.buyerPhone!.isNotEmpty)
+                                  _buildDetailRowNew('Teléfono', order.buyerPhone!),
+                                if (order.extraContacts != null && order.extraContacts!.isNotEmpty)
+                                  _buildDetailRowNew('Contactos extra', order.extraContacts!),
+                                const SizedBox(height: 8),
+                              ],
+                              if (order.operationId != null)
+                                _buildOperationPhotoDetail(
+                                  order.operationId!,
+                                  refreshKey: operationPhotoRefreshKey,
+                                  canEdit: _solicitarImagenOperacion && !_isOfflineMode,
+                                  onPhotoChanged: () {
                                     setDetailState(() {
-                                      paymentBreakdownRefreshKey += 1;
-                                      smsBannerRefreshKey += 1;
+                                      operationPhotoRefreshKey += 1;
                                     });
                                   },
                                 ),
-                              ),
+                              if (order.buyerName == null && order.buyerPhone == null)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Text(
+                                    'Sin datos de cliente registrados',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: VentiqHomeTheme.textSecondary,
+                                      fontStyle: FontStyle.italic,
+                                    ),
+                                  ),
+                                ),
+                              if (_getCarnavalOrderId(order.notas) == null &&
+                                  _getPackageInfo(order) == null)
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    onPressed:
+                                        () => _showEditCustomerSheet(
+                                          order,
+                                          onCustomerUpdated: refreshOrderData,
+                                        ),
+                                    icon: const Icon(Icons.edit_outlined, size: 16),
+                                    label: const Text('Editar datos del cliente'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: VentiqHomeTheme.primary,
+                                      side: const BorderSide(color: VentiqHomeTheme.primary),
+                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
-                          );
-                        },
-                      ),
+                          ),
+                        ),
+
+                        // ── Desglose de pagos ─────────────────────────────────
+                        // En cuenta por cobrar no aporta; el cobro aún no se desglosa.
+                        FutureBuilder<bool>(
+                          future: isCuentaPorCobrarFuture,
+                          builder: (context, snapshot) {
+                            final isCuentaPorCobrar =
+                                snapshot.data == true ||
+                                (snapshot.connectionState == ConnectionState.waiting &&
+                                    hasLocalPagoPendiente);
+                            if (isCuentaPorCobrar) {
+                              return const SizedBox.shrink();
+                            }
+                            if (order.operationId == null &&
+                                _getLocalPaymentBreakdown(order).isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            return Column(
+                              children: [
+                                const SizedBox(height: 12),
+                                _buildDetailSection(
+                                  title: 'Desglose de Pagos',
+                                  icon: Icons.payments_outlined,
+                                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                                  child: _buildPaymentBreakdown(
+                                    order,
+                                    refreshKey: paymentBreakdownRefreshKey,
+                                    onPaymentUpdated: () async {
+                                      // Traer pagos frescos (efectivo↔transfer)
+                                      // y remount del banner SMS.
+                                      var applied = false;
+                                      if (currentOrder.operationId != null) {
+                                        final payments = await _orderService.getSalePayments(
+                                          currentOrder.operationId!,
+                                        );
+                                        if (payments.isNotEmpty) {
+                                          _orderService.applyLocalOrderPagos(
+                                            currentOrder.id,
+                                            payments,
+                                          );
+                                          setDetailState(() {
+                                            currentOrder = currentOrder.copyWith(pagos: payments);
+                                          });
+                                          applied = true;
+                                        }
+                                      }
+                                      if (!applied) {
+                                        // Offline o sin opId: leer de memoria.
+                                        refreshOrderData();
+                                      }
+                                      setDetailState(() {
+                                        paymentBreakdownRefreshKey += 1;
+                                        smsBannerRefreshKey += 1;
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
 
                       // ── Productos ─────────────────────────────────────────
                       const SizedBox(height: 12),
@@ -2342,244 +2306,199 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                   if (aD != bD) return aD ? -1 : 1;
                                   return a.nombre.compareTo(b.nombre);
                                 });
-                          return _buildDetailSection(
-                            title: 'Productos (${visibleItems.length})',
-                            icon: Icons.shopping_bag_outlined,
-                            outlined: false,
-                            padding: EdgeInsets.zero,
-                            child: Column(
-                              children:
-                                  visibleItems
-                                      .map(
-                                        (item) => Container(
-                                          margin: const EdgeInsets.only(
-                                            bottom: 8,
-                                          ),
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color: VentiqHomeTheme.card,
-                                            borderRadius: BorderRadius.circular(
-                                              14,
+                            return _buildDetailSection(
+                              title: 'Productos (${visibleItems.length})',
+                              icon: Icons.shopping_bag_outlined,
+                              outlined: false,
+                              padding: EdgeInsets.zero,
+                              child: Column(
+                                children:
+                                    visibleItems
+                                        .map(
+                                          (item) => Container(
+                                            margin: const EdgeInsets.only(bottom: 8),
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              color: VentiqHomeTheme.card,
+                                              borderRadius: BorderRadius.circular(14),
+                                              border: Border.all(color: VentiqHomeTheme.border),
+                                              boxShadow: VentiqHomeTheme.shadowCard,
                                             ),
-                                            border: Border.all(
-                                              color: VentiqHomeTheme.border,
-                                            ),
-                                            boxShadow: VentiqHomeTheme
-                                                .shadowCard,
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              OrderProductSummary(
-                                                item: item,
-                                                formatAmount: formatDetailAmount,
-                                                currency: detailCurrency,
-                                                usdRate: detailUsdRate,
-                                                showSku: _isShowSkuEnabled ||
-                                                    _userPreferencesService.isShowSkuEnabledSync,
-                                              ),
-                                              // Ingredientes
-                                              if (item.ingredientes != null &&
-                                                  item
-                                                      .ingredientes!
-                                                      .isNotEmpty) ...[
-                                                const SizedBox(height: 10),
-                                                Container(
-                                                  padding: const EdgeInsets.all(
-                                                    10,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: VentiqHomeTheme.warning
-                                                        .withValues(alpha: 0.08),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          VentiqHomeTheme
-                                                              .radiusChip,
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                OrderProductSummary(
+                                                  item: item,
+                                                  photoUrl: _orderProductPhotos[item.producto.id],
+                                                  formatAmount: formatDetailAmount,
+                                                  currency: detailCurrency,
+                                                  usdRate: detailUsdRate,
+                                                  showSku:
+                                                      _isShowSkuEnabled ||
+                                                      _userPreferencesService.isShowSkuEnabledSync,
+                                                ),
+                                                // Ingredientes
+                                                if (item.ingredientes != null &&
+                                                    item.ingredientes!.isNotEmpty) ...[
+                                                  const SizedBox(height: 10),
+                                                  Container(
+                                                    padding: const EdgeInsets.all(10),
+                                                    decoration: BoxDecoration(
+                                                      color: VentiqHomeTheme.warning.withValues(
+                                                        alpha: 0.08,
+                                                      ),
+                                                      borderRadius: BorderRadius.circular(
+                                                        VentiqHomeTheme.radiusChip,
+                                                      ),
+                                                      border: Border.all(
+                                                        color: VentiqHomeTheme.warning.withValues(
+                                                          alpha: 0.22,
                                                         ),
-                                                    border: Border.all(
-                                                      color: VentiqHomeTheme
-                                                          .warning
-                                                          .withValues(
-                                                            alpha: 0.22,
+                                                      ),
+                                                    ),
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        Row(
+                                                          children: [
+                                                            Icon(
+                                                              Icons.restaurant,
+                                                              size: 13,
+                                                              color: VentiqHomeTheme.warning,
+                                                            ),
+                                                            const SizedBox(width: 4),
+                                                            Text(
+                                                              'Ingredientes utilizados:',
+                                                              style: TextStyle(
+                                                                fontSize: 12,
+                                                                fontWeight: FontWeight.w700,
+                                                                color: VentiqHomeTheme.warning,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                        const SizedBox(height: 6),
+                                                        ...item.ingredientes!.map(
+                                                          (ingrediente) => Padding(
+                                                            padding: const EdgeInsets.only(
+                                                              left: 17,
+                                                              bottom: 2,
+                                                            ),
+                                                            child: Text(
+                                                              '• ${ingrediente['nombre_ingrediente']} — ${ingrediente['cantidad_vendida']} ${ingrediente['unidad_medida'] ?? 'unidades'}',
+                                                              style: TextStyle(
+                                                                fontSize: 12,
+                                                                color: Colors.grey[700],
+                                                              ),
+                                                            ),
                                                           ),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ),
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Row(
-                                                        children: [
-                                                          Icon(
-                                                            Icons.restaurant,
-                                                            size: 13,
-                                                            color:
-                                                                VentiqHomeTheme
-                                                                    .warning,
-                                                          ),
-                                                          const SizedBox(
-                                                            width: 4,
-                                                          ),
-                                                          Text(
-                                                            'Ingredientes utilizados:',
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
-                                                              color:
-                                                                  VentiqHomeTheme
-                                                                      .warning,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      const SizedBox(height: 6),
-                                                      ...item.ingredientes!.map(
-                                                        (
-                                                          ingrediente,
-                                                        ) => Padding(
-                                                          padding:
-                                                              const EdgeInsets.only(
-                                                                left: 17,
-                                                                bottom: 2,
-                                                              ),
-                                                          child: Text(
-                                                            '• ${ingrediente['nombre_ingrediente']} — ${ingrediente['cantidad_vendida']} ${ingrediente['unidad_medida'] ?? 'unidades'}',
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                              color:
-                                                                  Colors
-                                                                      .grey[700],
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
+                                                ],
                                               ],
-                                            ],
+                                            ),
                                           ),
-                                        ),
-                                      )
-                                      .toList(),
-                            ),
-                          );
-                        },
-                      ),
+                                        )
+                                        .toList(),
+                              ),
+                            );
+                          },
+                        ),
 
-                      // ── Productos por defecto no incluidos (solo órdenes activas) ─
-                      Builder(
-                        builder: (context) {
-                          if (order.status == OrderStatus.completada) {
-                            return const SizedBox.shrink();
-                          }
-                          final ghostItems =
-                              _defaultOrderItems.where((entry) {
-                                try {
-                                  final p = Product.fromJson(
-                                    entry['product'] as Map<String, dynamic>,
-                                  );
-                                  final alreadyIn = order.items.any(
-                                    (i) =>
-                                        i.producto.id == p.id && i.cantidad > 0,
-                                  );
-                                  return !alreadyIn;
-                                } catch (_) {
-                                  return false;
-                                }
-                              }).toList();
-                          if (ghostItems.isEmpty)
-                            return const SizedBox.shrink();
-                          return Column(
-                            children: [
-                              const SizedBox(height: 12),
-                              _buildDetailSection(
-                                title:
-                                    'Por defecto no incluidos (${ghostItems.length})',
-                                icon: Icons.playlist_add_check_outlined,
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  8,
-                                ),
-                                child: Column(
-                                  children:
-                                      ghostItems.map((entry) {
-                                        final p = Product.fromJson(
-                                          entry['product']
-                                              as Map<String, dynamic>,
-                                        );
-                                        return Opacity(
-                                          opacity: 0.55,
-                                          child: Container(
-                                            margin: const EdgeInsets.only(
-                                              bottom: 6,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 10,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.grey[50],
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              border: Border.all(
-                                                color: Colors.grey[200]!,
-                                                style: BorderStyle.solid,
+                        // ── Productos por defecto no incluidos (solo órdenes activas) ─
+                        Builder(
+                          builder: (context) {
+                            if (order.status == OrderStatus.completada) {
+                              return const SizedBox.shrink();
+                            }
+                            final ghostItems =
+                                _defaultOrderItems.where((entry) {
+                                  try {
+                                    final p = Product.fromJson(
+                                      entry['product'] as Map<String, dynamic>,
+                                    );
+                                    final alreadyIn = order.items.any(
+                                      (i) => i.producto.id == p.id && i.cantidad > 0,
+                                    );
+                                    return !alreadyIn;
+                                  } catch (_) {
+                                    return false;
+                                  }
+                                }).toList();
+                            if (ghostItems.isEmpty) return const SizedBox.shrink();
+                            return Column(
+                              children: [
+                                const SizedBox(height: 12),
+                                _buildDetailSection(
+                                  title: 'Por defecto no incluidos (${ghostItems.length})',
+                                  icon: Icons.playlist_add_check_outlined,
+                                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                                  child: Column(
+                                    children:
+                                        ghostItems.map((entry) {
+                                          final p = Product.fromJson(
+                                            entry['product'] as Map<String, dynamic>,
+                                          );
+                                          return Opacity(
+                                            opacity: 0.55,
+                                            child: Container(
+                                              margin: const EdgeInsets.only(bottom: 6),
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 14,
+                                                vertical: 10,
                                               ),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                        p.denominacion,
-                                                        style: TextStyle(
-                                                          fontSize: 13,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          color:
-                                                              Colors.grey[600],
-                                                        ),
-                                                      ),
-                                                      if ((_isShowSkuEnabled ||
-                                                              _userPreferencesService
-                                                                  .isShowSkuEnabledSync) &&
-                                                          p.sku != null &&
-                                                          p.sku!.isNotEmpty)
+                                              decoration: BoxDecoration(
+                                                color: Colors.grey[50],
+                                                borderRadius: BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: Colors.grey[200]!,
+                                                  style: BorderStyle.solid,
+                                                ),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
                                                         Text(
-                                                          'SKU: ${p.sku}',
-                                                          style:
-                                                              const TextStyle(
-                                                                fontSize: 11,
-                                                                color: Color(
-                                                                  0xFF4A90E2,
-                                                                ),
-                                                              ),
+                                                          p.denominacion,
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            fontWeight: FontWeight.w600,
+                                                            color: Colors.grey[600],
+                                                          ),
                                                         ),
-                                                      if ((_isShowSkuEnabled ||
-                                                              _userPreferencesService
-                                                                  .isShowSkuEnabledSync) &&
-                                                          p.descripcion !=
-                                                              null &&
-                                                          p
-                                                              .descripcion!
-                                                              .isNotEmpty)
+                                                        if ((_isShowSkuEnabled ||
+                                                                _userPreferencesService
+                                                                    .isShowSkuEnabledSync) &&
+                                                            p.sku != null &&
+                                                            p.sku!.isNotEmpty)
+                                                          Text(
+                                                            'SKU: ${p.sku}',
+                                                            style: const TextStyle(
+                                                              fontSize: 11,
+                                                              color: Color(0xFF4A90E2),
+                                                            ),
+                                                          ),
+                                                        if ((_isShowSkuEnabled ||
+                                                                _userPreferencesService
+                                                                    .isShowSkuEnabledSync) &&
+                                                            p.descripcion != null &&
+                                                            p.descripcion!.isNotEmpty)
+                                                          Text(
+                                                            p.descripcion!,
+                                                            maxLines: 2,
+                                                            overflow: TextOverflow.ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 11,
+                                                              color: Colors.grey[500],
+                                                            ),
+                                                          ),
                                                         Text(
-                                                          p.descripcion!,
-                                                          maxLines: 2,
-                                                          overflow:
-                                                              TextOverflow
-                                                                  .ellipsis,
+                                                          '${MonedaVentaService.formatearPrecio(p.precio, conSimbolo: true)} c/u',
                                                           style: TextStyle(
                                                             fontSize: 11,
                                                             color:
@@ -2587,140 +2506,117 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                                                     .grey[500],
                                                           ),
                                                         ),
-                                                      Text(
-                                                        '${MonedaVentaService.formatearPrecio(p.precio, conSimbolo: true)} c/u',
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          color:
-                                                              Colors.grey[500],
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                                Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 3,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.grey
-                                                        .withOpacity(0.1),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          4,
-                                                        ),
-                                                    border: Border.all(
-                                                      color: Colors.grey
-                                                          .withOpacity(0.3),
+                                                      ],
                                                     ),
                                                   ),
-                                                  child: const Text(
-                                                    'NO INCLUIDO',
-                                                    style: TextStyle(
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: Colors.grey,
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 3,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.grey.withOpacity(0.1),
+                                                      borderRadius: BorderRadius.circular(4),
+                                                      border: Border.all(
+                                                        color: Colors.grey.withOpacity(0.3),
+                                                      ),
+                                                    ),
+                                                    child: const Text(
+                                                      'NO INCLUIDO',
+                                                      style: TextStyle(
+                                                        fontSize: 9,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: Colors.grey,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
-                                          ),
-                                        );
-                                      }).toList(),
+                                          );
+                                        }).toList(),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-
-                      // ── Resumen de totales ────────────────────────────────
-                      const SizedBox(height: 12),
-                      _buildDetailSection(
-                        title: 'Resumen',
-                        icon: Icons.summarize_outlined,
-                        child: Column(
-                          children: [
-                            // Orden v1: el total no es un escalar — una fila
-                            // por moneda de venta y el equivalente contable.
-                            if (order.versionMonetaria == 'producto-v1') ...[
-                              for (final entry
-                                  in TicketV1.totalesNativos(order).entries)
-                                _buildDetailRow(
-                                  'Total ${entry.key}:',
-                                  '${entry.value.toMoneyString(2)} ${entry.key}',
-                                ),
-                              _buildDetailRow(
-                                'Equiv. CUP:',
-                                '${TicketV1.equivalenteCupOrden(order).toMoneyString(2)} CUP',
-                              ),
-                            ] else
-                              _buildDetailRow(
-                                'Total:',
-                                formatDetailAmount(displayTotal),
-                              ),
-                            if (hasDiscount) ...[
-                              const SizedBox(height: 4),
-                              _buildDetailRow(
-                                'Antes:',
-                                formatDetailAmount(originalTotal),
-                              ),
-                              const SizedBox(height: 2),
-                              _buildDetailRow(
-                                'Descuento:',
-                                '$label · -${formatDetailAmount(saved)}',
-                              ),
-                            ],
-                          ],
+                              ],
+                            );
+                          },
                         ),
-                      ),
 
-                      // ── Confirmación SMS transferencia (órdenes pendientes)
-                      if (TransferSmsConfirmation.isPendingForSmsWatch(order) &&
-                          TransferSmsConfirmation.orderHasTransferencia(
-                            order,
-                          )) ...[
+                        // ── Resumen de totales ────────────────────────────────
                         const SizedBox(height: 12),
                         _buildDetailSection(
-                          title: 'Transferencia',
-                          icon: Icons.sms_outlined,
-                          child: TransferSmsConfirmationBanner(
-                            key: ValueKey(
-                              'sms-banner-${order.operationId}-'
-                              '$smsBannerRefreshKey-'
-                              '${TransferSmsConfirmation.transferExpectedAmount(order, fallbackTotal: displayTotal).toStringAsFixed(2)}',
-                            ),
-                            expectedAmount:
-                                TransferSmsConfirmation.transferExpectedAmount(
-                                  order,
-                                  fallbackTotal: displayTotal,
+                          title: 'Resumen',
+                          icon: Icons.summarize_outlined,
+                          child: Column(
+                            children: [
+                              // Orden v1: el total no es un escalar — una fila
+                              // por moneda de venta y el equivalente contable.
+                              if (order.versionMonetaria == 'producto-v1') ...[
+                                for (final entry in TicketV1.totalesNativos(order).entries)
+                                  _buildDetailRow(
+                                    'Total ${entry.key}:',
+                                    '${entry.value.toMoneyString(2)} ${entry.key}',
+                                  ),
+                                _buildDetailRow(
+                                  'Equiv. CUP:',
+                                  '${TicketV1.equivalenteCupOrden(order).toMoneyString(2)} CUP',
                                 ),
-                            operationId: order.operationId,
+                              ] else
+                                _buildDetailRow('Total:', formatDetailAmount(displayTotal)),
+                              if (hasDiscount) ...[
+                                const SizedBox(height: 4),
+                                _buildDetailRow('Antes:', formatDetailAmount(originalTotal)),
+                                const SizedBox(height: 2),
+                                _buildDetailRow(
+                                  'Descuento:',
+                                  '$label · -${formatDetailAmount(saved)}',
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                      ],
 
-                      // ── Acciones ──────────────────────────────────────────
-                      const SizedBox(height: 12),
-                      _buildActionButtons(
-                        order,
-                        detailContext: context,
-                        onDiscountApplied: refreshOrderData,
-                        onOrderEdited: reloadOrderAfterEdit,
-                      ),
-                      const SizedBox(height: 24),
-                    ],
+                        // ── Confirmación SMS transferencia (órdenes pendientes)
+                        if (TransferSmsConfirmation.isPendingForSmsWatch(order) &&
+                            TransferSmsConfirmation.orderHasTransferencia(order)) ...[
+                          const SizedBox(height: 12),
+                          _buildDetailSection(
+                            title: 'Transferencia',
+                            icon: Icons.sms_outlined,
+                            child: TransferSmsConfirmationBanner(
+                              key: ValueKey(
+                                'sms-banner-${order.operationId}-'
+                                '$smsBannerRefreshKey-'
+                                '${TransferSmsConfirmation.transferExpectedAmount(order, fallbackTotal: displayTotal).toStringAsFixed(2)}',
+                              ),
+                              expectedAmount: TransferSmsConfirmation.transferExpectedAmount(
+                                order,
+                                fallbackTotal: displayTotal,
+                              ),
+                              operationId: order.operationId,
+                            ),
+                          ),
+                        ],
+
+                        // ── Acciones ──────────────────────────────────────────
+                        const SizedBox(height: 12),
+                        _buildActionButtons(
+                          order,
+                          detailContext: context,
+                          onDiscountApplied: refreshOrderData,
+                          onOrderEdited: reloadOrderAfterEdit,
+                        ),
+                        const SizedBox(height: 24),
+                      ],
+                    ),
                   ),
-                ),
-        );
+                );
               },
             ),
       ),
-    ).then((_) => setState(() {}));
+    ).whenComplete(detailScrollController.dispose).then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   Widget _buildOperationPhotoDetail(
@@ -2841,23 +2737,24 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }) async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Tomar foto'),
-              onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+      builder:
+          (sheetContext) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.photo_camera_outlined),
+                  title: const Text('Tomar foto'),
+                  onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.photo_library_outlined),
+                  title: const Text('Elegir de la galería'),
+                  onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Elegir de la galería'),
-              onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
+          ),
     );
     if (source == null || !mounted) return;
 
@@ -2929,23 +2826,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar foto'),
-        content: const Text(
-          '¿Estás seguro de que deseas eliminar la foto de esta operación?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Eliminar foto'),
+            content: const Text('¿Estás seguro de que deseas eliminar la foto de esta operación?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                style: TextButton.styleFrom(foregroundColor: Colors.red),
+                child: const Text('Eliminar'),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
     );
     if (confirmed != true || !mounted) return;
 
@@ -3605,20 +3498,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       onPressed:
                           esPagoPendiente
                               ? () => ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Las cuentas por cobrar se gestionan desde administración.',
-                                      ),
-                                    ),
-                                  )
-                              : () => _showConfirmationDialog(
-                                    order,
-                                    OrderStatus.completada,
-                                    confirmLabel,
-                                    confirmMessage,
-                                    VentiqHomeTheme.success,
-                                    detailContext: detailContext,
+                                const SnackBar(
+                                  content: Text(
+                                    'Las cuentas por cobrar se gestionan desde administración.',
                                   ),
+                                ),
+                              )
+                              : order.versionMonetaria == 'producto-v1'
+                              ? () => _confirmPendingNativePayment(order, detailContext: detailContext)
+                              : () => _showConfirmationDialog(
+                                order,
+                                OrderStatus.completada,
+                                confirmLabel,
+                                confirmMessage,
+                                VentiqHomeTheme.success,
+                                detailContext: detailContext,
+                              ),
                       icon: Icon(confirmIcon),
                       label: Text(confirmLabel),
                       style: ElevatedButton.styleFrom(
@@ -3642,8 +3537,119 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
   }
 
+  Future<void> _confirmPendingNativePayment(Order order, {BuildContext? detailContext, bool countBills = false}) async {
+    final operationId = order.operationId;
+    if (operationId == null || !_confirmingNativePayments.add(operationId)) return;
+    var registered = false;
+    final originRoute = ModalRoute.of(detailContext ?? context);
+    try {
+      final quote = await _pendingPaymentV1.prepare(order);
+      if (!mounted || originRoute?.isCurrent != true ||
+          (detailContext != null && !detailContext.mounted)) {
+        return;
+      }
+      final request = quote['solicitud'] as Map;
+      final payments = (request['pagos'] as List).cast<Map>();
+      if (countBills && quote['reintento'] != true) {
+        final cash = <String, ExactMoney>{};
+        for (final payment in payments.where((p) => p['es_efectivo'] == true)) {
+          final currency = payment['moneda'] as String;
+          cash[currency] = (cash[currency] ?? ExactMoney.cero) + ExactMoney.parse(payment['monto_nativo'] as String);
+        }
+        if (cash.isNotEmpty) {
+          var counted = false;
+          await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => Scaffold(
+            backgroundColor: VentiqHomeTheme.surface,
+            body: BillCountDialog(
+              order: order,
+              userPreferencesService: _userPreferencesService,
+              expectedNativeCash: cash.map((currency, amount) => MapEntry(currency, double.parse(amount.toString()))),
+              confirmLabel: 'Continuar',
+              onConfirmPayment: () => counted = true,
+            ),
+          )));
+          if (!counted || !mounted) return;
+        }
+      }
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(quote['reintento'] == true ? 'Reintentar confirmacion' : 'Confirmar pago'),
+          content: SingleChildScrollView(child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (quote['reintento'] == true)
+                const Text('Se reintentara la misma solicitud. No vuelvas a cobrar dinero si ya lo recibiste.'),
+              if (payments.isEmpty)
+                const Text('No queda saldo por cobrar. Se completara la orden sin registrar otro pago.')
+              else ...[
+                const Text('Confirma solo si recibiste los siguientes importes pendientes de la orden:'),
+                const SizedBox(height: 12),
+                for (final payment in payments)
+                  Text('${payment['monto_nativo']} ${payment['moneda']} · ${payment['medio_nombre'] ?? payment['id_medio_pago']}'),
+              ],
+            ],
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancelar')),
+            ElevatedButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Confirmar')),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+      final navigator = Navigator.of(context, rootNavigator: true);
+      final loading = DialogRoute<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(canPop: false, child: AlertDialog(
+          content: Row(children: [
+            CircularProgressIndicator(), SizedBox(width: 16),
+            Expanded(child: Text('Registrando el pago...')),
+          ]),
+        )),
+      );
+      navigator.push(loading);
+      try {
+        await _pendingPaymentV1.confirm(quote);
+        registered = true;
+      } finally {
+        if (navigator.mounted && loading.isActive) navigator.removeRoute(loading);
+      }
+      if (!mounted) return;
+      if (detailContext != null && detailContext.mounted) Navigator.pop(detailContext);
+      await _loadOrdersFromSupabase();
+      if (!mounted) return;
+      final refreshed = _orderService.getOrderById(order.id);
+      if (refreshed != null && await _userPreferencesService.isPrintEnabled() && mounted) {
+        final result = await _printerManager.printInvoice(context, refreshed);
+        if (!result.success && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Pago registrado. ${result.message}')));
+        }
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pago registrado y orden completada.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+          registered ? 'Pago registrado; no se pudo refrescar o imprimir: $error'
+            : 'No se pudo confirmar: $error. Si ya entregaron el dinero, reintenta sin cobrar de nuevo.',
+        )));
+      }
+    } finally {
+      _confirmingNativePayments.remove(operationId);
+    }
+  }
+
   /// Mostrar pantalla de conteo de billetes (solo la parte en efectivo).
   Future<void> _showBillCountDialog(Order order) async {
+    if (order.versionMonetaria == 'producto-v1') {
+      await _confirmPendingNativePayment(order, countBills: true);
+      return;
+    }
     final cashExpected = await _resolveCashExpectedAmount(order);
     if (!mounted) return;
     Navigator.push(
@@ -3672,6 +3678,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     } else {
       try {
         payments = await _orderService.getSalePayments(order.operationId!);
+        if (payments.isEmpty) payments = _getLocalPaymentBreakdown(order);
       } catch (e) {
         print('⚠️ No se pudo leer pagos online para conteo: $e');
         payments = _getLocalPaymentBreakdown(order);
@@ -3885,7 +3892,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   List<Map<String, dynamic>> _getLocalPaymentBreakdown(Order order) {
-    return PriceUtils.normalizePayments(order.pagos);
+    return PriceUtils.normalizePayments(order.pagos)
+        .where((pago) => pago['origen'] != 'linea')
+        .toList();
+  }
+
+  /// Cobro ya recibido, o el pago de la venta guardado al generarla.
+  Future<List<Map<String, dynamic>>> _pagosVisibles(Order order) async {
+    if (!_isOfflineMode && order.operationId != null) {
+      final server = await _orderService.getSalePayments(order.operationId!);
+      if (server.isNotEmpty) return server;
+    }
+    final locales =
+        PriceUtils.normalizePayments(order.pagos)
+            .where((pago) => pago['origen'] != 'linea')
+            .toList();
+    if (locales.isNotEmpty) return locales;
+    return UserPreferencesService.pagosDeMapa(
+      await _userPreferencesService.mapaPagosVenta(),
+      orderId: order.id,
+      operationId: order.operationId,
+      clientUuid: order.clientUuid,
+    );
   }
 
   Widget _buildPaymentBreakdown(
@@ -3893,31 +3921,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
     int refreshKey = 0,
     VoidCallback? onPaymentUpdated,
   }) {
-    final operationId = order.operationId;
-    final localPayments = _getLocalPaymentBreakdown(order);
-
-    if (_isOfflineMode || operationId == null) {
-      return _buildPaymentBreakdownContent(
-        order,
-        localPayments,
-        canEdit:
-            localPayments.isNotEmpty &&
-            _getCarnavalOrderId(order.notas) == null &&
-            _canEditPaymentBreakdown(order),
-        onPaymentUpdated: onPaymentUpdated,
-      );
-    }
+    final canEdit =
+        _getCarnavalOrderId(order.notas) == null &&
+        _canEditPaymentBreakdown(order);
 
     return FutureBuilder<List<Map<String, dynamic>>>(
       key: ValueKey('payment-breakdown-$refreshKey'),
-      future: _orderService.getSalePayments(operationId),
+      future: _pagosVisibles(order),
       builder: (context, snapshot) {
-        final payments = snapshot.data ?? [];
-        final canEdit =
-            !_isOfflineMode &&
-            _getCarnavalOrderId(order.notas) == null &&
-            _canEditPaymentBreakdown(order) &&
-            payments.isNotEmpty;
+        final payments = snapshot.data ?? const <Map<String, dynamic>>[];
 
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Column(
@@ -3960,10 +3972,67 @@ class _OrdersScreenState extends State<OrdersScreen> {
           payments,
           canEdit: canEdit,
           onPaymentUpdated: onPaymentUpdated,
-          forceEmptyState: snapshot.hasError,
+          forceEmptyState: snapshot.hasError && payments.isEmpty,
         );
       },
     );
+  }
+
+  Future<void> _editarPagoDeLaVenta(
+    Order order,
+    List<Map<String, dynamic>> actuales,
+    VoidCallback? onUpdated,
+  ) async {
+    final loaded = await PaymentMethodService.getPaymentMethodsWithCache(
+      isOfflineModeEnabled: _isOfflineMode || order.operationId == null,
+    );
+    final methods =
+        loaded.where((method) => method.esActivo && !method.esPagoPendiente).toList();
+    if (methods.isEmpty || !mounted) {
+      _showErrorDialog(
+        'Pagos',
+        'No se pueden editar los pagos. Sincroniza los medios de la tienda.',
+      );
+      return;
+    }
+    final rates = <String, double>{'CUP': 1};
+    if (order.versionMonetaria == 'producto-v1') {
+      rates.addAll(TicketV1.tasasSnapshot(order.items));
+    } else {
+      final usd = _orderFallbackRate(order);
+      if (usd > 0) rates['USD'] = usd;
+    }
+    final totalCup =
+        order.versionMonetaria == 'producto-v1'
+            ? TicketV1.equivalenteCupOrden(order)
+            : order.total;
+    final iniciales =
+        actuales.isNotEmpty || order.versionMonetaria != 'producto-v1'
+            ? actuales
+            : TicketV1.pagosDesdeLineas(order.items);
+    final result = await showModalBottomSheet<List<Map<String, dynamic>>>(
+      context: context,
+      isScrollControlled: true,
+      builder:
+          (context) => SafeArea(
+            child: CheckoutPaymentLinesEditor(
+              initialPayments: iniciales,
+              methods: methods,
+              rates: rates,
+              totalCup: totalCup,
+              onSave: (lines) => Navigator.pop(context, lines),
+            ),
+          ),
+    );
+    if (result == null || !mounted) return;
+    await _userPreferencesService.guardarPagosVenta(
+      orderId: order.id,
+      operationId: order.operationId,
+      clientUuid: order.clientUuid,
+      payments: result,
+    );
+    _orderService.recordarPagos(order, result);
+    onUpdated?.call();
   }
 
   Widget _buildPaymentBreakdownHeader(
@@ -4302,6 +4371,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
     List<Map<String, dynamic>> payments, {
     VoidCallback? onUpdated,
   }) async {
+    final cobrado = payments.any((pago) => pago['payment_id'] != null);
+    if (!cobrado) {
+      await _editarPagoDeLaVenta(order, payments, onUpdated);
+      return;
+    }
     final operationId = order.operationId;
 
     final amountController = TextEditingController();
@@ -5287,6 +5361,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
 
     try {
+      if (order.versionMonetaria == 'producto-v1') {
+        final guardados = _getLocalPaymentBreakdown(order);
+        if (guardados.isNotEmpty) {
+          return guardados.any(
+            (payment) =>
+                (payment['medio_pago_es_efectivo'] ?? payment['es_efectivo']) ==
+                    true &&
+                PriceUtils.paymentAmount(payment) > 0,
+          );
+        }
+      }
       final payments = await _orderService.getSalePayments(order.operationId!);
       return payments.any(
         (payment) => payment['medio_pago_es_efectivo'] == true,
@@ -6352,9 +6437,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
     BuildContext? sheetContext,
     Future<void> Function()? onOrderUpdated,
   }) {
+    if (_isOfflineMode || order.isOfflineOrder || order.operationId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Para editar esta orden necesitas conexión y que esté sincronizada.'),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: sheetContext ?? context,
       isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder:
           (ctx) => _EditPendingOrderSheet(
@@ -6561,7 +6656,9 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
 
   // Copia trabajada de los items (local hasta presionar "Guardar cambios")
   late List<OrderItem> _items;
+  final Map<int, String> _productPhotos = {};
   double _total = 0;
+  late List<Map<String, dynamic>> _pagosVenta;
 
   // Registro de cambios pendientes de commit
   // Cada entrada describe UNA operación a ejecutar en orden:
@@ -6588,6 +6685,14 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
   bool _loadingDetail = false;
   Map<String, dynamic>? _selectedInventory;
   double _addQuantity = 1;
+  String _addCurrency = 'CUP';
+  double _currentAddUsdRate = 0;
+  Map<String, dynamic>? _editRequest;
+  List<String> _allowedCurrencies = [];
+  List<PaymentMethod> _availablePaymentMethods = [];
+  bool _loadingEditContext = true;
+  int _detailRequest = 0;
+  bool get _isV1 => _activeOrder.versionMonetaria == ProductCurrencySeleccion.version;
 
   // Búsqueda de productos por texto
   final TextEditingController _productSearchController =
@@ -6698,8 +6803,165 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
     super.initState();
     _activeOrder = widget.order;
     _items = List.from(widget.order.items);
+    _pagosVenta =
+        PriceUtils.normalizePayments(widget.order.pagos)
+            .where((pago) => pago['origen'] != 'linea')
+            .map((pago) => Map<String, dynamic>.from(pago))
+            .toList();
     _mergeGhostDefaultItems();
     _recalcTotal();
+    _cargarPagosGuardados();
+    _loadItemPhotos();
+    _loadEditContext();
+  }
+
+  Future<void> _cargarPagosGuardados() async {
+    if (_pagosVenta.isNotEmpty) return;
+    final guardados = UserPreferencesService.pagosDeMapa(
+      await widget.userPreferencesService.mapaPagosVenta(),
+      orderId: widget.order.id,
+      operationId: widget.order.operationId,
+      clientUuid: widget.order.clientUuid,
+    );
+    if (!mounted || guardados.isEmpty || _pagosVenta.isNotEmpty) return;
+    setState(() => _pagosVenta = guardados);
+  }
+
+  Future<void> _guardarPagosVenta() {
+    return widget.userPreferencesService.guardarPagosVenta(
+      orderId: widget.order.id,
+      operationId: widget.order.operationId,
+      clientUuid: widget.order.clientUuid,
+      payments: _pagosVenta,
+    );
+  }
+
+  Future<void> _editarPagosVenta() async {
+    final loaded = await PaymentMethodService.getPaymentMethodsWithCache(
+      isOfflineModeEnabled: widget.isOfflineMode,
+    );
+    final methods =
+        loaded.where((method) => method.esActivo && !method.esPagoPendiente).toList();
+    if (methods.isEmpty || !mounted) {
+      _setError('No se pueden editar los pagos. Sincroniza los medios de la tienda.');
+      return;
+    }
+    final rates = <String, double>{'CUP': 1};
+    if (_isV1) {
+      rates.addAll(TicketV1.tasasSnapshot(_items));
+    } else if (widget.usdRate > 0) {
+      rates['USD'] = widget.usdRate;
+    }
+    final iniciales =
+        _pagosVenta.isNotEmpty || !_isV1
+            ? _pagosVenta
+            : TicketV1.pagosDesdeLineas(_items);
+    final result = await showModalBottomSheet<List<Map<String, dynamic>>>(
+      context: context,
+      isScrollControlled: true,
+      builder:
+          (context) => SafeArea(
+            child: CheckoutPaymentLinesEditor(
+              initialPayments: iniciales,
+              methods: methods,
+              rates: rates,
+              totalCup: _total,
+              onSave: (lines) => Navigator.pop(context, lines),
+            ),
+          ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _pagosVenta = result;
+      _hasPendingChanges = true;
+    });
+  }
+
+  Widget _buildPagoVentaCard() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Material(
+        color: const Color(0xFFF0F9FF),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Pago de la venta',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _isSaving ? null : _editarPagosVenta,
+                    child: const Text('Editar'),
+                  ),
+                ],
+              ),
+              if (_pagosVenta.isEmpty)
+                const Text(
+                  'Sin pago guardado. Es independiente de cada producto.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                )
+              else
+                for (final pago in _pagosVenta)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      '${pago['denominacion'] ?? 'Pago'}: ${PriceUtils.formatPaymentAmount(pago)}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _loadEditContext() async {
+    if (!_isV1) {
+      setState(() {
+        _allowedCurrencies = ['CUP'];
+        _loadingEditContext = false;
+      });
+      return;
+    }
+    final operationId = _activeOrder.operationId;
+    final result = await widget.orderService.editPendingOrderV1({
+      'accion': 'contexto',
+      'version_monetaria': ProductCurrencySeleccion.version,
+      'id_operacion': '$operationId',
+    });
+    if (!mounted || _activeOrder.operationId != operationId) return;
+    final currencies = result['monedas_habilitadas'];
+    final valid =
+        result['success'] == true &&
+        currencies is List &&
+        currencies.isNotEmpty &&
+        currencies.every((c) => c == 'CUP' || c == 'USD');
+    setState(() {
+      _loadingEditContext = false;
+      _allowedCurrencies = valid ? List<String>.from(currencies) : [];
+      if (valid) {
+        _addCurrency = _allowedCurrencies.first;
+      } else {
+        _errorMessage =
+            result['error']?.toString() ?? 'No se pudo verificar la política original de la orden.';
+      }
+    });
+  }
+
+  Future<void> _loadItemPhotos() async {
+    final photos = await widget.orderService.loadOrderProductPhotos(
+      _items.map((item) => item.producto.id),
+      preferences: widget.userPreferencesService,
+    );
+    if (mounted) setState(() => _productPhotos.addAll(photos));
   }
 
   /// Agrega al listado local los productos por defecto que NO están en la orden
@@ -6740,10 +7002,30 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
   }
 
   void _recalcTotal() {
-    _total = _items.fold(0.0, (s, i) => s + i.subtotal);
+    _total =
+        _isV1
+            ? PendingOrderEditV1.equivalenteCup(_items)
+            : _items
+                .where((item) => !_isGhostItem(item))
+                .fold(0.0, (sum, item) => sum + item.subtotal);
+    _editRequest = null;
   }
 
-  int? get _operationId => _activeOrder.operationId;
+  String? _nativePrice(Map<String, dynamic> inv) => DetalleMoneda.precioConfigurado(
+    moneda: _addCurrency,
+    precioCup: (inv['precio_venta'] as num?)?.toDouble() ?? 0,
+    precioUsd: (inv['_precio_usd'] as num?)?.toDouble(),
+    origenUsd: inv['_origen_usd'] as String?,
+    factor: 1,
+    esVariante: (inv['id_variante'] as num? ?? 0) > 0,
+  );
+
+  String _nativePriceLabel(Map<String, dynamic> inv, {double quantity = 1}) {
+    final price = _nativePrice(inv);
+    return price == null
+        ? 'Sin precio en $_addCurrency'
+        : '${(double.parse(price) * quantity).toMoneyString(2)} $_addCurrency';
+  }
 
   // ── helpers ──────────────────────────────────────────────────
 
@@ -6763,6 +7045,10 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
   void _setQtyLocal(OrderItem item, double newQty) {
     // Ghost items cannot be qty-edited directly — user must go through catalog
     if (_isGhostItem(item)) return;
+    if (!newQty.isFinite) {
+      _setError('La cantidad no es válida.');
+      return;
+    }
     if (newQty <= 0) {
       _removeItemLocal(item);
       return;
@@ -6849,6 +7135,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
     required int paymentMethodId,
     double? precioFinal,
     double? precioBase,
+    ProductCurrencySeleccion? seleccion,
   }) {
     final variantId = inv['_variant_id'] as int?;
     final variantNombre = inv['_variant_nombre'] as String?;
@@ -6866,7 +7153,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       _items.removeWhere((i) => _isGhostItem(i) && i.producto.id == product.id);
 
       final existIdx = _items.indexWhere((i) {
-        if (_isGhostItem(i)) return false;
+        if (seleccion != null || _isGhostItem(i)) return false;
         final sameProduct = i.producto.id == product.id;
         final sameVariant =
             (i.inventoryData?['id_variante'] ?? i.variante?.id) ==
@@ -6925,12 +7212,15 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                   : null,
           cantidad: cantidad,
           precioUnitario: precio,
+          seleccion: seleccion,
+          paymentMethod: _selectedPaymentMethod,
           ubicacionAlmacen:
               '${inv['almacen_nombre'] ?? ''} - ${inv['ubicacion_nombre'] ?? ''}'
                   .trim(),
           inventoryData: {
             'id_extraccion': null, // se llenará tras commit
             'id_variante': inv['id_variante'],
+            'id_opcion_variante': inv['id_opcion_variante'],
             'id_ubicacion': inv['id_ubicacion'],
             'id_presentacion': inv['id_presentacion'],
             'sku_producto': inv['sku_producto'],
@@ -6972,6 +7262,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
   // ── cancelar (descartar cambios locales) ─────────────────────
 
   Future<void> _cancel() async {
+    if (_isSaving) return;
     if (_hasPendingChanges) {
       final confirm = await showDialog<bool>(
         context: context,
@@ -7008,13 +7299,10 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
     // Asegurar que el campo de cantidad en edición se confirme antes de guardar
     FocusScope.of(context).unfocus();
     await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
 
     if (!_hasPendingChanges) {
       Navigator.pop(context);
-      return;
-    }
-    if (_activeOrder.operationId == null) {
-      _setError('La orden no tiene ID de operación.');
       return;
     }
 
@@ -7023,21 +7311,52 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       _errorMessage = null;
     });
 
-    final operations = _pendingOps.map((op) {
-      final normalized = Map<String, dynamic>.from(op);
-      if (normalized['op'] == 'add') {
-        final payload = Map<String, dynamic>.from(normalized['payload'] as Map);
-        normalized['payload'] = payload;
-        normalized.remove('item');
-        normalized.remove('item_id');
-      }
-      return normalized;
-    }).toList();
+    try {
+      await _guardarPagosVenta();
+      widget.orderService.recordarPagos(widget.order, _pagosVenta);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorMessage = 'No se pudo guardar el pago de la venta: $error';
+      });
+      return;
+    }
 
-    final result = await widget.orderService.editPendingOrderV2(
-      operationId: _operationId!,
-      operations: operations,
-    );
+    if (_pendingOps.isEmpty) {
+      await widget.onOrderUpdated();
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      return;
+    }
+    if (_activeOrder.operationId == null) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorMessage = 'La orden no tiene ID de operación.';
+      });
+      return;
+    }
+
+    Map<String, dynamic> result;
+    try {
+      if (_isV1) {
+        _editRequest ??= PendingOrderEditV1.solicitud(
+          order: _activeOrder,
+          items: _items,
+          operations: _pendingOps,
+          clientUuid: UuidGenerator.v4(),
+        );
+        result = await widget.orderService.editPendingOrderV1(_editRequest!);
+      } else {
+        result = await widget.orderService.editPendingOrderV2(
+          operationId: _activeOrder.operationId!,
+          operations: _pendingOps,
+        );
+      }
+    } catch (error) {
+      result = {'success': false, 'error': error.toString()};
+    }
 
     if (!mounted) return;
 
@@ -7049,7 +7368,23 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       return;
     }
 
-    setState(() => _isSaving = false);
+    setState(() => _hasPendingChanges = false);
+    final balance = result['pendiente_cobro'];
+    if (balance is List && balance.isNotEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder:
+            (ctx) => AlertDialog(
+              title: const Text('Cambios guardados'),
+              content: Text(
+                'Los cobros realizados no se modificaron. Queda pendiente de cobro:\n\n${balance.map((b) => '${b['monto']} ${b['moneda']}').join('\n')}',
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido')),
+              ],
+            ),
+      );
+    }
     await widget.onOrderUpdated();
     if (!mounted) return;
     Navigator.pop(context);
@@ -7058,6 +7393,10 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
   // ── FLUJO AÑADIR PRODUCTO ────────────────────────────────────
 
   Future<void> _startAddProduct() async {
+    if (_loadingEditContext || _allowedCurrencies.isEmpty) {
+      _setError('No se pudo verificar la política original. Reabre la edición para reintentar.');
+      return;
+    }
     setState(() {
       _showAddProduct = true;
       _selectedCategory = null;
@@ -7066,6 +7405,9 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       _inventoryOptions = [];
       _selectedInventory = null;
       _addQuantity = 1;
+      _addCurrency = _allowedCurrencies.first;
+      _currentAddUsdRate = 0;
+      _availablePaymentMethods = [];
       _selectedPaymentMethod = null;
       _globalPromotion = null;
       _productPromotions = null;
@@ -7089,7 +7431,16 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
         _categories = futures[0] as List<Category>;
         final online = futures[1] as List<PaymentMethod>;
         // Solo métodos activos de BD/cache. Sin inyección de pseudo-métodos.
-        _selectedPaymentMethod = _paymentMethodFromOrder(online);
+        _availablePaymentMethods = online.where((m) => m.esActivo && !m.esPagoPendiente).toList();
+        if (!_isV1) {
+          _selectedPaymentMethod = _paymentMethodFromOrder(online);
+        } else if (_availablePaymentMethods.isNotEmpty) {
+          final inherited = _paymentMethodFromOrder(_availablePaymentMethods);
+          _selectedPaymentMethod = _availablePaymentMethods.firstWhere(
+            (m) => m.id == inherited.id,
+            orElse: () => DetalleMoneda.medioReal(_availablePaymentMethods)!,
+          );
+        }
         _loadingCategories = false;
       });
     }
@@ -7129,6 +7480,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
   }
 
   void _switchToOrder(Order order) {
+    if (order.versionMonetaria != _activeOrder.versionMonetaria) return;
     if (_hasPendingChanges) {
       showDialog<bool>(
         context: context,
@@ -7176,11 +7528,15 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       _productsBySubcat = {};
       _inventoryOptions = [];
       _selectedInventory = null;
+      _loadingEditContext = true;
+      _allowedCurrencies = [];
       _showOrderSearch = false;
       _orderSearchQuery = '';
       _orderSearchController.clear();
       _recalcTotal();
     });
+    _loadItemPhotos();
+    _loadEditContext();
   }
 
   Future<void> _searchProductsByText(String query) async {
@@ -7297,12 +7653,11 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
     });
   }
 
-  Future<void> _selectProduct(
-    Product product, {
-    double? initialQuantity,
-  }) async {
+  Future<void> _selectProduct(Product product, {double? initialQuantity}) async {
+    final detailRequest = ++_detailRequest;
     setState(() {
       _selectedProduct = product;
+      _currentAddUsdRate = 0;
       _loadingDetail = true;
       _inventoryOptions = [];
       _selectedInventory = null;
@@ -7326,9 +7681,10 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
         widget.isOfflineMode
             ? widget.userPreferencesService.getProductPromotions(product.id)
             : _promotionService.getProductPromotions(product.id),
+        CurrencyService.getRate('USD', 'CUP').catchError((_) => 0.0),
       ]);
 
-      if (mounted) {
+      if (mounted && detailRequest == _detailRequest && _selectedProduct?.id == product.id) {
         final detailed = results[0] as Product;
         final globalPromo = results[1] as Map<String, dynamic>?;
         final productPromos = results[2] as List<Map<String, dynamic>>?;
@@ -7340,6 +7696,11 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
             options.add({
               ...meta,
               'precio_venta': variant.precio,
+              '_precio_usd':
+                  (meta['id_variante'] as num? ?? 0) > 0
+                      ? variant.precioUsd
+                      : (variant.precioUsd ?? detailed.precioUsd),
+              '_origen_usd': detailed.origenPrecioUsd,
               'cantidad_disponible': variant.cantidad,
               '_variant_nombre': variant.nombre,
               '_variant_id': variant.id,
@@ -7350,11 +7711,18 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
           options.add({
             ...meta,
             'precio_venta': detailed.precio,
+            '_precio_usd': detailed.precioUsd,
+            '_origen_usd': detailed.origenPrecioUsd,
             'cantidad_disponible': detailed.cantidad,
           });
         }
         setState(() {
+          _selectedProduct = detailed;
           _inventoryOptions = options;
+          _currentAddUsdRate = (results[3] as num).toDouble();
+          if (detailed.foto?.trim().isNotEmpty ?? false) {
+            _productPhotos[product.id] = detailed.foto!;
+          }
           _globalPromotion = globalPromo;
           _productPromotions =
               (productPromos?.isNotEmpty ?? false) ? productPromos : null;
@@ -7363,7 +7731,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && detailRequest == _detailRequest && _selectedProduct?.id == product.id) {
         setState(() {
           _loadingDetail = false;
           _errorMessage = 'Error al cargar detalle: $e';
@@ -7421,22 +7789,48 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
         _selectedPaymentMethod == null) {
       return;
     }
-    if (_addQuantity <= 0) {
+    if (!_addQuantity.isFinite || _addQuantity <= 0) {
       _setError('La cantidad debe ser mayor que 0');
       return;
     }
-    final precioBase =
-        ((_selectedInventory!['precio_venta'] ?? _selectedProduct!.precio)
-                as num)
-            .toDouble();
-    final precioFinal = _calcFinalPrice(precioBase, _selectedPaymentMethod!.id);
+    if (!_isV1) {
+      final base =
+          (_selectedInventory!['precio_venta'] as num?)?.toDouble() ?? _selectedProduct!.precio;
+      _addItemLocal(
+        product: _selectedProduct!,
+        inv: _selectedInventory!,
+        cantidad: _addQuantity,
+        paymentMethodId: _selectedPaymentMethod!.id,
+        precioBase: base,
+        precioFinal: _calcFinalPrice(base, _selectedPaymentMethod!.id),
+      );
+      return;
+    }
+    final price = _nativePrice(_selectedInventory!);
+    if (price == null) {
+      _setError('No hay precio configurado en $_addCurrency para este producto.');
+      return;
+    }
+    if (_addCurrency == 'USD' && _currentAddUsdRate <= 0) {
+      _setError('Falta una tasa USD → CUP válida. No se convirtió el precio CUP.');
+      return;
+    }
+    final selection = DetalleMoneda.seleccion(
+      idProducto: _selectedProduct!.id,
+      cantidad: _addQuantity,
+      moneda: _addCurrency,
+      precio: price,
+      tasa: (_addCurrency == 'CUP' ? 1.0 : _currentAddUsdRate).toStringAsFixed(2),
+      idMedioPago: _selectedPaymentMethod!.id,
+    );
     _addItemLocal(
       product: _selectedProduct!,
       inv: _selectedInventory!,
       cantidad: _addQuantity,
       paymentMethodId: _selectedPaymentMethod!.id,
-      precioFinal: precioFinal,
-      precioBase: precioBase,
+      precioFinal: double.parse(price),
+      precioBase: double.parse(price),
+      seleccion: selection,
     );
   }
 
@@ -7559,19 +7953,30 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                              Text(
-                                'Total: ${MonedaVentaService.formatearPrecio(_total, conSimbolo: true)}',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: Colors.grey[600],
+                              for (final entry
+                                  in (_isV1 ? PendingOrderEditV1.totales(_items) : {'CUP': _total})
+                                      .entries)
+                                Text(
+                                  '${entry.value.toMoneyString(2)} ${entry.key}',
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                                 ),
+                              Text(
+                                'Equiv. CUP: ${_total.toMoneyString(2)} CUP',
+                                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                              ),
+                              const Text(
+                                'Las líneas existentes conservan su precio y tasa.',
+                                style: TextStyle(fontSize: 11, color: Colors.grey),
                               ),
                             ],
                           ),
                         ),
                         if (!_showOrderSearch)
                           ElevatedButton.icon(
-                            onPressed: _isSaving ? null : _startAddProduct,
+                            onPressed:
+                                _isSaving || _loadingEditContext || _allowedCurrencies.isEmpty
+                                    ? null
+                                    : _startAddProduct,
                             icon: const Icon(Icons.add, size: 18),
                             label: const Text('Añadir'),
                             style: ElevatedButton.styleFrom(
@@ -7689,7 +8094,12 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                           ? _buildAddProductFlow(scrollCtrl)
                           : _showOrderSearch
                           ? _buildOrderSearchResults(scrollCtrl)
-                          : _buildItemList(scrollCtrl),
+                          : Column(
+                            children: [
+                              _buildPagoVentaCard(),
+                              Expanded(child: _buildItemList(scrollCtrl)),
+                            ],
+                          ),
                 ),
                 // Botón guardar / listo
                 if (!_showAddProduct)
@@ -7773,6 +8183,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
     final query = _orderSearchQuery.toLowerCase().trim();
     final filtered =
         widget.pendingOrders.where((o) {
+          if (o.versionMonetaria != _activeOrder.versionMonetaria) return false;
           if (query.isEmpty) return true;
           final matchId = o.id.toLowerCase().contains(query);
           final matchBuyer = (o.buyerName ?? '').toLowerCase().contains(query);
@@ -7970,6 +8381,8 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            OrderProductThumbnail(url: item.producto.foto ?? _productPhotos[item.producto.id]),
+            const SizedBox(width: 8),
             // Info producto
             Expanded(
               child: Column(
@@ -8084,6 +8497,11 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                         : '${MonedaVentaService.formatearPrecio(item.precioUnitario, conSimbolo: true)} c/u · Total: ${MonedaVentaService.formatearPrecio(item.subtotal, conSimbolo: true)}',
                     style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                   ),
+                  if (item.seleccion?.monedaVenta == 'USD')
+                    Text(
+                      'Equiv. CUP: ${TicketV1.equivalenteCupItem(item).toMoneyString(2)} CUP · Tasa: ${item.seleccion!.snapshotTasa?['valor_publicado']}',
+                      style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                    ),
                   if (widget.usdRate > 0 && item.seleccion == null)
                     Text(
                       'USD ${(item.subtotal / widget.usdRate).toMoneyString(2)} · ${(item.precioUnitario / widget.usdRate).toMoneyString(2)} c/u',
@@ -8308,20 +8726,8 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
         print('   - hasSku: $hasSku');
         print('   - Mostrar SKU: ${showSkuSetting && hasSku}');
         return ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 4,
-            vertical: 2,
-          ),
-          leading: CircleAvatar(
-            backgroundColor: const Color(0xFF0EA5E9).withOpacity(0.1),
-            child: Text(
-              p.denominacion.isNotEmpty ? p.denominacion[0].toUpperCase() : '?',
-              style: const TextStyle(
-                color: Color(0xFF0EA5E9),
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          leading: OrderProductThumbnail(url: p.foto),
           title: Text(
             p.denominacion,
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
@@ -8351,7 +8757,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
               Row(
                 children: [
                   Text(
-                    MonedaVentaService.formatearPrecio(p.precio, conSimbolo: true),
+                    '${p.precio.toMoneyString(2)} CUP',
                     style: const TextStyle(
                       color: Color(0xFF0EA5E9),
                       fontWeight: FontWeight.w600,
@@ -8438,22 +8844,8 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                 ],
                 ...entry.value.map(
                   (p) => ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 2,
-                    ),
-                    leading: CircleAvatar(
-                      backgroundColor: const Color(0xFF0EA5E9).withOpacity(0.1),
-                      child: Text(
-                        p.denominacion.isNotEmpty
-                            ? p.denominacion[0].toUpperCase()
-                            : '?',
-                        style: const TextStyle(
-                          color: Color(0xFF0EA5E9),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    leading: OrderProductThumbnail(url: p.foto),
                     title: Text(
                       p.denominacion,
                       style: const TextStyle(
@@ -8495,10 +8887,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                             ),
                           ),
                         Text(
-                          MonedaVentaService.formatearPrecio(
-                            p.precio,
-                            conSimbolo: true,
-                          ),
+                          '${p.precio.toMoneyString(2)} CUP',
                           style: const TextStyle(
                             color: Color(0xFF0EA5E9),
                             fontWeight: FontWeight.w600,
@@ -8528,6 +8917,13 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Center(
+            child: OrderProductThumbnail(
+              url: _productPhotos[product.id] ?? product.foto,
+              size: 160,
+            ),
+          ),
+          const SizedBox(height: 16),
           // Nombre y precio
           Text(
             product.denominacion,
@@ -8567,27 +8963,40 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
           Row(
             children: [
               Text(
-                MonedaVentaService.formatearPrecio(
-                  product.precio,
-                  conSimbolo: true,
-                ),
+                _selectedInventory == null
+                    ? 'Selecciona una ubicación para ver el precio'
+                    : _nativePriceLabel(_selectedInventory!),
                 style: const TextStyle(
                   fontSize: 16,
                   color: Color(0xFF0EA5E9),
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (widget.usdRate > 0) ...[
-                const SizedBox(width: 8),
-                Text(
-                  '/ USD ${(product.precio / widget.usdRate).toMoneyString(2)}',
-                  style: TextStyle(fontSize: 13, color: Colors.grey[400]),
-                ),
-              ],
             ],
           ),
           const SizedBox(height: 20),
 
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final currency in _allowedCurrencies)
+                ChoiceChip(
+                  label: Text(currency),
+                  selected: _addCurrency == currency,
+                  onSelected: (_) => setState(() => _addCurrency = currency),
+                ),
+            ],
+          ),
+          if (_addCurrency == 'USD')
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                _currentAddUsdRate > 0
+                    ? 'Tasa para esta línea nueva: 1 USD = ${_currentAddUsdRate.toMoneyString(2)} CUP'
+                    : 'Sin tasa USD → CUP. No se puede agregar en USD.',
+              ),
+            ),
+          const SizedBox(height: 12),
           // Opciones de inventario / variantes
           if (_inventoryOptions.isEmpty) ...[
             Container(
@@ -8627,10 +9036,8 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                       ? '$variantNombre — ${inv['ubicacion_nombre'] ?? 'Sin ubicación'}'
                       : '${inv['ubicacion_nombre'] ?? 'Sin ubicación'} / ${inv['almacen_nombre'] ?? ''}'
                           .trim();
-              final stock =
-                  (inv['cantidad_disponible'] as num?)?.toDouble() ?? 0;
-              final precio =
-                  ((inv['precio_venta'] ?? product.precio) as num).toDouble();
+              final stock = (inv['cantidad_disponible'] as num?)?.toDouble() ?? 0;
+              final priceLabel = _nativePriceLabel(inv);
 
               return GestureDetector(
                 onTap: () => setState(() => _selectedInventory = inv),
@@ -8671,11 +9078,8 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Stock: ${stock.toStringAsFixed(stock % 1 == 0 ? 0 : 1)}  ·  ${MonedaVentaService.formatearPrecio(precio, conSimbolo: true)}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey[600],
-                              ),
+                              'Stock: ${stock.toStringAsFixed(stock % 1 == 0 ? 0 : 1)}  ·  $priceLabel',
+                              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                             ),
                           ],
                         ),
@@ -8694,6 +9098,23 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
 
           const SizedBox(height: 20),
 
+          if (_isV1)
+            DropdownButtonFormField<PaymentMethod>(
+              value: _selectedPaymentMethod,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Medio para el cobro de esta línea'),
+              items: [
+                for (final method in _availablePaymentMethods)
+                  DropdownMenuItem(
+                    value: method,
+                    child: Text(method.denominacion, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (method) => setState(() => _selectedPaymentMethod = method),
+            ),
+          if (_availablePaymentMethods.isEmpty)
+            const Text('No hay medios de pago activos disponibles.'),
+          const SizedBox(height: 16),
           // Cantidad
           if (_selectedInventory != null) ...[
             const Text(
@@ -8742,16 +9163,10 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
             // Resumen con precio ajustado por promoción + método de pago de la orden
             Builder(
               builder: (context) {
-                final precioBase =
-                    ((_selectedInventory!['precio_venta'] ?? product.precio)
-                            as num)
-                        .toDouble();
+                final precioBase = double.tryParse(_nativePrice(_selectedInventory!) ?? '') ?? 0;
                 final precioFinal =
-                    _selectedPaymentMethod != null
-                        ? _calcFinalPrice(
-                          precioBase,
-                          _selectedPaymentMethod!.id,
-                        )
+                    _selectedPaymentMethod != null && _activeOrder.versionMonetaria != 'producto-v1'
+                        ? _calcFinalPrice(precioBase, _selectedPaymentMethod!.id)
                         : precioBase;
                 final hasDiscount =
                     (precioFinal - precioBase).abs() > 0.001 &&
@@ -8787,10 +9202,8 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                           Row(
                             children: [
                               Text(
-                                '${PriceUtils.formatQuantity(_addQuantity)} × ${MonedaVentaService.formatearPrecio(precioFinal, conSimbolo: true)}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w500,
-                                ),
+                                '${PriceUtils.formatQuantity(_addQuantity)} × ${_nativePriceLabel(_selectedInventory!)}',
+                                style: const TextStyle(fontWeight: FontWeight.w500),
                               ),
                               if (hasDiscount) ...[
                                 const SizedBox(width: 6),
@@ -8810,10 +9223,7 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                           ),
                           // Total
                           Text(
-                            MonedaVentaService.formatearPrecio(
-                              _addQuantity * precioFinal,
-                              conSimbolo: true,
-                            ),
+                            _nativePriceLabel(_selectedInventory!, quantity: _addQuantity),
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color:
@@ -8855,7 +9265,11 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed:
-                    (_isSaving || _selectedPaymentMethod == null)
+                    (_isSaving ||
+                            _selectedPaymentMethod == null ||
+                            (_isV1 &&
+                                (_nativePrice(_selectedInventory!) == null ||
+                                    (_addCurrency == 'USD' && _currentAddUsdRate <= 0))))
                         ? null
                         : _confirmAddProduct,
                 icon:

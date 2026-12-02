@@ -21,6 +21,7 @@ import '../widgets/admin_ai_assistant_sheet.dart';
 import '../widgets/paqueteria_tab.dart';
 import '../models/reporte_ordenes.dart';
 import 'estudio_inversion_producto_dialog.dart';
+import '../models/resumen_tpv_usuario.dart';
 import '../models/sales.dart';
 import '../models/sales_analyst_models.dart';
 import '../services/sales_service.dart';
@@ -52,7 +53,11 @@ class _SalesScreenState extends State<SalesScreen>
   bool _tabsReady = false;
   List<Sale> _sales = [];
   List<SalesVendorReport> _vendorReports = [];
+
+  /// Una tarjeta por persona. El analista sigue leyendo [_vendorReports].
+  List<ResumenTpvUsuario> _resumenesTpv = [];
   List<ProductSalesReport> _productSalesReports = [];
+
   /// Filas producto × moneda (Tiempo real). Independientes; no se suman entre sí.
   List<ProductSalesReportPorMoneda> _productSalesByMoneda = [];
   List<TotalesPorMonedaProducto> _totalesPorMoneda = [];
@@ -2199,11 +2204,10 @@ class _SalesScreenState extends State<SalesScreen>
       );
       final totales = agregarTotalesPorMoneda(porMoneda);
       // Vista CUP legacy (analista / consumidores unimoneda).
-      final cupLegacy =
-          porMoneda
-              .where((f) => f.moneda == 'CUP')
-              .map((f) => f.toCupReport())
-              .toList();
+      final cupLegacy = porMoneda
+          .where((f) => f.moneda == 'CUP')
+          .map((f) => f.toCupReport())
+          .toList();
 
       final hasRate = await SalesService.hasUsdToCupRate(
         fechaHasta: dateRange['end']!,
@@ -2229,10 +2233,9 @@ class _SalesScreenState extends State<SalesScreen>
         _productSalesReports = cupLegacy;
         // KPI escalar legacy = ingresos CUP (no mezcla USD).
         _totalSales = cupTotal;
-        _totalProductsSold =
-            porMoneda
-                .fold<double>(0.0, (sum, r) => sum + r.equivUnidadesBase)
-                .round();
+        _totalProductsSold = porMoneda
+            .fold<double>(0.0, (sum, r) => sum + r.equivUnidadesBase)
+            .round();
         _isLoadingProducts = false;
         _isLoadingMetrics = false;
       });
@@ -2278,15 +2281,13 @@ class _SalesScreenState extends State<SalesScreen>
         final totalBase = porMoneda[_monedaBase.trim().toUpperCase()] ?? 0.0;
 
         reportsWithEgresos.add(
-          report.copyWith(
-            totalEgresos: totalBase,
-            egresosPorMoneda: porMoneda,
-          ),
+          report.copyWith(totalEgresos: totalBase, egresosPorMoneda: porMoneda),
         );
       }
 
       setState(() {
         _vendorReports = reportsWithEgresos;
+        _resumenesTpv = agruparReportesTpvPorUsuario(reportsWithEgresos);
         _isLoadingVendors = false;
       });
     } catch (e) {
@@ -2780,9 +2781,14 @@ class _SalesScreenState extends State<SalesScreen>
             ListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: _vendorReports.length,
-              itemBuilder: (context, index) =>
-                  _buildVendorCard(_vendorReports[index]),
+              itemCount: _resumenesTpv.length,
+              itemBuilder: (context, index) {
+                final resumen = _resumenesTpv[index];
+                if (!resumen.variosTurnos) {
+                  return _buildVendorCard(resumen.turnos.single);
+                }
+                return _buildResumenUsuarioCard(resumen);
+              },
             ),
         ],
       ),
@@ -3701,32 +3707,28 @@ class _SalesScreenState extends State<SalesScreen>
   }
 
   Widget _buildSuppliersTab() {
-    final totalesProveedor =
-        _totalesPorMoneda.isNotEmpty
-            ? _totalesPorMoneda
-            : agregarTotalesPorMoneda(
-              [
-                for (final r in _supplierReports)
-                  ProductSalesReportPorMoneda(
-                    idTienda: 0,
-                    idProducto: 0,
-                    nombreProducto: '',
-                    idProveedor: r.idProveedor,
-                    nombreProveedor: r.nombreProveedor,
-                    moneda: r.moneda,
-                    precioVentaNativo: 0,
-                    precioCostoUsd: 0,
-                    precioCostoNativo: 0,
-                    totalVendido: r.cantidadProductos,
-                    equivUnidadesBase: r.cantidadProductos,
-                    ingresosNativos: r.totalVentas,
-                    costoNativo: r.utilidadDisponible ? r.totalCosto : null,
-                    gananciaNativa:
-                        r.utilidadDisponible ? r.totalGanancia : null,
-                    utilidadDisponible: r.utilidadDisponible,
-                  ),
-              ],
-            );
+    final totalesProveedor = _totalesPorMoneda.isNotEmpty
+        ? _totalesPorMoneda
+        : agregarTotalesPorMoneda([
+            for (final r in _supplierReports)
+              ProductSalesReportPorMoneda(
+                idTienda: 0,
+                idProducto: 0,
+                nombreProducto: '',
+                idProveedor: r.idProveedor,
+                nombreProveedor: r.nombreProveedor,
+                moneda: r.moneda,
+                precioVentaNativo: 0,
+                precioCostoUsd: 0,
+                precioCostoNativo: 0,
+                totalVendido: r.cantidadProductos,
+                equivUnidadesBase: r.cantidadProductos,
+                ingresosNativos: r.totalVentas,
+                costoNativo: r.utilidadDisponible ? r.totalCosto : null,
+                gananciaNativa: r.utilidadDisponible ? r.totalGanancia : null,
+                utilidadDisponible: r.utilidadDisponible,
+              ),
+          ]);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -3875,14 +3877,13 @@ class _SalesScreenState extends State<SalesScreen>
                                     sinUtilidad
                                         ? '—'
                                         : _formatearNativo(
-                                          report.totalCosto,
-                                          report.moneda,
-                                        ),
+                                            report.totalCosto,
+                                            report.moneda,
+                                          ),
                                     style: TextStyle(
-                                      color:
-                                          sinUtilidad
-                                              ? Colors.grey
-                                              : AppColors.warning,
+                                      color: sinUtilidad
+                                          ? Colors.grey
+                                          : AppColors.warning,
                                     ),
                                   ),
                                 ),
@@ -3891,14 +3892,13 @@ class _SalesScreenState extends State<SalesScreen>
                                     sinUtilidad
                                         ? '—'
                                         : _formatearNativo(
-                                          report.totalGanancia,
-                                          report.moneda,
-                                        ),
+                                            report.totalGanancia,
+                                            report.moneda,
+                                          ),
                                     style: TextStyle(
-                                      color:
-                                          sinUtilidad
-                                              ? Colors.grey
-                                              : AppColors.primary,
+                                      color: sinUtilidad
+                                          ? Colors.grey
+                                          : AppColors.primary,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -3976,18 +3976,14 @@ class _SalesScreenState extends State<SalesScreen>
                                 DataCell(
                                   Text(
                                     t.utilidadCompleta
-                                        ? _formatearNativo(
-                                          t.ganancia,
-                                          t.moneda,
-                                        )
+                                        ? _formatearNativo(t.ganancia, t.moneda)
                                         : '—',
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 16,
-                                      color:
-                                          (t.ganancia ?? 0) >= 0
-                                              ? AppColors.success
-                                              : AppColors.error,
+                                      color: (t.ganancia ?? 0) >= 0
+                                          ? AppColors.success
+                                          : AppColors.error,
                                     ),
                                   ),
                                 ),
@@ -5776,7 +5772,11 @@ class _SalesScreenState extends State<SalesScreen>
   }
 
   /// Importe nativo de una moneda de venta (no consolidación visual).
-  String _formatearNativo(double? value, String moneda, {bool conCodigo = true}) {
+  String _formatearNativo(
+    double? value,
+    String moneda, {
+    bool conCodigo = true,
+  }) {
     if (value == null) return '—';
     final n = NumberFormat('#,##0.00', 'es').format(value);
     return conCodigo ? '$n $moneda' : n;
@@ -5816,21 +5816,21 @@ class _SalesScreenState extends State<SalesScreen>
   /// KPIs de Tiempo real: ventas (y ganancia si hay permiso) **por moneda de
   /// venta**, más el conteo de productos. No se suman CUP y USD.
   Widget _buildRealTimeMetrics(double totalSales, int totalProducts) {
-    final totales =
-        _totalesPorMoneda.isNotEmpty
-            ? _totalesPorMoneda
-            : [
-              TotalesPorMonedaProducto(
-                moneda: _monedaConsolidacion,
-                ingresos: totalSales,
-                cantidadBase: totalProducts.toDouble(),
-                utilidadCompleta: false,
-              ),
-            ];
+    final totales = _totalesPorMoneda.isNotEmpty
+        ? _totalesPorMoneda
+        : [
+            TotalesPorMonedaProducto(
+              moneda: _monedaConsolidacion,
+              ingresos: totalSales,
+              cantidadBase: totalProducts.toDouble(),
+              utilidadCompleta: false,
+            ),
+          ];
 
     Widget monedaCard(TotalesPorMonedaProducto t) {
-      final gananciaColor =
-          (t.ganancia ?? 0) >= 0 ? AppColors.success : AppColors.error;
+      final gananciaColor = (t.ganancia ?? 0) >= 0
+          ? AppColors.success
+          : AppColors.error;
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(16),
@@ -5983,28 +5983,27 @@ class _SalesScreenState extends State<SalesScreen>
     try {
       final pdf = pw.Document();
       // Filas producto × moneda: importes nativos, sin mezclar CUP y USD.
-      final rows =
-          _sortedProductSalesByMoneda.map((report) {
-            return [
-              report.nombreProducto,
-              report.moneda,
-              _formatearNativo(report.precioVentaNativo, report.moneda),
-              report.cantidadFormateada.isNotEmpty
-                  ? report.cantidadFormateada
-                  : report.totalVendido.toStringAsFixed(2),
-              report.equivUnidadesBase.toStringAsFixed(2),
-              _formatearNativo(report.ingresosNativos, report.moneda),
-              report.utilidadDisponible
-                  ? _formatearNativo(report.precioCostoNativo, report.moneda)
-                  : '—',
-              report.utilidadDisponible
-                  ? _formatearNativo(report.costoNativo, report.moneda)
-                  : '—',
-              report.utilidadDisponible
-                  ? _formatearNativo(report.gananciaNativa, report.moneda)
-                  : '—',
-            ];
-          }).toList();
+      final rows = _sortedProductSalesByMoneda.map((report) {
+        return [
+          report.nombreProducto,
+          report.moneda,
+          _formatearNativo(report.precioVentaNativo, report.moneda),
+          report.cantidadFormateada.isNotEmpty
+              ? report.cantidadFormateada
+              : report.totalVendido.toStringAsFixed(2),
+          report.equivUnidadesBase.toStringAsFixed(2),
+          _formatearNativo(report.ingresosNativos, report.moneda),
+          report.utilidadDisponible
+              ? _formatearNativo(report.precioCostoNativo, report.moneda)
+              : '—',
+          report.utilidadDisponible
+              ? _formatearNativo(report.costoNativo, report.moneda)
+              : '—',
+          report.utilidadDisponible
+              ? _formatearNativo(report.gananciaNativa, report.moneda)
+              : '—',
+        ];
+      }).toList();
       for (final t in _totalesPorMoneda) {
         rows.add([
           'TOTAL ${t.moneda}',
@@ -7283,8 +7282,8 @@ class _SalesScreenState extends State<SalesScreen>
                         final sinUtilidad = !report.utilidadDisponible;
                         final ganancia = report.gananciaNativa ?? 0.0;
                         return DataRow(
-                          onSelectChanged:
-                              (_) => _showProductChronologicalReport(
+                          onSelectChanged: (_) =>
+                              _showProductChronologicalReport(
                                 report.toCupReport(),
                               ),
                           cells: [
@@ -7326,9 +7325,11 @@ class _SalesScreenState extends State<SalesScreen>
                                 report.cantidadFormateada.isNotEmpty
                                     ? report.cantidadFormateada
                                     : _formatCantidadDecimal(
-                                      report.totalVendido,
-                                    ),
-                                style: const TextStyle(color: AppColors.primary),
+                                        report.totalVendido,
+                                      ),
+                                style: const TextStyle(
+                                  color: AppColors.primary,
+                                ),
                               ),
                             ),
                             DataCell(
@@ -7347,59 +7348,58 @@ class _SalesScreenState extends State<SalesScreen>
                               DataCell(
                                 sinUtilidad
                                     ? Text(
-                                      report.precioCostoUsd > 0
-                                          ? 'sin tasa/costo'
-                                          : '—',
-                                      style: TextStyle(
-                                        color: Colors.orange.shade800,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 12,
-                                      ),
-                                    )
+                                        report.precioCostoUsd > 0
+                                            ? 'sin tasa/costo'
+                                            : '—',
+                                        style: TextStyle(
+                                          color: Colors.orange.shade800,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 12,
+                                        ),
+                                      )
                                     : Text(
-                                      _formatearNativo(
-                                        report.precioCostoNativo,
-                                        report.moneda,
+                                        _formatearNativo(
+                                          report.precioCostoNativo,
+                                          report.moneda,
+                                        ),
+                                        style: const TextStyle(
+                                          color: AppColors.warning,
+                                        ),
                                       ),
-                                      style: const TextStyle(
-                                        color: AppColors.warning,
-                                      ),
-                                    ),
                               ),
                               DataCell(
                                 sinUtilidad
                                     ? Text(
-                                      '—',
-                                      style: TextStyle(
-                                        color: Colors.orange.shade800,
-                                      ),
-                                    )
+                                        '—',
+                                        style: TextStyle(
+                                          color: Colors.orange.shade800,
+                                        ),
+                                      )
                                     : Text(
-                                      _formatearNativo(
-                                        report.costoNativo,
-                                        report.moneda,
+                                        _formatearNativo(
+                                          report.costoNativo,
+                                          report.moneda,
+                                        ),
+                                        style: const TextStyle(
+                                          color: AppColors.warning,
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       ),
-                                      style: const TextStyle(
-                                        color: AppColors.warning,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
                               ),
                               DataCell(
                                 Text(
                                   sinUtilidad
                                       ? '—'
                                       : _formatearNativo(
-                                        ganancia,
-                                        report.moneda,
-                                      ),
+                                          ganancia,
+                                          report.moneda,
+                                        ),
                                   style: TextStyle(
-                                    color:
-                                        sinUtilidad
-                                            ? Colors.grey
-                                            : (ganancia >= 0
-                                                ? AppColors.success
-                                                : AppColors.error),
+                                    color: sinUtilidad
+                                        ? Colors.grey
+                                        : (ganancia >= 0
+                                              ? AppColors.success
+                                              : AppColors.error),
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -7465,10 +7465,9 @@ class _SalesScreenState extends State<SalesScreen>
                               _formatearNativo(t.ganancia, t.moneda),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
-                                color:
-                                    (t.ganancia ?? 0) >= 0
-                                        ? AppColors.success
-                                        : AppColors.error,
+                                color: (t.ganancia ?? 0) >= 0
+                                    ? AppColors.success
+                                    : AppColors.error,
                               ),
                             ),
                           ),
@@ -7679,6 +7678,216 @@ class _SalesScreenState extends State<SalesScreen>
     );
   }
 
+  Widget _buildResumenUsuarioCard(ResumenTpvUsuario resumen) {
+    final vendor = resumen.resumen;
+    final statusColor = _getVendorStatusColor(vendor.status);
+    final statusIcon = _getVendorStatusIcon(vendor.status);
+    final variasMonedas = _hayVariasMonedasEnFilas(vendor.desgloseMonedas);
+    final abiertos = resumen.turnosAbiertos;
+    final etiquetaAbiertos = abiertos == 1 ? '1 abierto' : '$abiertos abiertos';
+    final tpvs = resumen.nombresTpv;
+    final cierre = vendor.fechaCierre;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: ExpansionTile(
+        leading: CircleAvatar(
+          backgroundColor: statusColor.withOpacity(0.1),
+          child: Icon(Icons.point_of_sale, color: statusColor),
+        ),
+        title: Text(
+          vendor.nombreCompleto,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${resumen.turnos.length} turnos · $etiquetaAbiertos',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primary,
+              ),
+            ),
+            if (tpvs.isNotEmpty)
+              Text(
+                tpvs.join(' · '),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+            Text(
+              '${_formatDateTime(vendor.periodoInicio)}'
+              ' → '
+              '${cierre != null ? _formatDateTime(cierre) : 'en curso'}',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            Text(
+              variasMonedas
+                  ? '${vendor.totalVentas} ventas • '
+                        '${_formatDesglosePorMoneda({for (final f in vendor.desgloseMonedas) f.moneda: f.importeNativo})}'
+                  : '${vendor.totalVentas} ventas • \$${vendor.totalDineroGeneral.toStringAsFixed(2)}',
+            ),
+            Text(
+              '${vendor.totalProductosVendidos.toStringAsFixed(0)} productos vendidos',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        trailing: Icon(statusIcon, color: statusColor),
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                ..._filasMedioTurno(vendor, variasMonedas),
+                _buildVendorDetailRow(
+                  'Productos diferentes',
+                  '${vendor.productosDiferentesVendidos}',
+                  AppColors.primary,
+                ),
+                _buildVendorDetailRow(
+                  'Primera venta',
+                  vendor.totalVentas > 0
+                      ? _formatDateTime(vendor.primeraVenta)
+                      : '—',
+                  AppColors.textSecondary,
+                ),
+                _buildVendorDetailRow(
+                  'Última venta',
+                  vendor.totalVentas > 0
+                      ? _formatDateTime(vendor.ultimaVenta)
+                      : '—',
+                  AppColors.textSecondary,
+                ),
+                if (vendor.egresosPorMoneda.isNotEmpty)
+                  for (final e in vendor.egresosPorMoneda.entries)
+                    _buildVendorDetailRow(
+                      'Total egresos (${e.key})',
+                      _formatMontoNativo(e.value, e.key),
+                      AppColors.error,
+                    )
+                else
+                  _buildVendorDetailRow(
+                    'Total Egresos',
+                    '\$${vendor.totalEgresos.toStringAsFixed(2)}',
+                    AppColors.error,
+                  ),
+                if (variasMonedas) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: AppColors.border),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(12, 12, 12, 4),
+                          child: Text(
+                            'Desglose por divisa',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        _buildPorMonedaTable(vendor.desgloseMonedas),
+                        _buildPorMonedaConsolidado(vendor.desgloseMonedas),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showTurnosDeUsuario(resumen),
+                    icon: const Icon(Icons.list_alt, size: 16),
+                    label: Text('Ver turnos (${resumen.turnos.length})'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _botonesDetalleVendedor(vendor, turnos: resumen.turnos),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showTurnosDeUsuario(ResumenTpvUsuario resumen) {
+    final nombre = resumen.resumen.nombreCompleto;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => DraggableScrollableSheet(
+        initialChildSize: 0.85,
+        maxChildSize: 0.95,
+        minChildSize: 0.45,
+        builder: (context, scrollController) => Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 8),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Turnos de $nombre',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  itemCount: resumen.turnos.length,
+                  itemBuilder: (context, index) =>
+                      _buildVendorCard(resumen.turnos[index]),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildVendorCard(SalesVendorReport vendor) {
     final statusColor = _getVendorStatusColor(vendor.status);
     final statusIcon = _getVendorStatusIcon(vendor.status);
@@ -7854,81 +8063,7 @@ class _SalesScreenState extends State<SalesScreen>
                   ),
                 ],
                 const SizedBox(height: 8),
-                // Primera fila de botones
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () => _showVendorEgresosDetail(vendor),
-                        icon: const Icon(Icons.receipt_long, size: 16),
-                        label: const Text(
-                          'Egresos',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () => _showVendorOrdersDetail(vendor),
-                        icon: const Icon(Icons.shopping_cart, size: 16),
-                        label: const Text(
-                          'Órdenes',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.info,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                // Segunda fila - botones de transferencias y órdenes pendientes
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () =>
-                            _showVendorTransferenciasDetail(vendor),
-                        icon: const Icon(Icons.account_balance, size: 16),
-                        label: const Text(
-                          'Transferencias',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.success,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () =>
-                            _showVendorOrdenesPendientesDetail(vendor),
-                        icon: const Icon(Icons.pending_actions, size: 16),
-                        label: const Text(
-                          'Órdenes Pendientes',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.warning,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                _botonesDetalleVendedor(vendor),
               ],
             ),
           ),
@@ -7969,10 +8104,12 @@ class _SalesScreenState extends State<SalesScreen>
     );
     final digitales = digitalCobradoPorDivisa(vendor.desgloseMonedas);
     // Una sola divisa: etiquetas cortas como antes, con el código al monto.
-    final etiquetaEfectivo =
-        variasMonedas ? (String m) => 'Efectivo en caja ($m)' : (_) => 'Efectivo en Caja';
-    final etiquetaDigital =
-        variasMonedas ? (String m) => 'Transferencia ($m)' : (_) => 'Transferencia';
+    final etiquetaEfectivo = variasMonedas
+        ? (String m) => 'Efectivo en caja ($m)'
+        : (_) => 'Efectivo en Caja';
+    final etiquetaDigital = variasMonedas
+        ? (String m) => 'Transferencia ($m)'
+        : (_) => 'Transferencia';
     return [
       for (final linea in efectivos)
         _buildVendorDetailRow(
@@ -8403,14 +8540,163 @@ class _SalesScreenState extends State<SalesScreen>
     }
   }
 
-  void _showVendorEgresosDetail(SalesVendorReport vendor) async {
-    try {
-      final deliveries = await SalesService.getCashDeliveries(
+  Widget _botonesDetalleVendedor(
+    SalesVendorReport vendor, {
+    List<SalesVendorReport>? turnos,
+  }) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () =>
+                    _showVendorEgresosDetail(vendor, turnos: turnos),
+                icon: const Icon(Icons.receipt_long, size: 16),
+                label: const Text('Egresos', style: TextStyle(fontSize: 12)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () =>
+                    _showVendorOrdersDetail(vendor, turnos: turnos),
+                icon: const Icon(Icons.shopping_cart, size: 16),
+                label: const Text('Órdenes', style: TextStyle(fontSize: 12)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.info,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () =>
+                    _showVendorTransferenciasDetail(vendor, turnos: turnos),
+                icon: const Icon(Icons.account_balance, size: 16),
+                label: const Text(
+                  'Transferencias',
+                  style: TextStyle(fontSize: 12),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () =>
+                    _showVendorOrdenesPendientesDetail(vendor, turnos: turnos),
+                icon: const Icon(Icons.pending_actions, size: 16),
+                label: const Text(
+                  'Órdenes Pendientes',
+                  style: TextStyle(fontSize: 12),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.warning,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<List<CashDelivery>> _entregasDelAlcance(
+    SalesVendorReport vendor, {
+    List<SalesVendorReport>? turnos,
+  }) async {
+    if (turnos == null || turnos.length < 2) {
+      return SalesService.getCashDeliveries(
         fechaInicio: vendor.periodoInicio,
         fechaFin: vendor.periodoFin,
         uuidUsuario: vendor.uuidUsuario,
         turnoId: vendor.idTurno,
       );
+    }
+
+    final listas = await Future.wait(
+      turnos.map(
+        (turno) => SalesService.getCashDeliveries(
+          fechaInicio: turno.periodoInicio,
+          fechaFin: turno.periodoFin,
+          uuidUsuario: turno.uuidUsuario,
+          turnoId: turno.idTurno,
+        ),
+      ),
+    );
+    return unirEntregasDeTurnos(listas.expand((entregas) => entregas));
+  }
+
+  /// Órdenes que caen en alguno de [turnos]. La ventana de la consulta es la
+  /// unión de las ventanas; el corte fino es un rango por turno.
+  Future<List<VendorOrder>> _ordenesUnionTurnos(
+    List<SalesVendorReport> turnos, {
+    int? idEstado,
+  }) async {
+    final rangosLista = await Future.wait(turnos.map(_rangoOperacionesTurno));
+    final rangos = <int, RangoOperacionesTurno?>{};
+    DateTime? desde;
+    DateTime? hasta;
+    for (var i = 0; i < turnos.length; i++) {
+      final turno = turnos[i];
+      final rango = rangosLista[i];
+      final id = turno.idTurno;
+      if (id != null) rangos[id] = rango;
+      final inicio = turno.periodoInicio;
+      final fin = _fechaHastaOrdenesTurno(turno, rango);
+      if (desde == null || inicio.isBefore(desde)) desde = inicio;
+      if (hasta == null || fin.isAfter(hasta)) hasta = fin;
+    }
+
+    final idsTpv = turnos
+        .map((turno) => turno.idTpv)
+        .whereType<int>()
+        .where((id) => id > 0)
+        .toSet();
+    final raw = await SalesService.getVendorOrders(
+      fechaDesde: desde!,
+      fechaHasta: hasta!,
+      uuidUsuario: turnos.first.uuidUsuario,
+      idEstado: idEstado,
+      idTpv: idsTpv.length == 1 ? idsTpv.single : null,
+    );
+    return raw
+        .where(
+          (order) => ordenCaeEnAlgunTurno(
+            idOperacion: order.idOperacion,
+            fechaOperacion: order.fechaOperacion,
+            idTpv: order.idTpv,
+            turnos: turnos,
+            rangosPorTurno: rangos,
+          ),
+        )
+        .toList();
+  }
+
+  void _showVendorEgresosDetail(
+    SalesVendorReport vendor, {
+    List<SalesVendorReport>? turnos,
+  }) async {
+    try {
+      final deliveries = await _entregasDelAlcance(vendor, turnos: turnos);
 
       if (!mounted) return;
 
@@ -8435,19 +8721,23 @@ class _SalesScreenState extends State<SalesScreen>
     }
   }
 
-  void _showVendorOrdersDetail(SalesVendorReport vendor) async {
+  void _showVendorOrdersDetail(
+    SalesVendorReport vendor, {
+    List<SalesVendorReport>? turnos,
+  }) async {
     try {
-      final rango = await _rangoOperacionesTurno(vendor);
-      final ordersRaw = await SalesService.getVendorOrders(
-        fechaDesde: vendor.periodoInicio,
-        fechaHasta: _fechaHastaOrdenesTurno(vendor, rango),
-        uuidUsuario: vendor.uuidUsuario,
-      );
-      final orders = _filterOrdersForVendorTurno(
-        ordersRaw,
-        vendor,
-        rango: rango,
-      );
+      final List<VendorOrder> orders;
+      if (turnos != null && turnos.length > 1) {
+        orders = await _ordenesUnionTurnos(turnos);
+      } else {
+        final rango = await _rangoOperacionesTurno(vendor);
+        final ordersRaw = await SalesService.getVendorOrders(
+          fechaDesde: vendor.periodoInicio,
+          fechaHasta: _fechaHastaOrdenesTurno(vendor, rango),
+          uuidUsuario: vendor.uuidUsuario,
+        );
+        orders = _filterOrdersForVendorTurno(ordersRaw, vendor, rango: rango);
+      }
 
       if (!mounted) return;
 
@@ -9731,57 +10021,68 @@ class _SalesScreenState extends State<SalesScreen>
     return null;
   }
 
-  void _showVendorOrdenesPendientesDetail(SalesVendorReport vendor) async {
+  void _showVendorOrdenesPendientesDetail(
+    SalesVendorReport vendor, {
+    List<SalesVendorReport>? turnos,
+  }) async {
     try {
-      // Llamar al método getVendorOrders con id_estado_param = 1 para órdenes pendientes
-      final rango = await _rangoOperacionesTurno(vendor);
-      final response = await Supabase.instance.client.rpc(
-        'listar_ordenes',
-        params: {
-          'con_inventario_param': false,
-          'fecha_desde_param': vendor.periodoInicio.toIso8601String().split(
-            'T',
-          )[0],
-          'fecha_hasta_param': _fechaHastaOrdenesTurno(vendor, rango)
-              .toIso8601String()
-              .split('T')[0],
-          'id_estado_param': 1, // Solo órdenes pendientes
-          'id_tienda_param': await UserPreferencesService().getIdTienda(),
-          'id_tipo_operacion_param': null,
-          'id_tpv_param': vendor.idTpv,
-          'id_usuario_param': vendor.uuidUsuario,
-          'limite_param': null,
-          'pagina_param': null,
-          'solo_pendientes_param': false,
-        },
-      );
+      final List<VendorOrder> pendingOrders;
+      if (turnos != null && turnos.length > 1) {
+        pendingOrders = await _ordenesUnionTurnos(turnos, idEstado: 1);
+      } else {
+        // Llamar al método getVendorOrders con id_estado_param = 1 para órdenes pendientes
+        final rango = await _rangoOperacionesTurno(vendor);
+        final response = await Supabase.instance.client.rpc(
+          'listar_ordenes',
+          params: {
+            'con_inventario_param': false,
+            'fecha_desde_param': vendor.periodoInicio.toIso8601String().split(
+              'T',
+            )[0],
+            'fecha_hasta_param': _fechaHastaOrdenesTurno(
+              vendor,
+              rango,
+            ).toIso8601String().split('T')[0],
+            'id_estado_param': 1, // Solo órdenes pendientes
+            'id_tienda_param': await UserPreferencesService().getIdTienda(),
+            'id_tipo_operacion_param': null,
+            'id_tpv_param': vendor.idTpv,
+            'id_usuario_param': vendor.uuidUsuario,
+            'limite_param': null,
+            'pagina_param': null,
+            'solo_pendientes_param': false,
+          },
+        );
 
-      if (!mounted) return;
+        if (!mounted) return;
 
-      final List<VendorOrder> pendingOrdersRaw = [];
-      if (response != null) {
-        for (final item in response) {
-          try {
-            final order = VendorOrder.fromJson(item);
-            print(order.detalles);
-            // Filtrar solo órdenes que contengan "Venta" en tipo_operacion
-            final tipoOperacion = item['tipo_operacion']?.toString() ?? '';
-            if (tipoOperacion.toLowerCase().contains('venta')) {
-              pendingOrdersRaw.add(order);
+        final List<VendorOrder> pendingOrdersRaw = [];
+        if (response != null) {
+          for (final item in response) {
+            try {
+              final order = VendorOrder.fromJson(item);
+              print(order.detalles);
+              // Filtrar solo órdenes que contengan "Venta" en tipo_operacion
+              final tipoOperacion = item['tipo_operacion']?.toString() ?? '';
+              if (tipoOperacion.toLowerCase().contains('venta')) {
+                pendingOrdersRaw.add(order);
+              }
+            } catch (e) {
+              print('Error parsing pending order: $e');
             }
-          } catch (e) {
-            print('Error parsing pending order: $e');
           }
         }
+
+        // La RPC solo acota por fecha + TPV + usuario: sin este filtro entrarían
+        // pendientes de otros turnos del mismo vendedor dentro del rango.
+        pendingOrders = _filterOrdersForVendorTurno(
+          pendingOrdersRaw,
+          vendor,
+          rango: rango,
+        );
       }
 
-      // La RPC solo acota por fecha + TPV + usuario: sin este filtro entrarían
-      // pendientes de otros turnos del mismo vendedor dentro del rango.
-      final pendingOrders = _filterOrdersForVendorTurno(
-        pendingOrdersRaw,
-        vendor,
-        rango: rango,
-      );
+      if (!mounted) return;
 
       // Calcular totales separados por tipo de pago
       double totalEfectivoOferta = 0.0; // tipo_pago = 1
@@ -10753,19 +11054,23 @@ class _SalesScreenState extends State<SalesScreen>
     );
   }
 
-  void _showVendorTransferenciasDetail(SalesVendorReport vendor) async {
+  void _showVendorTransferenciasDetail(
+    SalesVendorReport vendor, {
+    List<SalesVendorReport>? turnos,
+  }) async {
     try {
-      final rango = await _rangoOperacionesTurno(vendor);
-      final ordersRaw = await SalesService.getVendorOrders(
-        fechaDesde: vendor.periodoInicio,
-        fechaHasta: _fechaHastaOrdenesTurno(vendor, rango),
-        uuidUsuario: vendor.uuidUsuario,
-      );
-      final orders = _filterOrdersForVendorTurno(
-        ordersRaw,
-        vendor,
-        rango: rango,
-      );
+      final List<VendorOrder> orders;
+      if (turnos != null && turnos.length > 1) {
+        orders = await _ordenesUnionTurnos(turnos);
+      } else {
+        final rango = await _rangoOperacionesTurno(vendor);
+        final ordersRaw = await SalesService.getVendorOrders(
+          fechaDesde: vendor.periodoInicio,
+          fechaHasta: _fechaHastaOrdenesTurno(vendor, rango),
+          uuidUsuario: vendor.uuidUsuario,
+        );
+        orders = _filterOrdersForVendorTurno(ordersRaw, vendor, rango: rango);
+      }
 
       if (!mounted) return;
 
@@ -11005,8 +11310,9 @@ class _SalesScreenState extends State<SalesScreen>
 
                             // Las órdenes que no suman se distinguen por un
                             // tinte casi blanco + borde del color del estado.
-                            final estadoLow =
-                                _estadoNombreOrden(order).toLowerCase();
+                            final estadoLow = _estadoNombreOrden(
+                              order,
+                            ).toLowerCase();
                             final esCancelada =
                                 estadoLow.contains('cancelad') ||
                                 estadoLow.contains('anulad') ||
@@ -12325,9 +12631,9 @@ class _SalesScreenState extends State<SalesScreen>
                         pw.Text(
                           supplier.utilidadDisponible
                               ? _formatearNativo(
-                                supplier.totalCosto,
-                                supplier.moneda,
-                              )
+                                  supplier.totalCosto,
+                                  supplier.moneda,
+                                )
                               : '—',
                           style: pw.TextStyle(
                             fontSize: 11,
@@ -12420,10 +12726,7 @@ class _SalesScreenState extends State<SalesScreen>
                       ),
                     ),
                     pw.Text(
-                      _formatearNativo(
-                        supplier.totalVentas,
-                        supplier.moneda,
-                      ),
+                      _formatearNativo(supplier.totalVentas, supplier.moneda),
                       style: pw.TextStyle(
                         fontWeight: pw.FontWeight.bold,
                         fontSize: 12,
@@ -12616,9 +12919,7 @@ class _SalesScreenState extends State<SalesScreen>
       ]);
       // Divisa de las columnas de dinero del informe: va declarada una vez en
       // cabecera porque las celdas son números (tienen que poder sumarse).
-      sheet.appendRow([
-        excel.TextCellValue('Moneda: ${supplier.moneda}'),
-      ]);
+      sheet.appendRow([excel.TextCellValue('Moneda: ${supplier.moneda}')]);
       sheet.appendRow([]);
 
       sheet.appendRow([
@@ -12866,17 +13167,17 @@ class _SalesScreenState extends State<SalesScreen>
                         _pdfBodyCell(
                           report.utilidadDisponible
                               ? _formatearNativo(
-                                report.totalCosto,
-                                report.moneda,
-                              )
+                                  report.totalCosto,
+                                  report.moneda,
+                                )
                               : '—',
                         ),
                         _pdfBodyCell(
                           report.utilidadDisponible
                               ? _formatearNativo(
-                                report.totalGanancia,
-                                report.moneda,
-                              )
+                                  report.totalGanancia,
+                                  report.moneda,
+                                )
                               : '—',
                         ),
                       ],

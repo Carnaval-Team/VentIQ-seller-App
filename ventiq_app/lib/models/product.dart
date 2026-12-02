@@ -189,6 +189,8 @@ class Product {
     String? origenPrecioUsd,
     bool reemplazarUsd = false,
     List<ProductVariant>? variantes,
+    bool? esElaborado,
+    bool? esServicio,
   }) {
     return Product(
       id: id,
@@ -208,8 +210,8 @@ class Product {
       esComprable: esComprable,
       esInventariable: esInventariable,
       esPorLotes: esPorLotes,
-      esElaborado: esElaborado,
-      esServicio: esServicio,
+      esElaborado: esElaborado ?? this.esElaborado,
+      esServicio: esServicio ?? this.esServicio,
       esPaquete: esPaquete,
       categoria: categoria,
       variantes: variantes ?? this.variantes,

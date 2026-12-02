@@ -36,9 +36,10 @@
 /// Ojo: el sync **no guarda todos** los campos que devuelve la RPC online.
 /// * `id_subcategoria` no está a nivel de fila: solo el nombre en `subcategoria`.
 ///   Los ids reales viven en `detalles_completos.producto.subcategorias`.
-/// * `es_servicio` tampoco se guarda a nivel de fila. En `detalles_completos` el
-///   batch ya manda `es_elaborado = es_elaborado OR es_servicio`, así que un
-///   servicio offline se ve como elaborado (limitación del sync, no del mapeo).
+/// * `es_elaborado` y `es_servicio` van a nivel de fila con el valor de la
+///   tabla. En `detalles_completos` el batch sigue mandando
+///   `es_elaborado = es_elaborado OR es_servicio` y omite `es_servicio`; la
+///   fila manda para no tratar un servicio como elaborado.
 ///
 /// Para que el filtro por subcategoría del drawer siga funcionando aunque falten
 /// los ids reales, cuando no hay id se usa uno **sintético y estable** derivado

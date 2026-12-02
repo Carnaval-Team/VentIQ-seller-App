@@ -1,8 +1,42 @@
 ﻿{
-  "current_version": "2.9.3",
-  "build": 856,
+  "current_version": "2.9.5",
+  "build": 858,
   "app_name": "ventiq_app",
   "changelogs": [
+    {
+      "version": "2.9.5",
+      "date": "2026-12-02",
+      "title": "Servicios sin receta",
+      "changes": [
+        {
+          "type": "fix",
+          "title": "Un servicio ya no se bloquea al agregarlo",
+          "description": "Un servicio sin ingredientes, como una carga de aceite, ya se puede agregar a la orden en cualquier cantidad. Antes el detalle lo marcaba como elaborado y la preorden pedía receta y cortaba la venta. Ahora se trata igual que en el servidor: no usa su stock ni exige ingredientes."
+        }
+      ]
+    },
+    {
+      "version": "2.9.4",
+      "date": "2026-12-01",
+      "title": "Pago de la orden por moneda y cobro al confirmar",
+      "changes": [
+        {
+          "type": "fix",
+          "title": "El pago de la orden se guarda por moneda",
+          "description": "Al crear la orden el desglose queda por medio y moneda, admite importe 0 y se puede editar después. Es el pago de la venta, aparte de la moneda elegida en cada producto."
+        },
+        {
+          "type": "fix",
+          "title": "Editar pagos usa la tasa de la orden",
+          "description": "El editor convierte cada moneda con la tasa guardada en la orden. Antes usaba la tasa vigente de la tienda y marcaba que faltaba dinero aunque el pago estuviera completo."
+        },
+        {
+          "type": "improvement",
+          "title": "Las órdenes pendientes se cobran al confirmar",
+          "description": "Agregar o quitar productos no registra dinero en ese momento. Al confirmar se cobra el total que quedó pendiente, incluidas las líneas añadidas."
+        }
+      ]
+    },
     {
       "version": "2.9.3",
       "date": "2026-12-01",

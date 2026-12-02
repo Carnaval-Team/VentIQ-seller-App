@@ -131,7 +131,7 @@ void main() {
     }
   });
 
-  test('la preorden vieja conserva su desglose y la nueva no hereda CUP', () {
+  test('la preorden conserva el pago de la venta, también en producto-v1', () {
     final vieja = <String, dynamic>{
       'desglose_pagos': [
         {'moneda': 'CUP'},
@@ -159,7 +159,7 @@ void main() {
       origen: 'preorden',
       selecciones: const [null],
     );
-    expect(nueva.containsKey('desglose_pagos'), isFalse);
+    expect(nueva.containsKey('desglose_pagos'), isTrue);
     expect(nueva['origen'], {'tipo': 'preorden'});
   });
 

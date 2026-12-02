@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-DateTime? sessionTokenExpiresAt(Session session) {
+Map<String, dynamic>? sessionTokenPayload(Session session) {
   try {
     final parts = session.accessToken.split('.');
     if (parts.length != 3) return null;
@@ -10,15 +10,27 @@ DateTime? sessionTokenExpiresAt(Session session) {
       utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
     );
     if (payload is! Map<String, dynamic>) return null;
-    final expiresAt = payload['exp'];
-    if (expiresAt is! int) return null;
-    return DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000, isUtc: true);
+    return payload;
   } on FormatException {
     return null;
   } on RangeError {
     return null;
   }
 }
+
+DateTime? _claimInstant(Map<String, dynamic>? payload, String claim) {
+  final value = payload?[claim];
+  if (value is! int) return null;
+  return DateTime.fromMillisecondsSinceEpoch(value * 1000, isUtc: true);
+}
+
+DateTime? sessionTokenExpiresAt(Session session) =>
+    _claimInstant(sessionTokenPayload(session), 'exp');
+
+/// `iat` del JWT. En un login o un refresh acaba de emitirlo el servidor,
+/// así que vale como muestra de su reloj.
+DateTime? sessionTokenIssuedAt(Session session) =>
+    _claimInstant(sessionTokenPayload(session), 'iat');
 
 void alignSessionExpiryToDeviceClock(
   Session session,

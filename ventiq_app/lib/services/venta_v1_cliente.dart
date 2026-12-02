@@ -31,7 +31,8 @@ class VentaV1Cliente {
     }
     if (intento == null) {
       final clientUuid = _uuid(orderData['client_uuid']) ?? UuidGenerator.v4();
-      final pagoUuid = _uuid(orderData['client_uuid_pago']) ?? UuidGenerator.v4();
+      final pagoUuid =
+          _uuid(orderData['client_uuid_pago']) ?? UuidGenerator.v4();
       final politica = await prefs.getPoliticaMoneda() ?? <String, dynamic>{};
       final venta = SolicitudV1.venta(
         clientUuid: clientUuid,
@@ -46,21 +47,12 @@ class VentaV1Cliente {
         return {
           'success': false,
           'retenida': true,
-          'error':
-              'Falta la constancia de la politica. La orden se conserva.',
+          'error': 'Falta la constancia de la politica. La orden se conserva.',
         };
       }
-      final grupos = CheckoutV1.agrupar(VentaV1Lineas.desdeMapas(lineas));
-      final pago = grupos.isEmpty
-          ? null
-          : SolicitudV1.pagos(
-              clientUuid: clientUuid,
-              pagoUuid: pagoUuid,
-              grupos: grupos,
-            );
       intento = {
         'venta': venta,
-        'pago': pago,
+        'pago': null,
         'client_uuid': clientUuid,
         'client_uuid_pago': pagoUuid,
       };
@@ -76,16 +68,19 @@ class VentaV1Cliente {
     }
 
     final venta = intento['venta'];
-    if (venta is! Map) {
+    if (venta is! Map ||
+        venta['cobro_diferido'] != true ||
+        intento['pago'] != null) {
       return {
         'success': false,
         'retenida': true,
-        'error': 'La solicitud guardada no se puede reenviar.',
+        'error':
+            'Solicitud anterior sin contrato diferido verificable. Revisa sus cobros antes de reenviar; no se modificaron sus datos.',
       };
     }
     try {
       final ventaResp = await Supabase.instance.client.rpc(
-        'fn_m01_registrar_venta_v1',
+        'fn_m01_registrar_orden_pendiente_v1',
         params: {'p_solicitud': Map<String, dynamic>.from(venta)},
       );
       final op = _operacion(ventaResp);
@@ -93,33 +88,14 @@ class VentaV1Cliente {
         return {
           'success': false,
           'retenida': true,
-          'error': 'La alta v1 no devolvio la operacion. No se uso el registro anterior.',
+          'error':
+              'La alta v1 no devolvio la operacion. No se uso el registro anterior.',
         };
       }
       orderData['_operation_id'] = op;
-      final pago = intento['pago'];
-      if (pago == null) {
-        return {'success': true, 'operationId': op};
-      }
-      if (pago is! Map) {
-        return {
-          'success': false,
-          'retenida': true,
-          'operationId': op,
-          'error': 'El cobro guardado no se puede reenviar.',
-        };
-      }
-      await Supabase.instance.client.rpc(
-        'fn_m01_registrar_pagos_v1',
-        params: {'p_solicitud': Map<String, dynamic>.from(pago)},
-      );
       return {'success': true, 'operationId': op};
     } catch (error) {
-      return {
-        'success': false,
-        'retenida': true,
-        'error': error.toString(),
-      };
+      return {'success': false, 'retenida': true, 'error': error.toString()};
     }
   }
 

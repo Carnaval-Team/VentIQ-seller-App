@@ -15,6 +15,122 @@ class TicketV1 {
     return grupos;
   }
 
+  /// El desglose salió de las líneas, no de un cobro ya registrado.
+  static bool planDeLineas(List<dynamic>? pagos) {
+    if (pagos == null || pagos.isEmpty) return false;
+    return pagos.every((pago) => pago is Map && pago['origen'] == 'linea');
+  }
+
+  /// Pagos que el resumen y el detalle muestran mientras la operación no tiene
+  /// filas cobradas. Cada grupo es medio + moneda. Añadir, cambiar o quitar un
+  /// producto mueve ese importe porque se vuelve a leer de las líneas.
+  static List<Map<String, dynamic>> pagosDesdeLineas(
+    Iterable<OrderItem> items, {
+    Map<int, String> nombres = const {},
+  }) {
+    final vivas = [
+      for (final item in items)
+        if (item.cantidad > 0 && item.seleccion != null) item,
+    ];
+    if (vivas.isEmpty) return const [];
+    final cobros = VentaV1Lineas.desdeMapas([
+      for (final item in vivas) item.seleccion!.toJson(),
+    ]);
+    final salida = <Map<String, dynamic>>[];
+    for (final grupo in CheckoutV1.agrupar(cobros)) {
+      final medio = grupo.medio;
+      final neto = double.tryParse(grupo.neto) ?? 0;
+      final cup = double.tryParse(grupo.cup) ?? 0;
+      final nombre = _nombreMedio(vivas, grupo.moneda, medio, nombres);
+      final efectivo = medio == 1 || _efectivo(vivas, grupo.moneda, medio);
+      salida.add({
+        'origen': 'linea',
+        'id_medio_pago': medio,
+        'moneda': grupo.moneda,
+        'monto': neto,
+        'monto_cup_equivalente': cup,
+        if (grupo.moneda != 'CUP' && neto > 0) 'tasa_cambio': cup / neto,
+        if (efectivo) 'es_efectivo': true,
+        if (nombre != null) 'denominacion': nombre,
+      });
+    }
+    final pendientes = <String, double>{};
+    final pendientesCup = <String, double>{};
+    for (final cobro in cobros) {
+      if (!cobro.pendiente || cobro.neto == '0.00' || cobro.neto == '0') {
+        continue;
+      }
+      pendientes[cobro.moneda] =
+          (pendientes[cobro.moneda] ?? 0) + (double.tryParse(cobro.neto) ?? 0);
+      pendientesCup[cobro.moneda] =
+          (pendientesCup[cobro.moneda] ?? 0) + (double.tryParse(cobro.cup) ?? 0);
+    }
+    for (final moneda in pendientes.keys) {
+      final neto = pendientes[moneda]!;
+      final cup = pendientesCup[moneda] ?? 0;
+      salida.add({
+        'origen': 'linea',
+        'id_medio_pago': 998,
+        'moneda': moneda,
+        'monto': neto,
+        'monto_cup_equivalente': cup,
+        if (moneda != 'CUP' && neto > 0) 'tasa_cambio': cup / neto,
+        'es_efectivo': false,
+        'denominacion': 'Cuenta por cobrar',
+      });
+    }
+    return salida;
+  }
+
+  static String? _nombreMedio(
+    List<OrderItem> items,
+    String moneda,
+    int? medio,
+    Map<int, String> nombres,
+  ) {
+    for (final item in items) {
+      final sel = item.seleccion;
+      if (sel == null || sel.monedaVenta != moneda || sel.idMedioPago != medio) {
+        continue;
+      }
+      final nombre = item.paymentMethod?.denominacion;
+      if (nombre != null && nombre.isNotEmpty) return nombre;
+    }
+    if (medio != null) {
+      final nombre = nombres[medio];
+      if (nombre != null && nombre.isNotEmpty) return nombre;
+    }
+    return null;
+  }
+
+  static bool _efectivo(List<OrderItem> items, String moneda, int? medio) {
+    for (final item in items) {
+      final sel = item.seleccion;
+      if (sel == null || sel.monedaVenta != moneda || sel.idMedioPago != medio) {
+        continue;
+      }
+      if (item.paymentMethod?.esEfectivo == true) return true;
+    }
+    return false;
+  }
+
+  /// Tasa con la que se vendió cada moneda. El editor de pagos tiene que usar
+  /// esta, no la tasa vigente de la tienda: si no, el mismo importe nativo
+  /// deja de cubrir el equivalente de la orden.
+  static Map<String, double> tasasSnapshot(Iterable<OrderItem> items) {
+    final rates = <String, double>{'CUP': 1};
+    for (final item in items) {
+      final sel = item.seleccion;
+      if (sel == null || sel.monedaVenta == 'CUP') continue;
+      if (rates.containsKey(sel.monedaVenta)) continue;
+      final raw = sel.snapshotTasa?['valor_publicado'];
+      final tasa =
+          raw is num ? raw.toDouble() : double.tryParse('${raw ?? ''}');
+      if (tasa != null && tasa > 0) rates[sel.monedaVenta] = tasa;
+    }
+    return rates;
+  }
+
   /// Equivalente CUP de una línea según la tasa de su snapshot (arqueo,
   /// contar billetes, total escalar en contabilidad CUP).
   static double equivalenteCupItem(OrderItem item) {

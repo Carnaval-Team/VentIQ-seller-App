@@ -110,22 +110,46 @@ class ServerTimeService {
     }
   }
 
+  /// Fija el reloj con un instante que el servidor acaba de emitir (`iat` de un
+  /// JWT nuevo). Si el reloj del dispositivo va adelantado, sin esto el SDK
+  /// cree que el token ya venció y lo refresca en bucle hasta que Auth lo
+  /// corta; las llamadas siguientes salen sin usuario.
+  void noteServerInstant(DateTime serverUtc) {
+    final localNow = DateTime.now();
+    final newOffset = serverUtc.toLocal().difference(localNow);
+    if ((newOffset - _offset).abs() < const Duration(seconds: 5)) return;
+    _setOffset(newOffset, localNow);
+    unawaited(_persistOffset());
+  }
+
   Future<void> _applyOffset(Duration newOffset) async {
+    _setOffset(newOffset, DateTime.now());
+    await _persistOffset();
+  }
+
+  void _setOffset(Duration newOffset, DateTime localNow) {
     _offset = newOffset;
-    _lastSyncedAt = DateTime.now();
-    _serverTimeAtSync = _lastSyncedAt!.add(_offset);
+    _lastSyncedAt = localNow;
+    _serverTimeAtSync = localNow.add(_offset);
     _elapsedSinceSync
       ..reset()
       ..start();
+    _loadedFromDisk = true;
     _clockChanges.add(null);
     print(
       '🕒 ServerTimeService: offset actualizado = ${_offset.inSeconds}s '
       '(servidor ${_offset.isNegative ? "atrás" : "adelante"} del dispositivo)',
     );
+  }
+
+  Future<void> _persistOffset() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_offsetMsKey, _offset.inMilliseconds);
-      await prefs.setString(_lastSyncKey, _lastSyncedAt!.toIso8601String());
+      final syncedAt = _lastSyncedAt;
+      if (syncedAt != null) {
+        await prefs.setString(_lastSyncKey, syncedAt.toIso8601String());
+      }
     } catch (e) {
       print('⚠️ ServerTimeService: no se pudo persistir offset: $e');
     }

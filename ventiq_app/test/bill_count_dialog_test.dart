@@ -24,6 +24,28 @@ class _Preferences extends Fake implements UserPreferencesService {
 }
 
 void main() {
+  testWidgets('orden editada cuenta solo el efectivo pendiente, no el ya recibido', (tester) async {
+    final order = fixtures.orden(version: 'producto-v1', items: [
+      fixtures.item(idProducto: 2, precio: 12, cantidad: 1,
+        sel: fixtures.seleccion(moneda: 'USD', precio: '12', tasa: '1100')),
+    ]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: BillCountDialog(
+      order: order,
+      expectedNativeCash: const {'USD': 2},
+      userPreferencesService: _Preferences(),
+      onConfirmPayment: () {},
+    ))));
+    await tester.pumpAndSettle();
+    ElevatedButton button() => tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, 'Confirmar Pago'));
+    await tester.enterText(find.byType(TextField).first, '12');
+    await tester.pump();
+    expect(button().onPressed, isNull);
+    await tester.enterText(find.byType(TextField).first, '2');
+    await tester.pump();
+    expect(button().onPressed, isNotNull);
+  });
+
   testWidgets('exige el importe nativo de cada moneda y conserva los conteos', (
     tester,
   ) async {

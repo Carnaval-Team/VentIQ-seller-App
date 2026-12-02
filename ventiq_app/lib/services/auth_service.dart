@@ -9,6 +9,7 @@ import 'subscription_guard_service.dart';
 import 'user_preferences_service.dart';
 import 'auto_sync_service.dart';
 import 'settings_integration_service.dart';
+import '../utils/session_expiry.dart';
 import 'session_refresh_service.dart';
 import 'server_time_service.dart';
 
@@ -75,6 +76,13 @@ class AuthService {
         email: email,
         password: password,
       );
+      final session = response.session;
+      if (session != null) {
+        final issuedAt = sessionTokenIssuedAt(session);
+        if (issuedAt != null) {
+          ServerTimeService().noteServerInstant(issuedAt);
+        }
+      }
       SessionRefreshService().alignCurrentSession();
       log('login_auth_completed', {
         'has_user': response.user != null,

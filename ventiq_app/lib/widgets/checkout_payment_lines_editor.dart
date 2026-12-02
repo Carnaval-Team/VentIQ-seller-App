@@ -98,7 +98,7 @@ class _CheckoutPaymentLinesEditorState
             ),
             const SizedBox(height: 8),
             const Text(
-              'Puedes repetir un medio en distintas monedas. Los precios de los productos no cambian.',
+              'Puedes repetir un medio en distintas monedas. Un importe 0 se guarda. Los precios de los productos no cambian.',
             ),
             const SizedBox(height: 16),
             for (var i = 0; i < _lines.length; i++)
@@ -166,8 +166,8 @@ class _CheckoutPaymentLinesEditorState
                               );
                               return amount == null ||
                                       !amount.isFinite ||
-                                      amount <= 0
-                                  ? 'Introduce un importe mayor que cero'
+                                      amount < 0
+                                  ? 'Introduce un importe válido'
                                   : null;
                             },
                           ),

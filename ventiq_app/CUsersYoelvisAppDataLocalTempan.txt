@@ -1,0 +1,1108 @@
+Analyzing screens...
+
+warning - admin\admin_reception_screen.dart:37:8 - The value of the field '_loadingLayouts' isn't used. Try removing the field, or using it. - unused_field
+warning - admin\admin_warehouses_screen.dart:52:56 - Unnecessary cast. Try removing the cast. - unnecessary_cast
+warning - apertura_screen.dart:456:31 - The operand can't be 'null', so the condition is always 'true'. Remove the condition. - unnecessary_null_comparison
+warning - apertura_screen.dart:658:16 - The declaration '_loadPreviousShiftSummary' isn't referenced. Try removing the declaration of '_loadPreviousShiftSummary'. - unused_element
+warning - apertura_screen.dart:1819:10 - The declaration '_formatInventoryCount' isn't referenced. Try removing the declaration of '_formatInventoryCount'. - unused_element
+warning - apertura_screen.dart:2123:10 - The declaration '_buildPreviousShiftSummary' isn't referenced. Try removing the declaration of '_buildPreviousShiftSummary'. - unused_element
+warning - categories_screen.dart:26:8 - Unused import: '../services/store_config_service.dart'. Try removing the import directive. - unused_import
+warning - categories_screen.dart:27:8 - Unused import: '../services/mesa_cuenta_service.dart'. Try removing the import directive. - unused_import
+warning - categories_screen.dart:60:8 - The value of the field '_isConnectionError' isn't used. Try removing the field, or using it. - unused_field
+warning - categories_web_screen.dart:12:8 - Unused import: '../services/mesa_cuenta_service.dart'. Try removing the import directive. - unused_import
+warning - categories_web_screen.dart:47:8 - The value of the field '_isOfflineModeEnabled' isn't used. Try removing the field, or using it. - unused_field
+warning - checkout_screen.dart:71:8 - The value of the field '_configLoading' isn't used. Try removing the field, or using it. - unused_field
+warning - checkout_screen.dart:1508:10 - The declaration '_buildExtraContactsSection' isn't referenced. Try removing the declaration of '_buildExtraContactsSection'. - unused_element
+warning - cierre_screen.dart:109:8 - The value of the field '_checkingShiftStatus' isn't used. Try removing the field, or using it. - unused_field
+warning - cierre_screen.dart:142:10 - The value of the field '_porcentajeEfectivo' isn't used. Try removing the field, or using it. - unused_field
+warning - cierre_screen.dart:143:10 - The value of the field '_porcentajeOtros' isn't used. Try removing the field, or using it. - unused_field
+warning - cierre_screen.dart:2771:10 - The declaration '_formatInventoryCount' isn't referenced. Try removing the declaration of '_formatInventoryCount'. - unused_element
+warning - cierre_screen.dart:3722:26 - The operand can't be 'null', so the condition is always 'true'. Remove the condition. - unnecessary_null_comparison
+warning - home_shell_screen.dart:291:32 - The '?' is unnecessary because 'dynamic' is nullable without it. - unnecessary_question_mark
+warning - orders_screen.dart:3278:10 - The declaration '_buildRawServerData' isn't referenced. Try removing the declaration of '_buildRawServerData'. - unused_element
+warning - orders_screen.dart:5986:22 - The declaration '_downloadImageBytes' isn't referenced. Try removing the declaration of '_downloadImageBytes'. - unused_element
+warning - orders_screen.dart:6059:16 - The declaration '_checkAndShowPrintDialog' isn't referenced. Try removing the declaration of '_checkAndShowPrintDialog'. - unused_element
+warning - package_product_screen.dart:1218:17 - The operand can't be 'null', so the condition is always 'false'. Try removing the condition, an enclosing condition, or the whole conditional statement. - unnecessary_null_comparison
+warning - package_product_screen.dart:1451:10 - The declaration '_toUsd' isn't referenced. Try removing the declaration of '_toUsd'. - unused_element
+warning - preorder_screen.dart:56:8 - The value of the field '_isShowSkuEnabled' isn't used. Try removing the field, or using it. - unused_field
+warning - preorder_screen.dart:1923:48 - The operand can't be 'null', so the condition is always 'true'. Remove the condition. - unnecessary_null_comparison
+warning - preorder_screen_styled.dart:80:8 - The value of the field '_isShowSkuEnabled' isn't used. Try removing the field, or using it. - unused_field
+warning - preorder_screen_styled.dart:1988:48 - The operand can't be 'null', so the condition is always 'true'. Remove the condition. - unnecessary_null_comparison
+warning - product_details_screen.dart:76:8 - The value of the field '_isConnectionError' isn't used. Try removing the field, or using it. - unused_field
+warning - product_details_screen.dart:81:8 - The value of the field '_isLoadingPresentations' isn't used. Try removing the field, or using it. - unused_field
+warning - product_details_screen.dart:92:23 - The value of the field '_bultosDesarmados' isn't used. Try removing the field, or using it. - unused_field
+warning - product_details_screen.dart:94:26 - The value of the field '_stockPresentacionesSimulado' isn't used. Try removing the field, or using it. - unused_field
+warning - product_details_screen.dart:2292:11 - The value of the local variable 'totalStock' isn't used. Try removing the variable or using it. - unused_local_variable
+warning - product_details_screen.dart:2741:85 - The '!' will have no effect because the receiver can't be null. Try removing the '!' operator. - unnecessary_non_null_assertion
+warning - product_details_screen.dart:2770:10 - The declaration '_buildPresentationSelector' isn't referenced. Try removing the declaration of '_buildPresentationSelector'. - unused_element
+warning - product_details_screen.dart:2926:27 - Dead code. Try removing the code, or fixing the code before it so that it can be reached. - dead_code
+warning - products_screen.dart:19:8 - Unused import: '../utils/price_utils.dart'. Try removing the import directive. - unused_import
+warning - products_screen.dart:77:8 - The value of the field '_isConnectionError' isn't used. Try removing the field, or using it. - unused_field
+warning - servicentro_screen.dart:5:8 - Unused import: '../theme/ventiq_home_theme.dart'. Try removing the import directive. - unused_import
+warning - settings_screen.dart:57:8 - The value of the field '_isFluidModeEnabled' isn't used. Try removing the field, or using it. - unused_field
+warning - settings_screen.dart:76:11 - The value of the field '_lastSmartEvent' isn't used. Try removing the field, or using it. - unused_field
+warning - settings_screen.dart:104:12 - The declaration '_hasPendingOfflineData' isn't referenced. Try removing the declaration of '_hasPendingOfflineData'. - unused_element
+warning - settings_screen.dart:1915:10 - The declaration '_buildCurrentTurnoTile' isn't referenced. Try removing the declaration of '_buildCurrentTurnoTile'. - unused_element
+warning - settings_screen.dart:2106:10 - The declaration '_buildPendingDataSummaryTile' isn't referenced. Try removing the declaration of '_buildPendingDataSummaryTile'. - unused_element
+warning - venta_total_screen.dart:6:8 - Unused import: '../models/payment_method.dart'. Try removing the import directive. - unused_import
+warning - venta_total_screen.dart:74:10 - The declaration '_parseDouble' isn't referenced. Try removing the declaration of '_parseDouble'. - unused_element
+warning - venta_total_screen.dart:933:10 - The declaration '_buildSummaryCard' isn't referenced. Try removing the declaration of '_buildSummaryCard'. - unused_element
+   info - admin\admin_adjustment_screen.dart:241:17 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_extraction_screen.dart:250:15 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_pending_ops_screen.dart:207:26 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - admin\admin_reception_screen.dart:517:13 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_reception_screen.dart:539:13 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_reception_screen.dart:652:19 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_sale_agreement_screen.dart:395:21 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_tpv_prices_screen.dart:112:25 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_tpv_prices_screen.dart:314:15 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_tpv_vendors_screen.dart:122:25 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_tpv_vendors_screen.dart:266:21 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_transfer_screen.dart:252:7 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - admin\admin_turnos_offline_screen.dart:597:7 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - apertura_screen.dart:40:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - apertura_screen.dart:78:35 - The private field _inventoryControllers could be 'final'. Try making the field 'final'. - prefer_final_fields
+   info - apertura_screen.dart:193:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:216:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:250:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:258:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:263:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:309:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:340:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:356:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:385:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:400:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:412:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:432:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:440:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:458:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:471:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:475:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:479:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:516:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:567:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:589:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:607:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:619:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:645:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:647:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:648:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:670:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:673:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:687:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:693:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:718:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:726:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:751:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:783:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:793:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:815:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:820:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:843:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:870:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:874:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:879:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:899:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:907:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:912:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:976:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1047:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1091:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1093:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1889:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1890:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1891:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1892:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1968:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1969:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1972:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1986:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1989:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1994:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:1995:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2001:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2033:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2056:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2058:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2062:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2069:34 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - apertura_screen.dart:2077:26 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - apertura_screen.dart:2105:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2664:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2666:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - apertura_screen.dart:2667:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - assign_supplier_screen.dart:12:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - assign_supplier_screen.dart:268:51 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - assign_supplier_screen.dart:398:48 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - assign_supplier_screen.dart:404:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - assign_supplier_screen.dart:468:54 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - barcode_scanner_screen.dart:8:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - barcode_scanner_screen.dart:98:43 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - barcode_scanner_screen.dart:121:56 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - barcode_scanner_screen.dart:205:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - barcode_scanner_screen.dart:225:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - barcode_scanner_screen.dart:241:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - barcode_scanner_screen.dart:243:11 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - barcode_scanner_screen.dart:260:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:146:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:154:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:162:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:191:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:202:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:211:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:224:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:253:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:258:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:288:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:314:70 - 'value' is deprecated and shouldn't be used. Use component accessors like .r or .g, or toARGB32 for an explicit conversion. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:328:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:333:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:376:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:412:35 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:586:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:631:31 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:645:43 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:720:35 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:868:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:871:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:1042:13 - Statements in an if should be enclosed in a block. Try wrapping the statement in a block. - curly_braces_in_flow_control_structures
+   info - categories_screen.dart:1192:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1198:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1208:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1217:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1221:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1224:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1240:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1244:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1254:24 - 'WillPopScope' is deprecated and shouldn't be used. Use PopScope instead. The Android predictive back feature will not work with WillPopScope. This feature was deprecated after v3.12.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:1324:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1332:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1334:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1341:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1343:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1351:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1353:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1378:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1443:44 - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check. Guard a 'State.context' use with a 'mounted' check on the State, and other BuildContext use with a 'mounted' check on the BuildContext. - use_build_context_synchronously
+   info - categories_screen.dart:1452:21 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1471:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_screen.dart:1567:47 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:1591:51 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:1609:63 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:1631:63 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:1651:63 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:1669:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_screen.dart:1759:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:140:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_web_screen.dart:166:68 - 'value' is deprecated and shouldn't be used. Use component accessors like .r or .g, or toARGB32 for an explicit conversion. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:204:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - categories_web_screen.dart:369:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:414:31 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:428:43 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:503:35 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:631:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:634:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:712:46 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:818:37 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:869:37 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:1049:43 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:1067:44 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:1088:55 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:1102:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:1120:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:1170:51 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - categories_web_screen.dart:1192:49 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1:8 - The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/foundation.dart'. Try removing the import directive. - unnecessary_import
+   info - checkout_screen.dart:45:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - checkout_screen.dart:81:40 - The private field _productPromotions could be 'final'. Try making the field 'final'. - prefer_final_fields
+   info - checkout_screen.dart:224:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:233:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:310:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:334:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:339:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:351:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:385:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:407:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:429:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:440:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:453:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:459:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:531:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:532:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:535:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:536:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:539:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:540:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1013:48 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1016:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1094:16 - Unnecessary use of 'toList' in a spread. Try removing the invocation of 'toList'. - unnecessary_to_list_in_spreads
+   info - checkout_screen.dart:1262:7 - Statements in an if should be enclosed in a block. Try wrapping the statement in a block. - curly_braces_in_flow_control_structures
+   info - checkout_screen.dart:1266:7 - Statements in an if should be enclosed in a block. Try wrapping the statement in a block. - curly_braces_in_flow_control_structures
+   info - checkout_screen.dart:1268:7 - Statements in an if should be enclosed in a block. Try wrapping the statement in a block. - curly_braces_in_flow_control_structures
+   info - checkout_screen.dart:1284:45 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1306:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1345:48 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1348:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1651:23 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1653:42 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1686:40 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1688:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:1804:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1807:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1880:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1892:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1893:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1894:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1919:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1920:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1924:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1927:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:1933:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2062:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2067:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2117:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2118:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2119:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2122:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2205:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2208:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2209:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2212:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2213:57 - Unnecessary braces in a string interpolation. Try removing the braces. - unnecessary_brace_in_string_interps
+   info - checkout_screen.dart:2215:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2301:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2350:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2351:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2354:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2355:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2356:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2357:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2358:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2360:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2364:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2381:11 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - checkout_screen.dart:2389:11 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - checkout_screen.dart:2396:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2415:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2417:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2494:13 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - checkout_screen.dart:2507:13 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - checkout_screen.dart:2517:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - checkout_screen.dart:2750:60 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:2753:60 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - checkout_screen.dart:2756:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - cierre_screen.dart:27:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - cierre_screen.dart:94:35 - The private field _inventoryControllers could be 'final'. Try making the field 'final'. - prefer_final_fields
+   info - cierre_screen.dart:191:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:219:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:223:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:229:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:257:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:259:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:260:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:278:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:289:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:309:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:312:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:323:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:343:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:361:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:366:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:735:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:769:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:772:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:778:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:800:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:810:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:885:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:894:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:901:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:902:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:950:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:951:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:952:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:953:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:954:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:955:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:956:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:961:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:962:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:963:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:967:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:971:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1004:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1026:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1081:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1086:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1091:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1094:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1100:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1101:64 - Unnecessary braces in a string interpolation. Try removing the braces. - unnecessary_brace_in_string_interps
+   info - cierre_screen.dart:1113:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1127:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1131:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1136:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1158:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1165:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1174:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1175:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1176:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1185:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1188:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1254:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1300:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1302:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1757:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1761:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1805:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1814:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1846:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1849:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1853:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:1934:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:2784:14 - Use a 'SizedBox' to add whitespace to a layout. Try using a 'SizedBox' rather than a 'Container'. - sized_box_for_whitespace
+   info - cierre_screen.dart:2800:14 - Use a 'SizedBox' to add whitespace to a layout. Try using a 'SizedBox' rather than a 'Container'. - sized_box_for_whitespace
+   info - cierre_screen.dart:2825:12 - Use a 'SizedBox' to add whitespace to a layout. Try using a 'SizedBox' rather than a 'Container'. - sized_box_for_whitespace
+   info - cierre_screen.dart:3069:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3121:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3133:30 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - cierre_screen.dart:3165:30 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - cierre_screen.dart:3191:32 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - cierre_screen.dart:3269:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3270:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3273:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3287:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3290:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3295:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3296:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3339:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3352:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3385:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3391:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3404:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3420:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3425:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3435:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3448:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3452:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3466:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3469:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3471:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3474:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3755:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3818:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3826:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3834:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3893:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3899:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cierre_screen.dart:3900:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cuenta_mesa_screen.dart:33:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - cuenta_mesa_screen.dart:83:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - cuenta_mesa_screen.dart:283:12 - 'WillPopScope' is deprecated and shouldn't be used. Use PopScope instead. The Android predictive back feature will not work with WillPopScope. This feature was deprecated after v3.12.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - cuenta_mesa_screen.dart:373:44 - Unnecessary use of 'toList' in a spread. Try removing the invocation of 'toList'. - unnecessary_to_list_in_spreads
+   info - cuenta_mesa_screen.dart:392:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - cuenta_mesa_screen.dart:435:39 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - cuenta_mesa_screen.dart:498:29 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - cuenta_mesa_screen.dart:706:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - cuenta_mesa_screen.dart:781:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - default_order_items_screen.dart:30:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - default_order_items_screen.dart:72:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - default_order_items_screen.dart:362:40 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - default_order_items_screen.dart:364:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - default_order_items_screen.dart:478:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - default_order_items_screen.dart:598:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - default_order_items_screen.dart:721:24 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - egreso_screen.dart:19:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - egreso_screen.dart:82:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:93:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:102:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:144:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:260:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:294:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:300:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:317:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:331:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:377:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:772:15 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - egreso_screen.dart:989:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:1015:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:1062:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:1274:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:1293:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:1295:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - egreso_screen.dart:1296:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:19:8 - The imported package 'intl' isn't a dependency of the importing package. Try adding a dependency for 'intl' in the 'pubspec.yaml' file. - depend_on_referenced_packages
+   info - login_screen.dart:62:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:64:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:103:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:117:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:123:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:133:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:138:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:146:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:149:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:157:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:173:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:199:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:200:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:201:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:202:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:213:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:215:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:242:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:243:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:244:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:245:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:246:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:247:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:288:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:295:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:297:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:315:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:335:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:344:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:347:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:359:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:364:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:365:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:368:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:372:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:377:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:387:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:395:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:400:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:402:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:404:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:430:19 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:447:19 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - login_screen.dart:453:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:491:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:500:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:510:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:521:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:522:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:523:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:524:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:525:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:526:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:532:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:601:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:602:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:634:24 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - login_screen.dart:640:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:654:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:661:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:664:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:669:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:674:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:677:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:680:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:731:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:743:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:745:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:753:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:760:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:771:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:787:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:795:11 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - login_screen.dart:908:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_screen.dart:911:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:90:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:91:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:92:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:93:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:114:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:115:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:116:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:117:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:118:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:119:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:154:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:156:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:169:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:189:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:198:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:201:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:215:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:220:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:225:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:230:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:242:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - login_web_screen.dart:318:41 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - login_web_screen.dart:336:56 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - login_web_screen.dart:541:35 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - mesa_detail_screen.dart:25:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - mesa_detail_screen.dart:93:15 - Statements in an if should be enclosed in a block. Try wrapping the statement in a block. - curly_braces_in_flow_control_structures
+   info - mesa_detail_screen.dart:99:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - mesa_detail_screen.dart:319:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - mesa_detail_screen.dart:447:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - mesa_detail_screen.dart:487:37 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - mesa_detail_screen.dart:489:56 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - mesa_detail_screen.dart:655:26 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - mesa_detail_screen.dart:768:44 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - mesas_screen.dart:24:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - mesas_screen.dart:108:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - mesas_screen.dart:154:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - mesas_screen.dart:172:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - mesas_screen.dart:394:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - offline_data_viewer_screen.dart:14:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - offline_user_switch_screen.dart:93:7 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:4:8 - The import of 'dart:typed_data' is unnecessary because all of the used elements are also provided by the import of 'package:flutter/services.dart'. Try removing the import directive. - unnecessary_import
+   info - orders_screen.dart:104:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - orders_screen.dart:223:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:250:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:262:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:270:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:282:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:300:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:317:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:711:58 - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check. Guard a 'State.context' use with a 'mounted' check on the State, and other BuildContext use with a 'mounted' check on the BuildContext. - use_build_context_synchronously
+   info - orders_screen.dart:718:47 - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check. Guard a 'State.context' use with a 'mounted' check on the State, and other BuildContext use with a 'mounted' check on the BuildContext. - use_build_context_synchronously
+   info - orders_screen.dart:789:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:828:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:851:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:859:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:877:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:2496:29 - Statements in an if should be enclosed in a block. Try wrapping the statement in a block. - curly_braces_in_flow_control_structures
+   info - orders_screen.dart:2609:58 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:2616:60 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:3676:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:3720:13 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:3725:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:3732:7 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:3781:21 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:3807:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:3823:15 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:3861:30 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:3876:21 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:3883:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:4542:69 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:4559:58 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:4673:69 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:4690:58 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:4962:67 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:4966:55 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:5180:58 - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check. Guard a 'State.context' use with a 'mounted' check on the State, and other BuildContext use with a 'mounted' check on the BuildContext. - use_build_context_synchronously
+   info - orders_screen.dart:5187:47 - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check. Guard a 'State.context' use with a 'mounted' check on the State, and other BuildContext use with a 'mounted' check on the BuildContext. - use_build_context_synchronously
+   info - orders_screen.dart:5295:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:5341:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:5368:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:5424:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:5430:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:5455:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:5982:11 - Use a function declaration rather than a variable assignment to bind a function to a name. Try rewriting the closure assignment as a function declaration. - prefer_function_declarations_over_variables
+   info - orders_screen.dart:6007:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6060:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6066:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6069:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6070:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6077:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6086:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6098:57 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:6102:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6105:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6109:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6113:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6195:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:6222:9 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:6228:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6231:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6235:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6239:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6289:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6301:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6305:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6323:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6327:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6336:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6341:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6467:50 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:6486:31 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:6489:31 - Statements in an if should be enclosed in a block. Try wrapping the statement in a block. - curly_braces_in_flow_control_structures
+   info - orders_screen.dart:6490:33 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:6495:50 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:6503:27 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:6504:48 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:7013:21 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - orders_screen.dart:7219:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:7248:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:7252:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:7280:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:7820:47 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:7850:52 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8001:48 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8004:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8024:60 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8044:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8301:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:8302:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:8303:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:8304:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:8307:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:8308:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:8309:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - orders_screen.dart:8316:54 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8389:54 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8446:64 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8644:55 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8767:49 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8768:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8769:55 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8775:51 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8776:61 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:8777:57 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:9075:34 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - orders_screen.dart:9078:36 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:28:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - package_product_screen.dart:227:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:231:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:233:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:241:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:242:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:249:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:261:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:263:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:271:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:272:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:279:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:289:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:291:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:299:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:300:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:309:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:321:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:323:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:331:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:332:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:339:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:349:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:351:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:359:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:360:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:891:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1263:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1326:45 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1367:22 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1369:41 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1397:23 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1411:42 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1478:46 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1684:45 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:1855:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:2107:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:2203:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - package_product_screen.dart:2395:50 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - package_product_screen.dart:2478:7 - The 'if' statement could be replaced by a null-aware assignment. Try using the '??=' operator to conditionally assign a value. - prefer_conditional_assignment
+   info - payment_method_picker_screen.dart:152:37 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - payment_method_picker_screen.dart:249:22 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - payment_method_picker_screen.dart:251:26 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - payment_method_picker_screen.dart:269:36 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - payment_method_picker_screen.dart:280:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - preorder_screen.dart:38:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - preorder_screen.dart:56:8 - The private field _isShowSkuEnabled could be 'final'. Try making the field 'final'. - prefer_final_fields
+   info - preorder_screen.dart:169:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:171:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:181:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:198:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:202:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:206:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:216:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:218:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:226:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:231:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:235:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:330:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:341:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1215:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1241:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1245:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1252:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1254:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1258:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1307:9 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:1320:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1330:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1335:11 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:1345:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1353:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1363:9 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:1460:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1534:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1604:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1698:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1747:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1802:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1825:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1832:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1879:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1909:19 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1915:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1938:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:1978:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen.dart:2884:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:2885:22 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:2890:30 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:2926:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:2927:22 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:2932:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen.dart:3590:20 - Unnecessary use of 'toList' in a spread. Try removing the invocation of 'toList'. - unnecessary_to_list_in_spreads
+   info - preorder_screen_styled.dart:62:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - preorder_screen_styled.dart:80:8 - The private field _isShowSkuEnabled could be 'final'. Try making the field 'final'. - prefer_final_fields
+   info - preorder_screen_styled.dart:193:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:195:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:205:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:222:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:226:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:230:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:240:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:242:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:250:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:255:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:259:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:354:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:365:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1281:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1307:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1311:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1318:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1320:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1324:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1373:9 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:1386:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1396:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1401:11 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:1411:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1419:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1429:9 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:1526:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1600:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1670:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1764:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1813:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1867:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1890:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1897:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1944:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1974:19 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:1980:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:2003:17 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:2043:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - preorder_screen_styled.dart:2947:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:2948:22 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:2953:30 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:2989:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:2990:22 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:2995:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - preorder_screen_styled.dart:3641:20 - Unnecessary use of 'toList' in a spread. Try removing the invocation of 'toList'. - unnecessary_to_list_in_spreads
+   info - product_details_screen.dart:46:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - product_details_screen.dart:82:37 - The private field _selectedPresentationsByProduct could be 'final'. Try making the field 'final'. - prefer_final_fields
+   info - product_details_screen.dart:389:17 - Use the null-aware operator '?.' rather than an explicit 'null' comparison. Try using '?.'. - prefer_null_aware_operators
+   info - product_details_screen.dart:424:21 - 'value' is deprecated and shouldn't be used. Use initialValue instead. This will set the initial value for the form field. This feature was deprecated after v3.33.0-1.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:574:41 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:587:30 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:589:49 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:623:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:672:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:673:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:674:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:692:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:698:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:722:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:748:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:757:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:784:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:785:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:788:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:792:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:813:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:857:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:866:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:869:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:873:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:881:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:919:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:920:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:1076:9 - Statements in an if should be enclosed in a block. Try wrapping the statement in a block. - curly_braces_in_flow_control_structures
+   info - product_details_screen.dart:1083:39 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:1084:38 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2294:46 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2295:45 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2302:49 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2305:34 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2457:44 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2474:43 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2479:45 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2522:53 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:2655:40 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:3066:41 - Unnecessary braces in a string interpolation. Try removing the braces. - unnecessary_brace_in_string_interps
+   info - product_details_screen.dart:3261:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:3263:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:3325:36 - 'red' is deprecated and shouldn't be used. Use (*.r * 255.0).round().clamp(0, 255). Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:3326:38 - 'green' is deprecated and shouldn't be used. Use (*.g * 255.0).round().clamp(0, 255). Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:3327:37 - 'blue' is deprecated and shouldn't be used. Use (*.b * 255.0).round().clamp(0, 255). Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - product_details_screen.dart:3828:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:3832:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:3836:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:3903:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:3935:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - product_details_screen.dart:4023:13 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - product_details_screen.dart:4163:30 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - product_details_screen.dart:4226:23 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - product_details_screen.dart:4229:30 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - product_details_screen.dart:4245:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - products_screen.dart:55:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - products_screen.dart:140:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:158:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:207:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:271:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:279:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:284:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:285:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:289:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:307:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:471:51 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:503:57 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:559:37 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:572:49 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:658:59 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:661:33 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:772:50 - 'RawKeyEvent' is deprecated and shouldn't be used. Use KeyEvent instead. This feature was deprecated after v3.18.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:777:19 - 'RawKeyDownEvent' is deprecated and shouldn't be used. Use KeyDownEvent instead. This feature was deprecated after v3.18.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:908:7 - 'cacheExtent' is deprecated and shouldn't be used. Use scrollCacheExtent instead. This feature was deprecated after v3.41.0-0.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:961:7 - 'onKey' is deprecated and shouldn't be used. Use onKeyEvent instead. This feature was deprecated after v3.18.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - products_screen.dart:1102:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:1120:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - products_screen.dart:1180:41 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:32:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - settings_screen.dart:57:8 - The private field _isFluidModeEnabled could be 'final'. Try making the field 'final'. - prefer_final_fields
+   info - settings_screen.dart:132:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:139:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:183:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:194:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:215:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:235:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:240:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:242:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:245:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:271:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:273:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:299:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:311:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:337:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:345:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:358:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:382:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:450:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:458:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:467:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:469:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:492:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:500:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:504:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:643:26 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:664:26 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:685:26 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:705:26 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:727:26 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:749:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:823:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:831:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:837:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:985:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:1006:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:1059:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:1070:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:1656:9 - 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:1685:9 - 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:1704:9 - 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:1787:9 - 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:1828:9 - 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:1847:9 - 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:1873:17 - 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:1909:17 - 'activeColor' is deprecated and shouldn't be used. Use activeThumbColor instead. This feature was deprecated after v3.31.0-2.0.pre. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - settings_screen.dart:2335:25 - Unnecessary use of string interpolation. Try replacing the string literal with the variable name. - unnecessary_string_interpolations
+   info - settings_screen.dart:2528:28 - Unnecessary 'const' keyword. Try removing the keyword. - unnecessary_const
+   info - settings_screen.dart:2567:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:2575:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:2577:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:2584:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:2586:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:2594:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:2596:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:2607:30 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:2619:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:2686:44 - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check. Guard a 'State.context' use with a 'mounted' check on the State, and other BuildContext use with a 'mounted' check on the BuildContext. - use_build_context_synchronously
+   info - settings_screen.dart:2695:21 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:3557:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:3594:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:3596:28 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - settings_screen.dart:4157:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - settings_screen.dart:4166:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - shift_workers_screen.dart:3:8 - The imported package 'intl' isn't a dependency of the importing package. Try adding a dependency for 'intl' in the 'pubspec.yaml' file. - depend_on_referenced_packages
+   info - shift_workers_screen.dart:11:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - shift_workers_screen.dart:77:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - shift_workers_screen.dart:105:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - shift_workers_screen.dart:279:44 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - shift_workers_screen.dart:392:55 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - shift_workers_screen.dart:425:62 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - shift_workers_screen.dart:616:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - shift_workers_screen.dart:701:9 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - splash_screen.dart:48:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:51:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:106:15 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:117:24 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - splash_screen.dart:121:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:126:22 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - splash_screen.dart:147:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:183:24 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - splash_screen.dart:187:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:192:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:199:22 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - splash_screen.dart:212:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:216:24 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - splash_screen.dart:221:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:247:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:251:22 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - splash_screen.dart:259:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:266:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:271:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:278:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:285:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:290:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:295:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:308:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:314:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:323:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:327:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:330:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:346:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:350:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:421:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:429:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:431:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:438:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:440:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:448:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:450:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:475:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:540:44 - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check. Guard a 'State.context' use with a 'mounted' check on the State, and other BuildContext use with a 'mounted' check on the BuildContext. - use_build_context_synchronously
+   info - splash_screen.dart:549:21 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - splash_screen.dart:568:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - subscription_detail_screen.dart:3:8 - The imported package 'intl' isn't a dependency of the importing package. Try adding a dependency for 'intl' in the 'pubspec.yaml' file. - depend_on_referenced_packages
+   info - subscription_detail_screen.dart:55:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - subscription_detail_screen.dart:69:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - subscription_detail_screen.dart:73:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - subscription_detail_screen.dart:80:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - subscription_detail_screen.dart:227:44 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - subscription_detail_screen.dart:229:63 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - subscription_detail_screen.dart:479:18 - Unnecessary use of 'toList' in a spread. Try removing the invocation of 'toList'. - unnecessary_to_list_in_spreads
+   info - subscription_detail_screen.dart:536:61 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - subscription_detail_screen.dart:654:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - subscription_detail_screen.dart:685:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - subscription_detail_screen.dart:717:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:26:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - venta_total_screen.dart:378:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:401:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:407:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:437:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:438:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:448:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:454:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:458:13 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:500:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:501:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:502:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:503:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:504:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:505:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:506:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:510:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:517:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:562:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:567:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:604:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:605:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:606:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:607:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:609:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:621:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:655:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:660:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:664:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:899:48 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - venta_total_screen.dart:952:28 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - venta_total_screen.dart:1007:30 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - venta_total_screen.dart:1053:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1054:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1055:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1056:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1057:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1074:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1075:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1076:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1085:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1086:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1114:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1115:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1150:46 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - venta_total_screen.dart:1268:52 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - venta_total_screen.dart:1454:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1455:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1459:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1479:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1480:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1481:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1482:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1485:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1486:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1537:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1539:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1599:5 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1724:43 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - venta_total_screen.dart:1871:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1880:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1882:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1886:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1888:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1893:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1953:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1965:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:1976:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2003:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2009:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2013:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2025:70 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - venta_total_screen.dart:2030:9 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - venta_total_screen.dart:2048:23 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - venta_total_screen.dart:2058:21 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - venta_total_screen.dart:2078:21 - Don't use 'BuildContext's across async gaps. Try rewriting the code to not use the 'BuildContext', or guard the use with a 'mounted' check. - use_build_context_synchronously
+   info - venta_total_screen.dart:2415:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2429:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2430:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2468:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2469:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2470:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2471:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2472:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2473:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2474:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2477:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2478:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2479:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2480:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2487:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2488:11 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2491:9 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2495:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2503:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2533:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2534:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2535:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2536:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2537:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2538:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - venta_total_screen.dart:2542:7 - Don't invoke 'print' in production code. Try using a logging framework. - avoid_print
+   info - wifi_printers_screen.dart:6:9 - Parameter 'key' could be a super parameter. Trying converting 'key' to a super parameter. - use_super_parameters
+   info - wifi_printers_screen.dart:383:53 - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+
+1104 issues found.

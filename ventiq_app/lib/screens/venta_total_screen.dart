@@ -133,16 +133,15 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
 
       if (!isCompletedOrOffline) continue;
 
-      total += order.total;
       productos += order.items.fold<int>(
         0,
         (sum, item) => sum + item.cantidad.toInt(),
       );
 
+      final pagos = order.pagos ?? const [];
       double clasificadoCup = 0.0;
-      final pagos = order.pagos;
 
-      if (pagos != null && pagos.isNotEmpty) {
+      if (pagos.isNotEmpty) {
         for (final raw in pagos) {
           final pago = PriceUtils.asPaymentMap(raw);
           if (pago == null) continue;
@@ -195,6 +194,9 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
           _acumular(efectivoPorDivisa, clave: divisa, monto: montoSinClasificar);
         }
       }
+      // En producto-v1 el total escalar puede ser 0: el equivalente sale del
+      // pago de la venta guardado, no de la selección de cada producto.
+      total += order.total > 0.01 ? order.total : clasificadoCup;
     }
 
     return (

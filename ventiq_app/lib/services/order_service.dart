@@ -1120,6 +1120,19 @@ class OrderService extends ChangeNotifier {
     };
   }
 
+  /// Deja en memoria el pago de la venta, incluidos los importes 0.
+  void recordarPagos(Order order, List<Map<String, dynamic>> payments) {
+    final index = _orders.indexWhere(
+      (o) =>
+          o.id == order.id ||
+          (order.operationId != null && o.operationId == order.operationId),
+    );
+    if (index < 0) return;
+    _orders[index] = _orders[index].copyWith(pagos: payments);
+    if (_currentOrder?.id == order.id) _currentOrder = _orders[index];
+    notifyListeners();
+  }
+
   // Actualizar método de pago de un item
   void updateItemPaymentMethod(String itemId, PaymentMethod? paymentMethod) {
     if (_currentOrder == null) return;
@@ -1594,6 +1607,10 @@ class OrderService extends ChangeNotifier {
   /// `es_pagada` en el servidor; para órdenes locales/offline lo deduce del
   /// desglose de pagos guardado (id_medio_pago sentinel 998).
   Future<bool> isVentaPendienteDePago(Order order) async {
+    if (order.versionMonetaria == ProductCurrencySeleccion.version) {
+      return order.items.any((item) =>
+          item.cantidad > 0 && item.seleccion?.tipoCobro == 'pendiente');
+    }
     final operationId = order.operationId;
     final userPrefs = UserPreferencesService();
     final useLocal = await userPrefs.shouldUseLocalData();
@@ -2415,7 +2432,10 @@ class OrderService extends ChangeNotifier {
         print(
           '📅 Órdenes del turno abierto: ${filtered.length}/${response.length}',
         );
-        _transformSupabaseToOrders(filtered);
+        _transformSupabaseToOrders(
+          filtered,
+          await UserPreferencesService().mapaPagosVenta(),
+        );
       } else {
         _orders.clear();
       }
@@ -2526,7 +2546,10 @@ class OrderService extends ChangeNotifier {
       final ordersData = List<dynamic>.from(offlineData['orders'] as List);
       final filtered = _filterRawOrdersToOpenTurno(ordersData, turnoAbierto);
       if (filtered.isNotEmpty) {
-        _transformSupabaseToOrders(filtered);
+        _transformSupabaseToOrders(
+          filtered,
+          await UserPreferencesService().mapaPagosVenta(),
+        );
       }
     }
     final cachedOrders = List<Order>.from(_orders);
@@ -2577,7 +2600,10 @@ class OrderService extends ChangeNotifier {
               List<dynamic>.from(response),
               turnoAbierto,
             );
-            _transformSupabaseToOrders(filtered);
+            _transformSupabaseToOrders(
+              filtered,
+              await UserPreferencesService().mapaPagosVenta(),
+            );
             serverOrders = List<Order>.from(_orders);
           }
         }
@@ -2623,7 +2649,10 @@ class OrderService extends ChangeNotifier {
         '📅 Cache local filtrado al turno: ${filtered.length}/${ordersData.length}',
       );
       if (filtered.isNotEmpty) {
-        _transformSupabaseToOrders(filtered);
+        _transformSupabaseToOrders(
+          filtered,
+          await UserPreferencesService().mapaPagosVenta(),
+        );
       }
     }
 
@@ -2702,7 +2731,10 @@ class OrderService extends ChangeNotifier {
       // construya entidades Order completas, copiamos el resultado y restauramos
       // la lista original. Así reutilizamos toda la lógica sin duplicarla.
       final List<Order> snapshot = List<Order>.from(_orders);
-      _transformSupabaseToOrders(response);
+      _transformSupabaseToOrders(
+        response,
+        await UserPreferencesService().mapaPagosVenta(),
+      );
       final List<Order> result = List<Order>.from(_orders);
       _orders
         ..clear()
@@ -2739,7 +2771,10 @@ class OrderService extends ChangeNotifier {
   }
 
   // Transformar datos de Supabase al modelo Order existente
-  void _transformSupabaseToOrders(List<dynamic> supabaseOrders) {
+  void _transformSupabaseToOrders(
+    List<dynamic> supabaseOrders, [
+    Map<String, dynamic> pagosGuardados = const {},
+  ]) {
     try {
       print('=== TRANSFORMANDO ORDENES DE SUPABASE ===');
       print('Órdenes recibidas: ${supabaseOrders.length}');
@@ -2767,6 +2802,9 @@ class OrderService extends ChangeNotifier {
           Map<String, Map<String, dynamic>> groupedItems = {};
 
           for (var item in items) {
+            if (detalles['version_monetaria'] == 'producto-v1' &&
+                num.tryParse('${item['cantidad']}') == 0)
+              continue;
             final key = claveLineaServidor(Map<String, dynamic>.from(item));
 
             if (!groupedItems.containsKey(key)) {
@@ -2826,7 +2864,7 @@ class OrderService extends ChangeNotifier {
               esServicio: false, // Default value for order items
               categoria: 'General',
               descripcion: item['descripcion'] ?? item['presentacion'] ?? '',
-              foto: null,
+              foto: item['imagen'] ?? item['foto'],
             );
 
             // Crear variante si existe
@@ -2992,12 +3030,38 @@ class OrderService extends ChangeNotifier {
           mesaNumero = mesaData['numero']?.toString();
         }
 
-        // Orden v1 solo si la operacion viene versionada y cada linea
-        // conserva su seleccion; si falta una, queda como legacy.
+        // La version de la operacion no depende de que la lectura de las
+        // selecciones este completa; una lectura parcial nunca es legacy.
         final esV1 =
-            supabaseOrder['detalles']?['version_monetaria'] == 'producto-v1' &&
-            orderItems.isNotEmpty &&
-            orderItems.every((it) => it.seleccion != null);
+            supabaseOrder['detalles']?['version_monetaria'] == 'producto-v1';
+        var pagos = PriceUtils.normalizePayments(
+          supabaseOrder['detalles']?['pagos'],
+        );
+        // Sin cobro recibido, el desglose es el pago de la venta guardado al
+        // generarla. No se reconstruye desde el medio de cada producto.
+        if (pagos.isEmpty && pagosGuardados.isNotEmpty) {
+          final uuid =
+              supabaseOrder['client_uuid']?.toString() ??
+              (supabaseOrder['detalles'] is Map
+                  ? supabaseOrder['detalles']['client_uuid']?.toString()
+                  : null);
+          pagos = UserPreferencesService.pagosDeMapa(
+            pagosGuardados,
+            orderId:
+                supabaseOrder['id_operacion'] == null
+                    ? null
+                    : 'ORD-${supabaseOrder['id_operacion']}',
+            operationId:
+                supabaseOrder['id_operacion'] is int
+                    ? supabaseOrder['id_operacion'] as int
+                    : (supabaseOrder['id_operacion'] is num
+                        ? (supabaseOrder['id_operacion'] as num).toInt()
+                        : int.tryParse(
+                          '${supabaseOrder['id_operacion'] ?? ''}',
+                        )),
+            clientUuid: uuid,
+          );
+        }
 
         // Crear orden desde los datos de Supabase
         final order = Order(
@@ -3012,9 +3076,7 @@ class OrderService extends ChangeNotifier {
           paymentMethod: 'Efectivo', // Valor por defecto
           notas: supabaseOrder['observaciones'] ?? '',
           operationId: supabaseOrder['id_operacion'],
-          pagos: PriceUtils.normalizePayments(
-            supabaseOrder['detalles']?['pagos'],
-          ),
+          pagos: pagos,
           descuento: descuento,
           sellerName: supabaseOrder['usuario_nombre']?.toString(),
           tpvName: supabaseOrder['tpv_nombre']?.toString(),
@@ -3092,26 +3154,32 @@ class OrderService extends ChangeNotifier {
         }
         // Crear items de la orden
         final items =
-            (orderData['items'] as List<dynamic>).map((itemData) {
-              // Crear producto básico
-              final product = Product(
-                id: itemData['id_producto'] as int,
-                denominacion: itemData['denominacion'] as String,
-                precio: (itemData['precio_unitario'] as num).toDouble(),
-                cantidad: (itemData['cantidad'] as num).toDouble(),
-                esRefrigerado: false,
-                esFragil: false,
-                esPeligroso: false,
-                esVendible: true,
-                esComprable: true,
-                esInventariable: true,
-                esPorLotes: false,
-                esElaborado: itemData['es_elaborado'] == true,
-                esServicio: itemData['es_servicio'] == true,
-                categoria: 'General',
-                descripcion: null,
-                foto: null,
-              );
+            (orderData['items'] as List<dynamic>)
+                .where(
+                  (itemData) =>
+                      orderData['version_monetaria'] != 'producto-v1' ||
+                      num.tryParse('${itemData['cantidad']}') != 0,
+                )
+                .map((itemData) {
+                  // Crear producto básico
+                  final product = Product(
+                    id: itemData['id_producto'] as int,
+                    denominacion: itemData['denominacion'] as String,
+                    precio: (itemData['precio_unitario'] as num).toDouble(),
+                    cantidad: (itemData['cantidad'] as num).toDouble(),
+                    esRefrigerado: false,
+                    esFragil: false,
+                    esPeligroso: false,
+                    esVendible: true,
+                    esComprable: true,
+                    esInventariable: true,
+                    esPorLotes: false,
+                    esElaborado: itemData['es_elaborado'] == true,
+                    esServicio: itemData['es_servicio'] == true,
+                    categoria: 'General',
+                    descripcion: null,
+                    foto: itemData['imagen'] ?? itemData['foto'],
+                  );
 
               // Extraer ubicación del almacén desde inventory_metadata
               final inventoryMetadata =
@@ -3144,61 +3212,56 @@ class OrderService extends ChangeNotifier {
                 }
               }
 
-              // En lineas v1 el unitario debe ser el neto nativo de su moneda
-              // (los importes CUP/USD no se mezclan en `subtotal`).
-              double? precioNativo;
-              if (seleccion != null) {
-                final bruto = double.tryParse(seleccion.precioUnitarioNativo);
-                final manual = double.tryParse(seleccion.descuentoManualUnitario);
-                if (bruto != null) {
-                  precioNativo = bruto - (manual ?? 0);
-                }
-              }
-              // El medio de pago elegido en el checkout: sin él el detalle
-              // offline no sabe cómo se cobró la línea.
-              final idMedioLinea =
-                  (itemData['id_medio_pago'] as num?)?.toInt() ??
-                  seleccion?.idMedioPago;
-              PaymentMethod? medioLinea;
-              if (idMedioLinea != null) {
-                final nombreMedio = nombresOrden[idMedioLinea];
-                if (nombreMedio != null) {
-                  medioLinea = PaymentMethod(
-                    id: idMedioLinea,
-                    denominacion: nombreMedio,
-                    esDigital: itemData['medio_pago_es_digital'] == true,
-                    esEfectivo:
-                        itemData['medio_pago_es_efectivo'] == true ||
-                        idMedioLinea == 1,
-                    esActivo: true,
+                  // En lineas v1 el unitario debe ser el neto nativo de su moneda
+                  // (los importes CUP/USD no se mezclan en `subtotal`).
+                  double? precioNativo;
+                  if (seleccion != null) {
+                    final bruto = double.tryParse(seleccion.precioUnitarioNativo);
+                    final manual = double.tryParse(seleccion.descuentoManualUnitario);
+                    if (bruto != null) {
+                      precioNativo = bruto - (manual ?? 0);
+                    }
+                  }
+                  // El medio de pago elegido en el checkout: sin él el detalle
+                  // offline no sabe cómo se cobró la línea.
+                  final idMedioLinea =
+                      (itemData['id_medio_pago'] as num?)?.toInt() ?? seleccion?.idMedioPago;
+                  PaymentMethod? medioLinea;
+                  if (idMedioLinea != null) {
+                    final nombreMedio = nombresOrden[idMedioLinea];
+                    if (nombreMedio != null) {
+                      medioLinea = PaymentMethod(
+                        id: idMedioLinea,
+                        denominacion: nombreMedio,
+                        esDigital: itemData['medio_pago_es_digital'] == true,
+                        esEfectivo: itemData['medio_pago_es_efectivo'] == true || idMedioLinea == 1,
+                        esActivo: true,
+                      );
+                    }
+                  }
+                  // Crear OrderItem
+                  return OrderItem(
+                    id: '${orderData['id']}_${itemData['id_producto']}',
+                    producto: product,
+                    variante: null,
+                    cantidad: (itemData['cantidad'] as num).toDouble(),
+                    precioUnitario:
+                        precioNativo ?? (itemData['precio_unitario'] as num?)?.toDouble() ?? 0.0,
+                    ubicacionAlmacen: ubicacionAlmacen,
+                    inventoryData: inventoryMetadata,
+                    paymentMethod: medioLinea,
+                    ingredientes: ingredientes,
+                    seleccion: seleccion,
+                    // FASE 4: reconstruir la presentación al releer la orden
+                    // pendiente. Sin esto, `cantidadFormateada` y
+                    // `equivalenteBase` mienten en el resumen de cierre de una
+                    // orden que quedó guardada offline.
+                    idPresentacion: (itemData['id_presentacion'] as num?)?.toInt(),
+                    presentacionNombre: itemData['presentacion_nombre'] as String?,
+                    presentacionFactor: (itemData['presentacion_factor'] as num?)?.toDouble(),
                   );
-                }
-              }
-              // Crear OrderItem
-              return OrderItem(
-                id: '${orderData['id']}_${itemData['id_producto']}',
-                producto: product,
-                variante: null,
-                cantidad: (itemData['cantidad'] as num).toDouble(),
-                precioUnitario:
-                    precioNativo ??
-                    (itemData['precio_unitario'] as num?)?.toDouble() ??
-                    0.0,
-                ubicacionAlmacen: ubicacionAlmacen,
-                inventoryData: inventoryMetadata,
-                paymentMethod: medioLinea,
-                ingredientes: ingredientes,
-                seleccion: seleccion,
-                // FASE 4: reconstruir la presentación al releer la orden
-                // pendiente. Sin esto, `cantidadFormateada` y
-                // `equivalenteBase` mienten en el resumen de cierre de una
-                // orden que quedó guardada offline.
-                idPresentacion: (itemData['id_presentacion'] as num?)?.toInt(),
-                presentacionNombre: itemData['presentacion_nombre'] as String?,
-                presentacionFactor:
-                    (itemData['presentacion_factor'] as num?)?.toDouble(),
-              );
-            }).toList();
+                })
+                .toList();
 
         // Determinar estado almacenado (si existe) para no sobreescribirlo.
         // Si la orden YA fue sincronizada con el servidor pero su estado seguía
@@ -3237,27 +3300,6 @@ class OrderService extends ChangeNotifier {
             items.isNotEmpty &&
             items.every((it) => it.seleccion != null);
 
-        // Una pendiente v1 no guarda desglose_pagos: el cobro se deriva de las
-        // líneas, igual que al sincronizar. Se reconstruye por (medio, moneda)
-        // para que el detalle offline desglose igual que el online.
-        final pagosV1 =
-            esV1
-                ? CheckoutV1.agrupar(
-                  VentaV1Lineas.desdeMapas([
-                    for (final it in items) it.seleccion!.toJson(),
-                  ]),
-                ).map(
-                  (g) => <String, dynamic>{
-                    'id_medio_pago': g.medio,
-                    if (nombresOrden[g.medio] != null)
-                      'denominacion': nombresOrden[g.medio],
-                    'moneda': g.moneda,
-                    'monto': double.tryParse(g.neto) ?? 0.0,
-                    'monto_cup_equivalente': double.tryParse(g.cup) ?? 0.0,
-                  },
-                ).toList()
-                : const <Map<String, dynamic>>[];
-
         final order = Order(
           id: displayId.isNotEmpty ? displayId : localId,
           fechaCreacion: DateTime.parse(orderData['fecha_creacion'] as String),
@@ -3274,12 +3316,9 @@ class OrderService extends ChangeNotifier {
           operationId: opId,
           versionMonetaria: esV1 ? ProductCurrencySeleccion.version : null,
           clientUuid: orderData['client_uuid']?.toString(),
-          pagos:
-              esV1
-                  ? pagosV1
-                  : PriceUtils.normalizePayments(
-                    orderData['pagos'] ?? orderData['desglose_pagos'],
-                  ),
+          pagos: PriceUtils.normalizePayments(
+            orderData['pagos'] ?? orderData['desglose_pagos'],
+          ),
         );
 
         _orders.add(order);
@@ -3557,6 +3596,77 @@ class OrderService extends ChangeNotifier {
   }
 
   // ==================== EDICIÓN DE ÓRDENES PENDIENTES ====================
+
+  Future<Map<int, String>> loadOrderProductPhotos(
+    Iterable<int> productIds, {
+    UserPreferencesService? preferences,
+  }) async {
+    final ids = productIds.toSet();
+    final photos = <int, String>{};
+    if (ids.isEmpty) return photos;
+    final prefs = preferences ?? UserPreferencesService();
+    final offline = await prefs.getOfflineData();
+    final products = offline?['products'];
+    if (products is Map) {
+      for (final category in products.values.whereType<List>()) {
+        for (final product in category.whereType<Map>()) {
+          final id = int.tryParse('${product['id']}');
+          final photo = product['foto']?.toString().trim();
+          if (id != null && ids.contains(id) && photo != null && photo.isNotEmpty) {
+            photos[id] = photo;
+          }
+        }
+      }
+    }
+    if (!await prefs.shouldUseLocalData()) {
+      final missing = ids.difference(photos.keys.toSet());
+      if (missing.isNotEmpty) {
+        try {
+          final rows = await Supabase.instance.client
+              .from('app_dat_producto')
+              .select('id, imagen')
+              .inFilter('id', missing.toList());
+          for (final row in rows) {
+            final id = (row['id'] as num).toInt();
+            final photo = row['imagen']?.toString().trim();
+            if (photo != null && photo.isNotEmpty) {
+              photos.putIfAbsent(id, () => photo);
+            }
+          }
+        } catch (e) {
+          debugPrint('No se pudieron cargar imágenes de la orden: $e');
+        }
+      }
+    }
+    return photos;
+  }
+
+  Future<Map<String, dynamic>> editPendingOrderV1(Map<String, dynamic> request) async {
+    if (request['version_monetaria'] != 'producto-v1') {
+      return {'success': false, 'error': 'La edición requiere una orden producto-v1.'};
+    }
+    try {
+      final response = await Supabase.instance.client.rpc(
+        'fn_m01_editar_orden_pendiente_v1',
+        params: {'p_solicitud': request},
+      );
+      final result = Map<String, dynamic>.from(response as Map);
+      return {
+        ...result,
+        'success': result['status'] == 'success',
+        if (result['status'] != 'success')
+          'error': result['message'] ?? 'No se pudo editar la orden.',
+      };
+    } catch (error) {
+      return {
+        'success': false,
+        'error':
+            _isRpcUnavailable(error, 'fn_m01_editar_orden_pendiente_v1')
+                ? 'Falta desplegar la edición producto-v1 en el servidor. No se usó la edición anterior.'
+                : error.toString(),
+      };
+    }
+  }
 
   Future<Map<String, dynamic>> editPendingOrderV2({
     required int operationId,

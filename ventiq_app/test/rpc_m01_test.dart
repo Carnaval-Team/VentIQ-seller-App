@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:ventiq_app/services/rpc_m01.dart';
+import 'package:ventiq_app/services/order_service.dart';
 
 String _src(String path) =>
     File(path).readAsStringSync().replaceAll('\r\n', '\n');
@@ -100,6 +101,66 @@ void main() {
         throwsA(isA<PostgrestException>()),
       );
       expect(rpcs(), ['fn_x_m01']);
+    });
+
+    test('edición v1 conserva el mismo UUID y payload al reintentar', () async {
+      final request = <String, dynamic>{
+        'accion': 'editar',
+        'version_monetaria': 'producto-v1',
+        'id_operacion': '123',
+        'client_uuid': 'intento-estable',
+        'base': [],
+        'operaciones': [],
+      };
+      final service = OrderService();
+      expect((await service.editPendingOrderV1(request))['success'], isTrue);
+      expect((await service.editPendingOrderV1(request))['success'], isTrue);
+      expect(rpcs(), [
+        'fn_m01_editar_orden_pendiente_v1',
+        'fn_m01_editar_orden_pendiente_v1',
+      ]);
+      expect(requests.first.body, requests.last.body);
+      expect(jsonDecode(requests.first.body)['p_solicitud'], request);
+    });
+
+    test('edición v1 ausente no cae a RPCs de edición anteriores', () async {
+      errores['fn_m01_editar_orden_pendiente_v1'] = (
+        404,
+        'PGRST202',
+        'Could not find fn_m01_editar_orden_pendiente_v1',
+      );
+      final result = await OrderService().editPendingOrderV1({
+        'version_monetaria': 'producto-v1',
+      });
+      expect(result['success'], isFalse);
+      expect(result['error'], contains('Falta desplegar'));
+      expect(rpcs(), ['fn_m01_editar_orden_pendiente_v1']);
+    });
+
+    test(
+      'un rechazo de permisos de edición v1 no intenta otro camino',
+      () async {
+        errores['fn_m01_editar_orden_pendiente_v1'] = (
+          403,
+          '42501',
+          'Solicitud no autorizada',
+        );
+        final result = await OrderService().editPendingOrderV1({
+          'version_monetaria': 'producto-v1',
+        });
+        expect(result['success'], isFalse);
+        expect(rpcs(), ['fn_m01_editar_orden_pendiente_v1']);
+      },
+    );
+
+    test('la ruta v1 no envía una orden antigua al servidor', () async {
+      expect(
+        (await OrderService().editPendingOrderV1({
+          'version_monetaria': 'legacy',
+        }))['success'],
+        isFalse,
+      );
+      expect(rpcs(), isEmpty);
     });
 
     test('si faltan ambos se propaga el error del nombre antiguo', () async {

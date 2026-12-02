@@ -18,7 +18,7 @@ BEGIN
     END IF;
     IF to_regprocedure('public.fn_m01_validar_linea_v1(jsonb)') IS NULL
        OR to_regprocedure('public.fn_m01_validar_constancia_politica(bigint,bigint,text,bigint,jsonb)') IS NULL
-       OR to_regprocedure('public.fn_descontar_venta_enrutada_v2(bigint,numeric,bigint,bigint,integer,boolean)') IS NULL
+       OR to_regprocedure('public.fn_descontar_venta_enrutada_v2(bigint,numeric,bigint,bigint,integer,boolean,jsonb)') IS NULL
        OR to_regprocedure('public.fn_cantidad_en_base(bigint,numeric)') IS NULL
        OR to_regclass('public.app_dat_operacion_offline_idempotencia') IS NULL THEN
         RAISE EXCEPTION 'Falta el validador, la constancia o el inventario de la venta';

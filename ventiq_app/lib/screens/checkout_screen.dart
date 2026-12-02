@@ -29,7 +29,6 @@ import '../utils/uuid_generator.dart';
 import '../utils/package_image_picker.dart' as web_picker;
 import '../widgets/checkout_amount_row.dart';
 import '../widgets/checkout_payment_lines_editor.dart';
-import '../widgets/checkout_v1_grupos.dart';
 import '../money/checkout_totales_moneda.dart';
 import '../money/ticket_v1.dart';
 import '../money/venta_v1_envio.dart';
@@ -654,10 +653,64 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     return breakdown;
   }
 
+  /// Pago inicial de una venta producto-v1: un renglón por medio y moneda.
+  /// El importe es el nativo de cada línea y el equivalente usa su tasa
+  /// guardada. No se aplasta todo el medio a una sola divisa.
+  List<Map<String, dynamic>> _lineasPagoV1() {
+    final grouped = <String, Map<String, dynamic>>{};
+    for (final item in widget.order.items) {
+      if (item.cantidad <= 0) continue;
+      final sel = item.seleccion;
+      final cobro = sel == null ? null : VentaV1Lineas.desdeMapa(sel.toJson());
+      final moneda = cobro?.moneda ?? sel?.monedaVenta ?? _monedaBase;
+      final pendiente = cobro?.pendiente == true || sel?.tipoCobro == 'pendiente';
+      final medio = pendiente ? 998 : (cobro?.medio ?? sel?.idMedioPago ?? item.paymentMethod?.id);
+      if (medio == null) continue;
+      final neto = cobro != null
+          ? (double.tryParse(cobro.neto) ?? 0)
+          : item.subtotal;
+      final cup = cobro != null
+          ? (double.tryParse(cobro.cup) ?? neto)
+          : item.subtotal;
+      final key = '$medio|$moneda';
+      final method = item.paymentMethod;
+      final line = grouped.putIfAbsent(key, () {
+        final tasa = moneda == _monedaBase || neto == 0 ? 1.0 : (cup / neto);
+        return {
+          'id_medio_pago': medio,
+          'denominacion': pendiente
+              ? 'Cuenta por cobrar'
+              : (method?.denominacion ?? 'Pago'),
+          'monto': 0.0,
+          'moneda': moneda,
+          'tasa_cambio': moneda == _monedaBase ? 1.0 : tasa,
+          if (moneda == 'USD') 'tasa_usd': tasa,
+          'monto_cup_equivalente': 0.0,
+          'es_digital': method?.esDigital ?? false,
+          'es_efectivo': !pendiente && (method?.esEfectivo ?? medio == 1),
+          'es_transferencia': method?.esTransferencia ?? false,
+        };
+      });
+      line['monto'] = (line['monto'] as double) + neto;
+      line['monto_cup_equivalente'] =
+          (line['monto_cup_equivalente'] as double) + cup;
+      if (moneda != _monedaBase) {
+        final monto = line['monto'] as double;
+        final eq = line['monto_cup_equivalente'] as double;
+        if (monto > 0) {
+          line['tasa_cambio'] = eq / monto;
+          if (moneda == 'USD') line['tasa_usd'] = eq / monto;
+        }
+      }
+    }
+    return grouped.values.toList();
+  }
+
   List<Map<String, dynamic>> get _currencyPaymentLines {
     if (_editedPaymentLines != null) {
       return _editedPaymentLines!.map((line) => Map<String, dynamic>.from(line)).toList();
     }
+    if (_esV1) return _lineasPagoV1();
     // La clave es (método, moneda), no solo el método: así el MISMO método
     // puede cobrarse en dos divisas distintas en la misma venta (decisión D1).
     final grouped = <String, Map<String, dynamic>>{};
@@ -889,21 +942,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   bool get _esV1 => widget.order.versionMonetaria == 'producto-v1';
 
-  List<GrupoCobro> get _gruposV1 {
-    return CheckoutV1.agrupar(
-      VentaV1Lineas.desdeMapas([
-        for (final item in widget.order.items)
-          if (item.seleccion != null) item.seleccion!.toJson(),
-      ]),
-    );
-  }
-
   Future<void> _editPaymentLines() async {
-    if (_esV1) {
-      _showErrorMessage('El cobro no se redistribuye. Vuelve al detalle.');
-      if (mounted) Navigator.of(context).pop();
-      return;
-    }
     setState(() => _loadingPaymentEditor = true);
     try {
       final offline = widget.order.isOfflineOrder ||
@@ -921,6 +960,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           : _divisasDisponibles;
       final rates = {for (final currency in currencies) currency: _tasaDe(currency)};
       final initial = _currencyPaymentLines;
+      if (_esV1) {
+        rates.addAll(TicketV1.tasasSnapshot(widget.order.items));
+      }
       if (methods.isEmpty || rates.isEmpty || initial.any((line) =>
           !rates.containsKey(PriceUtils.paymentCurrency(line)) ||
           !methods.any((m) => m.id == line['id_medio_pago']))) {
@@ -935,7 +977,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           initialPayments: initial,
           methods: methods,
           rates: rates,
-          totalCup: finalTotal,
+          totalCup: _esV1 ? _totalEquivalenteBase : finalTotal,
           onSave: (lines) => Navigator.pop(context, lines),
         )),
       );
@@ -953,9 +995,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _buildPaymentBreakdownSection() {
-    if (_esV1) {
-      return CheckoutV1Grupos(grupos: _gruposV1, onCambiar: _editPaymentLines);
-    }
+    if (_esV1) return _buildDesgloseV1();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -980,6 +1020,105 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ? null : _editPaymentLines,
           icon: const Icon(Icons.edit_outlined),
           label: Text(_loadingPaymentEditor ? 'Cargando medios de pago…' : 'Distribuir pagos'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDesgloseV1() {
+    final lines = _currencyPaymentLines;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: VentiqHomeTheme.card,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: VentiqHomeTheme.border),
+            boxShadow: VentiqHomeTheme.shadowCard,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Desglose de Pagos', style: VentiqHomeTheme.tituloSeccion),
+              const SizedBox(height: 12),
+              if (lines.isEmpty)
+                const Text(
+                  'Algunos productos no tienen método de pago asignado',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: VentiqHomeTheme.warning,
+                    fontWeight: FontWeight.w600,
+                  ),
+                )
+              else
+                for (final line in lines)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${line['denominacion']}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: VentiqHomeTheme.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          PriceUtils.formatPaymentAmount(line),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: VentiqHomeTheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              const SizedBox(height: 8),
+              const Divider(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Total por métodos de pago:',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: VentiqHomeTheme.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    _formatImportesPorMoneda(
+                      _importesPorMoneda(conDescuento: false),
+                    ),
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: VentiqHomeTheme.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        OutlinedButton.icon(
+          onPressed: _isProcessing || _isLoadingUsdRate || _loadingPaymentEditor
+              ? null
+              : _editPaymentLines,
+          icon: const Icon(Icons.edit_outlined),
+          label: Text(
+            _loadingPaymentEditor
+                ? 'Cargando medios de pago…'
+                : 'Distribuir pagos',
+          ),
         ),
       ],
     );
@@ -2008,20 +2147,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
 
-    // Las líneas con monto 0 no son un pago: un producto a precio 0 puede
-    // terminar una orden con total 0 y eso es válido (venta regalada).
-    final paymentLines = _esV1 ? <Map<String, dynamic>>[] : _currencyPaymentLines
-        .where((line) => PriceUtils.paymentAmount(line) > 0)
-        .toList();
+    // Un importe 0 es una línea del pago de la venta (no se descarta).
+    // El total asignado, sin contar esos ceros, tiene que cubrir la orden.
+    final paymentLines = _currencyPaymentLines;
+    final objetivo = _esV1 ? _totalEquivalenteBase : finalTotal;
     if (_isLoadingUsdRate || _loadingPaymentEditor) return;
-    if (!_esV1 && (paymentLines.any((line) {
+    final monedaInvalida = !_esV1 && paymentLines.any((line) {
       final currency = PriceUtils.paymentCurrency(line);
-      final amount = PriceUtils.paymentAmount(line);
-      return !amount.isFinite ||
-          !_divisasDisponibles.contains(currency) ||
+      return !_divisasDisponibles.contains(currency) ||
           (_monedaForzada != null && currency != _monedaForzada);
-    }) || (finalTotal > 0 && (paymentLines.isEmpty ||
-        (PriceUtils.paymentTotalCup(paymentLines) - finalTotal).abs() > 0.01)))) {
+    });
+    final importeInvalido = paymentLines.any((line) {
+      final amount = PriceUtils.paymentAmount(line);
+      return !amount.isFinite || amount < 0;
+    });
+    final noCuadra = objetivo > 0 && (paymentLines.isEmpty ||
+        (PriceUtils.paymentTotalCup(paymentLines) - objetivo).abs() > 0.01);
+    if (monedaInvalida || importeInvalido || noCuadra) {
       _showErrorMessage('Revisa el desglose: las monedas deben estar habilitadas y los pagos deben coincidir con el total.');
       return;
     }
@@ -2449,7 +2591,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ? _extraContactsController.text.trim()
                 : null,
         paymentMethod: 'Múltiples métodos',
-        pagos: _esV1 ? null : _currencyPaymentLines,
+        pagos: _currencyPaymentLines,
         idMesa: _mesaSeleccionada?.id,
         mesaNumero: _mesaSeleccionada?.numero,
       );
@@ -2466,6 +2608,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         final operationId = result['operationId'];
         if (operationId is int) {
           await _persistSmsConfirmation(operationId);
+          await _userPreferencesService.guardarPagosVenta(
+            orderId: 'ORD-$operationId',
+            operationId: operationId,
+            clientUuid: updatedOrder.clientUuid,
+            payments: _currencyPaymentLines
+                .map((line) => Map<String, dynamic>.from(line))
+                .toList(),
+          );
         }
 
         // Show success and navigate back
