@@ -37,6 +37,10 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - La factura PDF del cliente se genera mediante `OrdersScreen.buildCustomerInvoicePdf` sin consultas remotas: usa la orden persistida (incluidos ingredientes) y `getStorePrintInfo`. El login cachea también dirección, ubicación y teléfono; caché vacío permite generar sin esos datos opcionales. Verificación: `flutter test --no-pub test/customer_invoice_offline_test.dart test/home/app_compile_test.dart`.
 - En el admin, `especial` pertenece a `app_dat_categoria_tienda`, no a la subcategoría ni al nomenclador global de categorías. El diálogo combinado del alta de productos envía el valor a `ProductService.createCategoria`. Verificación desde `ventiq_admin_app`: `flutter test --no-pub test/add_product_category_special_test.dart test/app_compile_test.dart`.
 
+- En pendientes `producto-v1`, `es_pagada=false` no equivale a cuenta por cobrar: esa clasificación usa la selección explícita pendiente. El alta diferida (`fn_m01_registrar_orden_pendiente_v1`) no registra dinero; `cobro_diferido=true` se conserva en su solicitud original. Confirmar (`fn_m01_confirmar_orden_pendiente_v1`) cobra el total acumulado si no hubo abonos reales, o su diferencia si los hubo, y completa atómicamente. El sync no debe fabricar recibos desde las selecciones. Requiere `sql_updates/fn_m01_pendientes_cobro_al_confirmar_v1.sql` y cliente recompilado; la propuesta anterior de saldo queda sustituida. Las v1 anteriores sin evidencia requieren revisión, nunca reinterpretación automática de pagos. No asumir instalación en main ni degradar a confirmación legacy.
+- Ese cobro de saldo es solo online. Persistir solicitud/UUID antes de enviar y reutilizarlos si se pierde la respuesta, incluso si el detalle cacheado está incompleto; no solicitar dinero ni conteo de nuevo al reintentar. Para un cobro nuevo, una lectura v1 incompleta conserva su versión y bloquea hasta recargar. `BillCountDialog.expectedNativeCash` recibe solo el efectivo pendiente por moneda.
+- Verificación de edición/cobro pendiente desde `ventiq_app`: `flutter test --no-pub test/pending_order_edit_v1_test.dart test/pending_order_payment_v1_test.dart test/order_detail_payment_scroll_test.dart test/m01_r13_r16_sql_contract_test.dart test/bill_count_dialog_test.dart test/home/app_compile_test.dart`. El harness SQL ampliado debe probarse aparte en newa con ROLLBACK.
+
 ## Servicios e inventario
 
 - Al crear servicios o elaborados desde el admin, `crearInventarioInicialProducto` registra cantidad 1 en una zona por almacén de la tienda usando la presentación base. No duplicar por zona ni habilitar inventario si falla el guardado de la receta. El alta no exige stock de ingredientes ni los descuenta: la disponibilidad real se comprueba al crear la orden. Los productos físicos normales no reciben inventario artificial.
@@ -109,4 +113,17 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 ## Importación de productos desde Excel (Admin)
 
 - La categoría y la subcategoría son obligatorias en `ExcelImportScreen`; si la categoría solo tiene subcategorías ocultas se usan esas. `ExcelImportService` envía `id_subcategoria` a `bulk_import_productos_excel`, que la vincula en `app_dat_productos_subcategorias` si pertenece a `id_categoria` (si no viene, usa la primera subcategoría de la categoría). Los productos existentes no se modifican. Migración: `sql_updates/fix_bulk_import_subcategoria.sql`, que parte del cuerpo de main del 2026-11-30. No asumir que está desplegada.
+
+## Imágenes de productos en órdenes del TPV
+
+- `OrderService.loadOrderProductPhotos` reutiliza `getOfflineData()['products']` y consulta las imágenes faltantes en un lote de `app_dat_producto(id, imagen)` solo fuera de modo local. No hacer una consulta de detalle por cada línea ni crear otro catálogo offline. Las miniaturas muestran un marcador si no hay imagen o falla la carga; cachear la URL no garantiza que la imagen esté disponible sin conexión.
+- Verificación desde `ventiq_app`: `flutter test --no-pub test/order_product_summary_test.dart test/order_card_totals_test.dart test/offline_pending_order_detail_test.dart test/home/app_compile_test.dart`.
+- En pruebas nativas, `getOfflineData` lee SQLite, no el JSON legacy de SharedPreferences. Para pruebas unitarias de imágenes se inyecta `UserPreferencesService` mediante `preferences`.
+
+## Edición de pendientes producto-v1
+
+- La ruta v1 usa `PendingOrderEditV1` y `fn_m01_editar_orden_pendiente_v1`, sin fallback a la edición legacy. La ruta antigua se conserva para órdenes antiguas y tiendas con el flag apagado; no convierte órdenes ni aplica cobros nuevos implícitamente.
+- La edición de una orden sincronizada requiere conexión. Las líneas existentes usan sus snapshots; las añadidas tienen identidad, moneda, precio nativo, medio y tasa propios. Una línea v1 retirada con cantidad cero no debe hacer que el lector degrade el resto de la orden a legacy.
+- Verificación local desde `ventiq_app`: `flutter test --no-pub test/pending_order_edit_v1_test.dart test/offline_pending_order_detail_test.dart test/rpc_m01_test.dart test/m01_r13_r16_sql_contract_test.dart test/order_product_summary_test.dart test/home/app_compile_test.dart`.
+- La propuesta SQL añade la RPC y un helper privado de restitución por traza; también serializa cobro y edición con un bloqueo de la operación, verificando antes el hash del cuerpo de cobro revisado. Los contratos Dart solo inspeccionan el texto SQL. La ejecución PostgreSQL se prueba en newa mediante `sql_updates/probar_edicion_pendiente_v1_rollback.sql`; concurrencia de dos sesiones y pruebas en dispositivo son puertas separadas, no cubiertas por ese harness.
 
