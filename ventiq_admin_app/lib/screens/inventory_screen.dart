@@ -402,6 +402,44 @@ class _InventoryScreenState extends State<InventoryScreen>
     );
   }
 
+  /// Acciones rápidas del resumen (misma navegación que el menú del FAB).
+  Future<void> _runQuickAction(String action) async {
+    switch (action) {
+      case 'reception':
+        await _navigateToReception();
+      case 'transfer':
+        await _navigateToTransfer();
+      case 'adjustment':
+        {
+          final elegido = await showDialog<String>(
+            context: context,
+            builder:
+                (context) => AlertDialog(
+                  title: const Text('Ajuste de inventario'),
+                  content: const Text('Elige el tipo de ajuste a registrar.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, 'excess'),
+                      child: const Text('Exceso'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, 'shortage'),
+                      child: const Text('Faltante'),
+                    ),
+                  ],
+                ),
+          );
+          if (elegido == 'excess') {
+            await _navigateToExcessAdjustment();
+          } else if (elegido == 'shortage') {
+            await _navigateToShortageAdjustment();
+          }
+        }
+      case 'extraction':
+        await _navigateToExtraction();
+    }
+  }
+
   Future<void> _navigateToExcessAdjustment() async {
     await Navigator.push(
       context,
@@ -571,7 +609,7 @@ class _InventoryScreenState extends State<InventoryScreen>
           : TabBarView(
               controller: tabController,
               children: [
-                const InventoryDashboard(),
+                InventoryDashboard(onQuickAction: _runQuickAction),
                 InventoryStockScreen(
                   isAlmacenero: _isAlmacenero,
                   assignedWarehouseId: _assignedWarehouseId,

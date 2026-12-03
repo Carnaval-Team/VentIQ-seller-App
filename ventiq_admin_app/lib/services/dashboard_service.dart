@@ -122,6 +122,9 @@ class DashboardService {
 
         // 6. KPIs principales combinados
         getMainKPIs(storeId: userStoreId),
+
+        // 7. Valoración canónica del inventario (saldo vigente, CUP y USD)
+        getInventoryValuation(userStoreId),
       ]);
 
       final storeAnalysis = {
@@ -140,6 +143,12 @@ class DashboardService {
 
         // KPIs combinados
         'main_kpis': results[5],
+
+        // Valoración canónica: última fila por producto/variante/opción/
+        // presentación/ubicación con el costo de esa presentación. El RPC de
+        // métricas tomaba una sola fila por producto y devolvía USD con
+        // etiqueta CUP.
+        'valuation': results[6],
 
         // Métricas adicionales calculadas
         'integration_metrics': _calculateIntegrationMetrics(results),
@@ -193,7 +202,7 @@ class DashboardService {
       // Calcular compras del mes actual
       final now = DateTime.now();
       final startOfMonth = DateTime(now.year, now.month, 1);
-      final endOfMonth = DateTime(now.year, now.month + 1, 0);
+      final endOfMonth = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
 
       // Calcular valor real de compras del mes basado en recepciones
       double valorComprasMes = 0.0;
@@ -272,8 +281,9 @@ class DashboardService {
         }
       } catch (e) {
         print('⚠️ Error calculando compras del mes: $e');
-        // Usar valor simulado como fallback
-        valorComprasMes = suppliers.length * 1500.0;
+        // Sin datos no se inventa un importe: compras = 0 y la pantalla lo
+        // muestra como "sin compras", no como dinero fabricado.
+        valorComprasMes = 0.0;
       }
 
       return {
@@ -308,8 +318,28 @@ class DashboardService {
     }
   }
 
-  static Future<Map<String, double>> getMainKPIs({int? storeId}) async {
+  /// Valoración del inventario con el criterio canónico de almacenes.
+  ///
+  /// `fn_inventory_valuation_rows` toma la última fila por producto, variante,
+  /// opción, presentación y ubicación (con `id_ubicacion NOT NULL`) y usa el
+  /// costo de esa presentación; devuelve totales en CUP y USD. El RPC de
+  /// métricas antiguo se quedaba con una sola fila por producto y sumaba USD
+  /// como si fuera CUP.
+  static Future<Map<String, dynamic>> getInventoryValuation(int storeId) async {
     try {
+      final response = await _supabase.rpc(
+        'fn_warehouses_valuation_summary',
+        params: {'p_id_tienda': storeId},
+      );
+      if (response is Map<String, dynamic>) return response;
+      return <String, dynamic>{};
+    } catch (e) {
+      print('⚠️ No se pudo obtener la valoración del inventario: $e');
+      return <String, dynamic>{};
+    }
+  }
+
+  static Future<Map<String, double>> getMainKPIs({int? storeId}) async {    try {
       final metrics = await AnalyticsService.getInventoryMetrics(
         storeId: storeId,
       );

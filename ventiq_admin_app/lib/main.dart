@@ -21,6 +21,7 @@ import 'screens/add_product_screen.dart';
 import 'screens/products_web_screen.dart';
 import 'screens/add_product_web_screen.dart';
 import 'screens/inventory_screen.dart';
+import 'screens/inventory_web_screen.dart';
 import 'screens/sales_screen.dart';
 import 'screens/tpv_prices_screen.dart';
 import 'screens/tpv_management_screen.dart';
@@ -233,7 +234,9 @@ class MyApp extends StatelessWidget {
         // categorías (especial/orden_home/contador) vive en Ajustes →
         // Categorías, así que /categories la abre directamente.
         '/categories': (context) => const SettingsScreen(),
-        '/inventory': (context) => const InventoryScreen(),
+        '/inventory': (context) => PlatformUtils.isWeb
+            ? const InventoryWebScreen()
+            : const InventoryScreen(),
         '/sales': (context) => const SalesScreen(),
         '/tpv-prices': (context) => const TpvPricesScreen(),
         '/tpv-management': (context) => const TpvManagementScreen(),
