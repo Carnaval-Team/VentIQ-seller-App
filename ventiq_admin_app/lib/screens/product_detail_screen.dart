@@ -20,7 +20,6 @@ import '../services/sales_service.dart';
 import '../services/permissions_service.dart';
 
 import '../utils/navigation_guard.dart';
-import '../utils/platform_utils.dart';
 
 import '../widgets/marketing_menu_widget.dart';
 
@@ -4811,10 +4810,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       MaterialPageRoute(
         builder: (context) => AddProductScreen(
           product: _product,
-
-          // En escritorio el formulario de edición usa el layout de dos
-          // columnas; en móvil se mantiene el de siempre.
-          webLayout: PlatformUtils.isWeb,
 
           onProductSaved: () {
             // Refresh the product data after editing

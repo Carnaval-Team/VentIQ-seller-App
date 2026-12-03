@@ -16,9 +16,7 @@ import 'screens/activacion_tienda_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/products_dashboard_screen.dart';
 import 'screens/product_detail_screen.dart';
-import 'screens/product_detail_web_screen.dart';
 import 'screens/add_product_screen.dart';
-import 'screens/products_web_screen.dart';
 import 'screens/add_product_web_screen.dart';
 import 'screens/inventory_screen.dart';
 import 'screens/inventory_web_screen.dart';
@@ -167,15 +165,11 @@ class MyApp extends StatelessWidget {
             final product = settings.arguments as Product?;
             if (product != null) {
               return MaterialPageRoute(
-                builder: (context) => PlatformUtils.isWeb
-                    ? ProductDetailWebScreen(product: product)
-                    : ProductDetailScreen(product: product),
+                builder: (context) => ProductDetailScreen(product: product),
               );
             }
             return MaterialPageRoute(
-              builder: (context) => PlatformUtils.isWeb
-                  ? const ProductsWebScreen()
-                  : const ProductsScreen(),
+              builder: (context) => const ProductsScreen(),
             );
           case '/supplier-detail':
             final supplier = settings.arguments as Supplier?;
@@ -225,9 +219,7 @@ class MyApp extends StatelessWidget {
         '/dashboard': (context) => const PlatformAwareDashboardScreen(),
         '/dashboard-mobile': (context) => const DashboardScreen(),
         '/dashboard-web': (context) => const DashboardWebScreen(),
-        '/products': (context) => PlatformUtils.isWeb
-            ? const ProductsWebScreen()
-            : const ProductsScreen(),
+        '/products': (context) => const ProductsScreen(),
         '/precios-productos': (context) => const PreciosProductosScreen(),
         '/products-dashboard': (context) => const ProductsDashboardScreen(),
         // La ruta vieja apuntaba a una pantalla mock. La gestión real de
