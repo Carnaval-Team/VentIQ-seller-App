@@ -6823,8 +6823,19 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       operationId: widget.order.operationId,
       clientUuid: widget.order.clientUuid,
     );
-    if (!mounted || guardados.isEmpty || _pagosVenta.isNotEmpty) return;
-    setState(() => _pagosVenta = guardados);
+    if (!mounted || _pagosVenta.isNotEmpty) return;
+    if (guardados.isNotEmpty) {
+      setState(() => _pagosVenta = guardados);
+      return;
+    }
+    final op = widget.order.operationId;
+    if (op == null) return;
+    final server = await widget.orderService.getSalePayments(op);
+    if (!mounted || server.isEmpty || _pagosVenta.isNotEmpty) return;
+    setState(
+      () => _pagosVenta =
+          server.where((pago) => pago['origen'] != 'linea').toList(),
+    );
   }
 
   Future<void> _guardarPagosVenta() {

@@ -127,6 +127,10 @@ class CombustibleLiquidacionPreview {
   /// `YA_LIQUIDADAS`, `NO_HAY_ORDENES`, `VENTA_MIXTA` o `null`.
   final String? motivoNoLiquidable;
 
+  /// Capital que esta liquidación devolvería, calculado en el servidor.
+  /// Vacío si no hay litros atribuibles o si el tanque no se puede liquidar.
+  final List<CapitalADevolver> capital;
+
   const CombustibleLiquidacionPreview({
     this.idTienda,
     this.idProducto,
@@ -147,6 +151,7 @@ class CombustibleLiquidacionPreview {
     this.sinAsignar = 0,
     this.puedeLiquidar = false,
     this.motivoNoLiquidable,
+    this.capital = const [],
   });
 
   factory CombustibleLiquidacionPreview.fromJson(Map<String, dynamic> json) {
@@ -179,6 +184,9 @@ class CombustibleLiquidacionPreview {
       sinAsignar: _num(json['sin_asignar']),
       puedeLiquidar: json['puede_liquidar'] == true,
       motivoNoLiquidable: motivo.isEmpty ? null : motivo,
+      capital: _listaDeMapas(
+        json['capital_a_devolver'],
+      ).map(CapitalADevolver.fromJson).toList(growable: false),
     );
   }
 
@@ -188,6 +196,51 @@ class CombustibleLiquidacionPreview {
   bool get tieneYaLiquidadas => ordenesYaLiquidadas.isNotEmpty;
 
   bool get tieneSinAsignar => sinAsignar > 0;
+
+  bool get tieneCapital => capital.isNotEmpty;
+}
+
+/// Una fila de `capital_a_devolver`: lo que le tocaría a una fuente en esta
+/// liquidación. El servidor ya aplicó el prorrateo y lo que falta por devolver.
+class CapitalADevolver {
+  final int idInversor;
+  final String nombre;
+  final String moneda;
+  final double monto;
+  final double cantidad;
+  final double pendiente;
+  final int? idAporte;
+  final int? idPago;
+  final int? idCompraLinea;
+  final String via;
+
+  const CapitalADevolver({
+    required this.idInversor,
+    this.nombre = '',
+    this.moneda = '',
+    this.monto = 0,
+    this.cantidad = 0,
+    this.pendiente = 0,
+    this.idAporte,
+    this.idPago,
+    this.idCompraLinea,
+    this.via = '',
+  });
+
+  factory CapitalADevolver.fromJson(Map<String, dynamic> json) {
+    return CapitalADevolver(
+      idInversor: _entero(json['id_inversor']),
+      nombre: _texto(json['nombre']),
+      moneda: _texto(json['moneda']),
+      monto: _num(json['monto']),
+      cantidad: _num(json['cantidad']),
+      pendiente: _num(json['pendiente']),
+      idAporte: _enteroNulo(json['id_aporte']),
+      idPago: _enteroNulo(json['id_pago']),
+      idCompraLinea: _enteroNulo(json['id_compra_linea']),
+      via: _texto(json['via']),
+    );
+  }
 }
 
 /// Respuesta de `fn_fdi_crear_liquidacion_combustible`.

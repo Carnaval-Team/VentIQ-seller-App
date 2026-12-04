@@ -63,11 +63,11 @@ class FondoInversionService {
 
   Future<List<FdiCuenta>> listCuentas(
     int idTienda, {
-    int? idConcepto,
+    int? idInversor,
     bool soloActivas = false,
   }) async {
     var q = _supabase.from('fdi_dat_cuenta').select().eq('id_tienda', idTienda);
-    if (idConcepto != null) q = q.eq('id_concepto', idConcepto);
+    if (idInversor != null) q = q.eq('id_inversor', idInversor);
     if (soloActivas) q = q.eq('activo', true);
     final rows = await q.order('nombre');
     return (rows as List)
@@ -94,14 +94,14 @@ class FondoInversionService {
 
   Future<FdiCuenta> crearCuenta(
     int idTienda, {
-    required int idConcepto,
+    required int idInversor,
     required String nombre,
     String? descripcion,
   }) async {
     final row = await _supabase
         .from('fdi_dat_cuenta')
         .insert({
-          'id_concepto': idConcepto,
+          'id_inversor': idInversor,
           'id_tienda': idTienda,
           'nombre': nombre,
           'descripcion': descripcion,
@@ -109,6 +109,44 @@ class FondoInversionService {
         .select()
         .single();
     return FdiCuenta.fromJson(Map<String, dynamic>.from(row));
+  }
+
+  /// Retiro del dueño. El servidor exige motivo, descripción y saldo.
+  Future<Map<String, dynamic>> extraer({
+    required int idTienda,
+    required int idCuenta,
+    required int idMedioPago,
+    required String moneda,
+    required double monto,
+    required String motivo,
+    required String descripcion,
+    String? idempotencyKey,
+  }) async {
+    final resp = await _supabase.rpc(
+      'fn_fdi_extraer',
+      params: {
+        'p_id_tienda': idTienda,
+        'p_id_cuenta': idCuenta,
+        'p_id_medio_pago': idMedioPago,
+        'p_moneda': moneda,
+        'p_monto': monto,
+        'p_motivo': motivo,
+        'p_descripcion': descripcion,
+        'p_idempotency_key': idempotencyKey,
+      },
+    );
+    return _asMap(resp);
+  }
+
+  Future<Map<String, dynamic>> participacionProducto({
+    required int idTienda,
+    required int idProducto,
+  }) async {
+    final resp = await _supabase.rpc(
+      'fn_fdi_participacion_producto',
+      params: {'p_id_tienda': idTienda, 'p_id_producto': idProducto},
+    );
+    return _asMap(resp);
   }
 
   Future<void> actualizarConcepto(
@@ -259,14 +297,34 @@ class FondoInversionService {
     return FdiVentasPeriodo.fromJson(_asMap(resp));
   }
 
-  /// [detalle]: [{id_medio_pago, moneda, monto_ganancia_retirada}]
+  /// Capital a devolver y pendiente acumulado del periodo. No escribe.
+  Future<Map<String, dynamic>> previewLiquidacionGeneral({
+    required int idTienda,
+    required DateTime desde,
+    required DateTime hasta,
+    required String modo,
+  }) async {
+    String d(DateTime x) => x.toIso8601String().split('T').first;
+    final resp = await _supabase.rpc(
+      'fn_fdi_liquidacion_general_preview',
+      params: {
+        'p_id_tienda': idTienda,
+        'p_desde': d(desde),
+        'p_hasta': d(hasta),
+        'p_modo': modo,
+      },
+    );
+    return _asMap(resp);
+  }
+
+  /// [detalle]: lista de pagos, o {pagos, destinos_capital, destinos_ganancia}.
   Future<Map<String, dynamic>> crearLiquidacion({
     required int idTienda,
     required DateTime desde,
     required DateTime hasta,
     required String modo,
     required int idCuentaDestino,
-    required List<Map<String, dynamic>> detalle,
+    required Object detalle,
     double? tasaValidacion,
     bool confirmarDiferencia = false,
     String? observacion,

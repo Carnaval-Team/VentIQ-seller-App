@@ -9570,16 +9570,17 @@ class _SalesScreenState extends State<SalesScreen>
                                     ),
                                   ],
 
-                                  // Botón de cancelación para gerentes
+                                  // Cancelar una venta completada: dueño o gerente.
                                   FutureBuilder<UserRole>(
                                     future: PermissionsService().getUserRole(),
                                     builder: (context, snapshot) {
                                       final userRole =
                                           snapshot.data ?? UserRole.none;
-                                      final isGerente =
-                                          userRole == UserRole.gerente;
+                                      final puedeCancelar =
+                                          userRole == UserRole.gerente ||
+                                          userRole == UserRole.dueno;
 
-                                      if (!isGerente) {
+                                      if (!puedeCancelar) {
                                         return const SizedBox.shrink();
                                       }
 

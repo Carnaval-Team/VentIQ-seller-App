@@ -386,6 +386,7 @@ class Compra {
   final String modoLiquidacion;
   final String politicaPago;
   final String estado;
+  final bool cierreCredito;
   final String? observacion;
   final String? idempotencyKey;
   final String? createdBy;
@@ -408,6 +409,7 @@ class Compra {
     this.modoLiquidacion = 'fondo',
     this.politicaPago = 'al_pagar',
     this.estado = 'creada',
+    this.cierreCredito = false,
     this.observacion,
     this.idempotencyKey,
     this.createdBy,
@@ -446,6 +448,7 @@ class Compra {
     modoLiquidacion: j['modo_liquidacion']?.toString() ?? 'fondo',
     politicaPago: j['politica_pago']?.toString() ?? 'al_pagar',
     estado: j['estado']?.toString() ?? 'creada',
+    cierreCredito: j['cierre_credito'] == true,
     observacion: j['observacion']?.toString(),
     idempotencyKey: j['idempotency_key']?.toString(),
     createdBy: j['created_by']?.toString(),

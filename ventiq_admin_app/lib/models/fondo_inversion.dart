@@ -56,6 +56,7 @@ class FdiConcepto {
 class FdiCuenta {
   final int id;
   final int idConcepto;
+  final int? idInversor;
   final int idTienda;
   final String nombre;
   final String? descripcion;
@@ -64,6 +65,7 @@ class FdiCuenta {
   const FdiCuenta({
     required this.id,
     required this.idConcepto,
+    this.idInversor,
     required this.idTienda,
     required this.nombre,
     this.descripcion,
@@ -72,7 +74,8 @@ class FdiCuenta {
 
   factory FdiCuenta.fromJson(Map<String, dynamic> j) => FdiCuenta(
     id: (j['id'] as num).toInt(),
-    idConcepto: (j['id_concepto'] as num).toInt(),
+    idConcepto: (j['id_concepto'] as num?)?.toInt() ?? 0,
+    idInversor: (j['id_inversor'] as num?)?.toInt(),
     idTienda: (j['id_tienda'] as num).toInt(),
     nombre: j['nombre']?.toString() ?? '',
     descripcion: j['descripcion']?.toString(),

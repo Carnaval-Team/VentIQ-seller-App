@@ -93,6 +93,8 @@ class _CombustibleLiquidacionDialogState
   RepartoLiquidacionCombustible _reparto =
       RepartoLiquidacionCombustible.todoAlFondo;
   bool _repartirIgual = false;
+  final Map<int, String> _destinoCapital = {};
+  final Map<int, int?> _cuentaCapital = {};
 
   String get _unidad => unidadCombustibleDe(widget.producto.um);
 
@@ -110,6 +112,7 @@ class _CombustibleLiquidacionDialogState
       (_preview?.puedeLiquidar ?? false) &&
       _cuenta != null &&
       _pagos.isNotEmpty &&
+      _destinosCapitalOk &&
       (!_retiraGanancia || _participacionValida);
 
   /// ¿El dueño eligió retirar la ganancia en vez de dejarla en el fondo?
@@ -174,6 +177,7 @@ class _CombustibleLiquidacionDialogState
             .where((inversor) => inversor['activo'] == true)
             .toList(growable: false);
         _cuenta = cuentas.isEmpty ? null : cuentas.first;
+        _cargarDestinos(preview, cuentas);
         _cargando = false;
       });
     } on CombustibleException catch (e) {
@@ -203,7 +207,74 @@ class _CombustibleLiquidacionDialogState
     );
   }
 
+  void _cargarDestinos(
+    CombustibleLiquidacionPreview preview,
+    List<FdiCuenta> cuentas,
+  ) {
+    for (final fila in preview.capital) {
+      _destinoCapital.putIfAbsent(fila.idInversor, () => 'efectivo');
+      _cuentaCapital.putIfAbsent(fila.idInversor, () {
+        for (final cuenta in cuentas) {
+          if (cuenta.idInversor == fila.idInversor) return cuenta.id;
+        }
+        return null;
+      });
+    }
+  }
+
+  Set<int> get _inversoresConCapital => {
+    for (final fila in _preview?.capital ?? const <CapitalADevolver>[])
+      fila.idInversor,
+  };
+
+  int? get _medioDelCapital =>
+      _pagos.isEmpty ? null : _pagos.first.idMedioPago;
+
+  bool get _destinosCapitalOk {
+    for (final id in _inversoresConCapital) {
+      if ((_destinoCapital[id] ?? 'efectivo') != 'cuenta') continue;
+      if (_cuentaCapital[id] == null || _medioDelCapital == null) return false;
+    }
+    return true;
+  }
+
+  Object _detalleEnvio() {
+    final pagos = _detalle();
+    final capital = _preview?.capital ?? const <CapitalADevolver>[];
+    if (capital.isEmpty) return pagos;
+    final destinos = <Map<String, dynamic>>[];
+    for (final id in _inversoresConCapital) {
+      final destino = _destinoCapital[id] ?? 'efectivo';
+      final mapa = <String, dynamic>{
+        'id_inversor': id,
+        'destino': destino,
+      };
+      if (destino == 'cuenta') {
+        mapa['id_cuenta'] = _cuentaCapital[id];
+        mapa['id_medio_pago'] = _medioDelCapital;
+      }
+      destinos.add(mapa);
+    }
+    return {'pagos': pagos, 'destinos_capital': destinos};
+  }
+
+  String _nombreInversor(int id, String desdeFila) {
+    if (desdeFila.trim().isNotEmpty) return desdeFila.trim();
+    for (final inversor in _inversores) {
+      if (inversor['id'] == id) {
+        return (inversor['nombre'] ?? '').toString();
+      }
+    }
+    return 'Inversor $id';
+  }
+
   String _nombreCuenta(FdiCuenta cuenta) {
+    final inversor = _nombreInversor(cuenta.idInversor ?? 0, '');
+    if (cuenta.idInversor != null &&
+        inversor.isNotEmpty &&
+        !inversor.startsWith('Inversor ')) {
+      return '$inversor · ${cuenta.nombre}';
+    }
     final concepto = _conceptos
         .where((c) => c.id == cuenta.idConcepto)
         .map((c) => c.denominacion)
@@ -262,6 +333,10 @@ class _CombustibleLiquidacionDialogState
                           'y el resto se deposita en «${_nombreCuenta(cuenta)}».'
                     : 'Todo el importe se deposita en «${_nombreCuenta(cuenta)}».',
               ),
+              if (preview.tieneCapital) ...[
+                const SizedBox(height: 10),
+                textoMetaCompras(_resumenCapital()),
+              ],
               const SizedBox(height: 6),
               textoMetaCompras(
                 'Lo liquidado aquí no vuelve a contarse en la liquidación '
@@ -297,8 +372,11 @@ class _CombustibleLiquidacionDialogState
       );
       return;
     }
-    final detalle = _detalle();
-    if (_pagos.isEmpty || detalle.isEmpty) {
+    final detalle = _detalleEnvio();
+    final pagosVacios = detalle is Map
+        ? (detalle['pagos'] as List?)?.isEmpty ?? true
+        : (detalle as List).isEmpty;
+    if (_pagos.isEmpty || pagosVacios) {
       setState(
         () => _errorEnvio =
             'Las ventas de este isotanque no tienen pagos registrados: no hay '
@@ -498,6 +576,8 @@ class _CombustibleLiquidacionDialogState
             ),
           ],
           const SizedBox(height: 16),
+          _capitalADevolver(),
+          const SizedBox(height: 14),
           _destinoCuenta(),
           const SizedBox(height: 14),
           _selectorReparto(retirada: retirada),
@@ -575,6 +655,135 @@ class _CombustibleLiquidacionDialogState
           ],
         );
       },
+    );
+  }
+
+  String _resumenCapital() {
+    final partes = <String>[];
+    for (final fila in _preview?.capital ?? const <CapitalADevolver>[]) {
+      final destino = _destinoCapital[fila.idInversor] ?? 'efectivo';
+      final donde = destino == 'cuenta' ? 'a su cuenta' : 'en efectivo';
+      partes.add(
+        '${_nombreInversor(fila.idInversor, fila.nombre)} '
+        '${formatearValorCombustible(fila.monto, fila.moneda)} $donde',
+      );
+    }
+    if (partes.isEmpty) return '';
+    return 'Capital a devolver: ${partes.join('; ')}.';
+  }
+
+  Widget _capitalADevolver() {
+    final filas = _preview?.capital ?? const <CapitalADevolver>[];
+    final theme = Theme.of(context);
+    if (filas.isEmpty) {
+      return textoMetaCompras(
+        'Estas ventas no devuelven capital de inversores.',
+      );
+    }
+
+    final porInversor = <int, List<CapitalADevolver>>{};
+    for (final fila in filas) {
+      porInversor.putIfAbsent(fila.idInversor, () => []).add(fila);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Capital a devolver', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
+        textoMetaCompras(
+          'Sale de lo vendido en este periodo y de lo que a cada inversor le '
+          'falta por recuperar. Efectivo queda declarado; la cuenta se abona '
+          'al liquidar.',
+        ),
+        for (final entry in porInversor.entries) ...[
+          const SizedBox(height: 8),
+          for (final fila in entry.value)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(
+                '${_nombreInversor(fila.idInversor, fila.nombre)} · '
+                '${formatearValorCombustible(fila.monto, fila.moneda)}'
+                ' sobre ${formatearCantidadCombustible(fila.cantidad, _unidad)}',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          RadioListTile<String>(
+            value: 'efectivo',
+            // ignore: deprecated_member_use
+            groupValue: _destinoCapital[entry.key] ?? 'efectivo',
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Efectivo'),
+            subtitle: const Text('Se declara y el dueño lo entrega después.'),
+            // ignore: deprecated_member_use
+            onChanged: _enviando
+                ? null
+                : (valor) => setState(
+                    () => _destinoCapital[entry.key] = valor ?? 'efectivo',
+                  ),
+          ),
+          RadioListTile<String>(
+            value: 'cuenta',
+            // ignore: deprecated_member_use
+            groupValue: _destinoCapital[entry.key] ?? 'efectivo',
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Abonar a su cuenta'),
+            subtitle: Text(
+              _medioDelCapital == null
+                  ? 'Hace falta un medio de pago en las ventas.'
+                  : 'Entra en la cuenta con el medio de estas ventas.',
+            ),
+            // ignore: deprecated_member_use
+            onChanged: _enviando
+                ? null
+                : (valor) => setState(
+                    () => _destinoCapital[entry.key] = valor ?? 'efectivo',
+                  ),
+          ),
+          if ((_destinoCapital[entry.key] ?? 'efectivo') == 'cuenta')
+            _cuentaDelInversor(entry.key),
+        ],
+      ],
+    );
+  }
+
+  Widget _cuentaDelInversor(int idInversor) {
+    final cuentas = [
+      for (final cuenta in _cuentas)
+        if (cuenta.idInversor == idInversor) cuenta,
+    ];
+    if (cuentas.isEmpty) {
+      return avisoCompras(
+        'Este inversor no tiene una cuenta activa. Elige efectivo o créale '
+        'una en Fondo de Inversión.',
+        icono: Icons.account_balance_wallet_outlined,
+        color: AppColors.warning,
+      );
+    }
+    final elegida = cuentas.cast<FdiCuenta?>().firstWhere(
+      (cuenta) => cuenta?.id == _cuentaCapital[idInversor],
+      orElse: () => cuentas.first,
+    );
+    return DropdownButtonFormField<FdiCuenta>(
+      initialValue: elegida,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Cuenta del inversor',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      items: [
+        for (final cuenta in cuentas)
+          DropdownMenuItem(
+            value: cuenta,
+            child: Text(cuenta.nombre, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: _enviando
+          ? null
+          : (cuenta) => setState(() => _cuentaCapital[idInversor] = cuenta?.id),
     );
   }
 

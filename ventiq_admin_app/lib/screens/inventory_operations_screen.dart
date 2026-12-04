@@ -3622,8 +3622,8 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     print('   - Is completed: $isCompleted');
     print('   - Should show cancel button: ${isPending || isCompleted}');
 
-    // Allow cancellation for pending operations always
-    // For completed operations, only if user is a manager (will be checked in the dialog)
+    // Pendientes: quien ve la operación. Completadas: dueño o gerente
+    // (se comprueba al confirmar).
     return isPending || isCompleted;
   }
 
@@ -3885,13 +3885,15 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
           estado.contains('finalizado');
 
       if (isCompleted) {
-        // For completed operations, verify user is a manager
+        // El dueño también figura en app_dat_gerente, pero la app lo
+        // resuelve como Dueño. La RPC no filtra por rol.
         final userRole = await _getUserRole();
-        if (userRole != 'gerente') {
+        const permitidos = {'gerente', 'dueño', 'dueno'};
+        if (!permitidos.contains(userRole)) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                'Solo los gerentes pueden cancelar operaciones completadas',
+                'Solo el dueño o el gerente pueden cancelar operaciones completadas',
               ),
               backgroundColor: Colors.red,
             ),

@@ -313,7 +313,7 @@ class CombustibleService {
     required DateTime desde,
     required DateTime hasta,
     required int idCuentaDestino,
-    required List<Map<String, dynamic>> detalle,
+    required Object detalle,
     required String idempotencyKey,
     String modo = 'creacion',
     String? observacion,

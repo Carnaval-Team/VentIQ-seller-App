@@ -1,9 +1,21 @@
 {
-  "current_version": "3.0.1",
-  "build": 300,
+  "current_version": "3.0.2",
+  "build": 301,
 
   "app_name": "ventiq_admin",
   "changelogs": [
+    {
+      "version": "3.0.2",
+      "date": "2026-12-04",
+      "title": "Sesión web sin renovaciones seguidas",
+      "changes": [
+        {
+          "type": "fix",
+          "title": "La web deja de pedir el acceso cada pocos segundos",
+          "description": "Si el reloj del equipo iba adelantado, la sesión se renovaba una y otra vez hasta que el servidor la cortaba. Ahora se corrige una vez y solo se renueva cuando de verdad está por vencer."
+        }
+      ]
+    },
     {
       "version": "3.0.1",
       "date": "2026-12-01",

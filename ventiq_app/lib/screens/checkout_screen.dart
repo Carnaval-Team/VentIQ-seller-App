@@ -30,6 +30,8 @@ import '../utils/package_image_picker.dart' as web_picker;
 import '../widgets/checkout_amount_row.dart';
 import '../widgets/checkout_payment_lines_editor.dart';
 import '../money/checkout_totales_moneda.dart';
+import '../money/detalle_moneda.dart';
+import '../money/politica_moneda_store.dart';
 import '../money/ticket_v1.dart';
 import '../money/venta_v1_envio.dart';
 import '../services/payment_method_service.dart';
@@ -2561,6 +2563,43 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  /// Contrato CUP para una orden de mostrador que se armó sin moneda.
+  /// Devuelve null si a una línea le falta precio o medio de pago.
+  Future<Order?> _conContratoCup(Order order) async {
+    final offline = await _userPreferencesService.shouldUseLocalData();
+    final medios = await PaymentMethodService.getPaymentMethodsWithCache(
+      isOfflineModeEnabled: offline,
+    );
+    final respaldo = DetalleMoneda.medioReal(medios);
+    final items = <OrderItem>[];
+    for (final item in order.items) {
+      if (item.seleccion != null) {
+        items.add(item);
+        continue;
+      }
+      final medio = item.paymentMethod?.id ?? respaldo?.id;
+      final precio = item.precioUnitario.toStringAsFixed(2);
+      if (medio == null || precio == '0.00') return null;
+      items.add(
+        item.copyWith(
+          seleccion: DetalleMoneda.seleccion(
+            idProducto: item.producto.id,
+            cantidad: item.cantidad,
+            moneda: 'CUP',
+            precio: precio,
+            tasa: '1.00',
+            idMedioPago: medio,
+          ),
+        ),
+      );
+    }
+    return order.copyWith(
+      items: items,
+      versionMonetaria: 'producto-v1',
+      clientUuid: order.clientUuid ?? UuidGenerator.v4(),
+    );
+  }
+
   /// Procesar orden en modo online (flujo original)
   Future<void> _processOnlineOrder(
     String buyerName,
@@ -2617,9 +2656,41 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         mesaNumero: _mesaSeleccionada?.numero,
       );
 
+      // La web a veces llega aquí con la política vieja en caché. Si la tienda
+      // ya exige el contrato, fn_registrar_venta_v3 rechaza la fila. Se refresca
+      // la política y, si falta el contrato, se arma en CUP con el precio y el
+      // medio que ya tiene cada línea.
+      final idTiendaPolitica = await _userPreferencesService.getIdTienda();
+      if (idTiendaPolitica != null) {
+        await StoreConfigService.syncStoreConfig(idTiendaPolitica);
+      }
+      final politica = await PoliticaMonedaStore.leer();
+      var orderParaEnviar = updatedOrder;
+      final sinContrato = orderParaEnviar.versionMonetaria != 'producto-v1';
+      final origenConContrato =
+          widget.origenTipo == 'mostrador' || widget.origenTipo == 'preorden';
+      if (sinContrato && (politica.modoActivo || politica.bloqueaOrdenNueva)) {
+        if (!politica.modoActivo || !origenConContrato) {
+          _showErrorMessage(
+            politica.bloqueaOrdenNueva
+                ? 'La política de moneda está incompleta. No se usó el registro anterior.'
+                : 'Esta venta no puede salir sin el contrato de moneda.',
+          );
+          return;
+        }
+        final conContrato = await _conContratoCup(orderParaEnviar);
+        if (conContrato == null) {
+          _showErrorMessage(
+            'No se pudo armar el contrato de moneda de la orden. No se envió al registro anterior.',
+          );
+          return;
+        }
+        orderParaEnviar = conContrato;
+      }
+
       // Finalize the order
       final result = await _orderService.finalizeOrderWithDetails(
-        updatedOrder,
+        orderParaEnviar,
         orderData,
       );
 

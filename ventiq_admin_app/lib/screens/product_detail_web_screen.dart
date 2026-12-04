@@ -12,6 +12,8 @@ import '../services/permissions_service.dart';
 import '../services/presentacion_cadena_service.dart';
 import '../services/product_image_download_service.dart';
 import '../services/product_service.dart';
+import '../services/user_preferences_service.dart';
+import '../widgets/fdi_participacion_producto_dialog.dart';
 import '../services/restaurant_service.dart';
 import '../utils/navigation_guard.dart';
 import '../utils/number_formatter.dart';
@@ -99,6 +101,24 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
     } catch (_) {
       // Sin rol resuelto, las acciones de dueño quedan ocultas.
     }
+  }
+
+  Future<void> _verParticipacion() async {
+    final id = _productoIdInt;
+    if (id == null) return;
+    final idTienda = await UserPreferencesService().getIdTienda();
+    if (!mounted || idTienda == null) return;
+    final nombre = _product.name.isNotEmpty
+        ? _product.name
+        : _product.denominacion;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => FdiParticipacionProductoDialog(
+        idTienda: idTienda,
+        idProducto: id,
+        nombreProducto: nombre,
+      ),
+    );
   }
 
   /// Ingredientes de la receta y costo de producción (elaborados y servicios).
@@ -476,6 +496,11 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
         scrolledUnderElevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.pie_chart_outline, color: Colors.white),
+            onPressed: _verParticipacion,
+            tooltip: 'Participación de inversores',
+          ),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadStock,

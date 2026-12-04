@@ -162,6 +162,41 @@ class CompraService {
 
   /// Cancela una compra en `creada` y sin recepciones. Devuelve
   /// `{status, id_compra, estado}` (`duplicada:true` si ya estaba cancelada).
+  /// Saldo a favor con el proveedor en la moneda de la compra. Cero si no hay.
+  Future<double> saldoProveedor({
+    required int idTienda,
+    required int idProveedor,
+    required String moneda,
+  }) async {
+    final rows = await _supabase
+        .from('fdi_v_proveedor_credito')
+        .select('saldo')
+        .eq('id_tienda', idTienda)
+        .eq('id_proveedor', idProveedor)
+        .eq('moneda', moneda);
+    if (rows.isEmpty) return 0;
+    return (rows.first['saldo'] as num?)?.toDouble() ?? 0;
+  }
+
+  Future<Map<String, dynamic>> declararCreditoProveedor(int idCompra) async {
+    final resp = await _supabase.rpc(
+      'fn_fdi_declarar_credito_proveedor',
+      params: {'p_id_compra': idCompra},
+    );
+    return _asMap(resp);
+  }
+
+  Future<Map<String, dynamic>> usarCreditoProveedor(
+    int idCompra,
+    double monto,
+  ) async {
+    final resp = await _supabase.rpc(
+      'fn_fdi_compra_usar_credito_proveedor',
+      params: {'p_id_compra': idCompra, 'p_monto': monto},
+    );
+    return _asMap(resp);
+  }
+
   Future<Map<String, dynamic>> cancelar(int idCompra, String motivo) async {
     final resp = await _supabase.rpc(
       'fn_fdi_compra_cancelar',

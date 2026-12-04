@@ -35,8 +35,8 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
   List<FdiLiquidacion> _liquidaciones = [];
   List<FdiTransferencia> _transferencias = [];
   List<FdiInversion> _inversiones = [];
-  List<FdiConcepto> _conceptos = [];
   List<FdiCuenta> _cuentas = [];
+  List<Map<String, dynamic>> _inversores = [];
   List<Map<String, dynamic>> _medios = [];
   List<String> _monedas = [];
   bool _soloRevision = false;
@@ -79,14 +79,14 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
         _service.listLiquidaciones(id),
         _service.listTransferencias(id),
         _service.listInversiones(id, soloRevision: _soloRevision),
-        _service.listConceptos(id),
         _service.listCuentas(id),
         _service.listMediosPago(),
         _service.listMonedas(),
         _service.getDiasAlertaRevision(id),
+        _service.listInversores(id),
       ]);
       if (!mounted) return;
-      final dias = r[9] as int;
+      final dias = r[8] as int;
       if (!_diasFocus.hasFocus) _diasCtrl.text = '$dias';
       setState(() {
         _saldos = r[0] as FdiSaldosResult;
@@ -94,10 +94,10 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
         _liquidaciones = r[2] as List<FdiLiquidacion>;
         _transferencias = r[3] as List<FdiTransferencia>;
         _inversiones = r[4] as List<FdiInversion>;
-        _conceptos = r[5] as List<FdiConcepto>;
-        _cuentas = r[6] as List<FdiCuenta>;
-        _medios = r[7] as List<Map<String, dynamic>>;
-        _monedas = r[8] as List<String>;
+        _cuentas = r[5] as List<FdiCuenta>;
+        _medios = r[6] as List<Map<String, dynamic>>;
+        _monedas = r[7] as List<String>;
+        _inversores = r[9] as List<Map<String, dynamic>>;
         _loading = false;
       });
     } catch (e) {
@@ -111,11 +111,13 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
 
   String _conceptoDe(int idCuenta) {
     final c = _cuentas.where((x) => x.id == idCuenta).firstOrNull;
-    return _conceptos
-            .where((x) => x.id == c?.idConcepto)
-            .firstOrNull
-            ?.denominacion ??
-        '';
+    final id = c?.idInversor;
+    for (final inv in _inversores) {
+      if ((inv['id'] as num?)?.toInt() == id) {
+        return inv['nombre']?.toString() ?? '';
+      }
+    }
+    return '';
   }
 
   String _cuentaNombre(int id) =>
@@ -397,6 +399,14 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
                 ),
                 const SizedBox(height: 2),
                 _fdiMeta('${s.medioPago} · ${s.moneda}'),
+                if (s.saldo > 0)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => _dialogoExtraccion(s),
+                      child: const Text('Extraer'),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -1840,81 +1850,125 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
     );
   }
 
+  Future<void> _dialogoExtraccion(FdiSaldo saldo) async {
+    final idTienda = _idTienda;
+    final medio = saldo.idMedioPago;
+    if (idTienda == null || medio == null) return;
+    final montoCtrl = TextEditingController(
+      text: saldo.saldo.toStringAsFixed(2),
+    );
+    final motivoCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final clave = _service.newIdempotencyKey();
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Extraer'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${saldo.cuenta} · ${saldo.medioPago} · ${saldo.moneda}. '
+                'Disponible ${_fmt.format(saldo.saldo)}.',
+                style: _configAyuda,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: montoCtrl,
+                decoration: const InputDecoration(labelText: 'Monto *'),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
+              TextField(
+                controller: motivoCtrl,
+                decoration: const InputDecoration(labelText: 'Motivo *'),
+              ),
+              TextField(
+                controller: descCtrl,
+                decoration: const InputDecoration(labelText: 'Descripción *'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Extraer'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final monto = double.tryParse(montoCtrl.text.trim().replaceAll(',', '.'));
+    if (monto == null || motivoCtrl.text.trim().isEmpty || descCtrl.text.trim().isEmpty) {
+      _snackError('Indica monto, motivo y descripción.');
+      return;
+    }
+    try {
+      await _service.extraer(
+        idTienda: idTienda,
+        idCuenta: saldo.idCuenta,
+        idMedioPago: medio,
+        moneda: saldo.moneda,
+        monto: double.parse(monto.toStringAsFixed(2)),
+        motivo: motivoCtrl.text.trim(),
+        descripcion: descCtrl.text.trim(),
+        idempotencyKey: clave,
+      );
+      _load();
+    } catch (e) {
+      _snackError(e);
+    }
+  }
+
   // ==========================================================================
-  // Estructura: conceptos y cuentas (gestionadas por el gerente)
+  // Cuentas por inversor
   // ==========================================================================
 
   Widget _estructuraSection() {
+    final activos = _inversores.where((i) => i['activo'] != false).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Expanded(
-              child: Text('Conceptos y cuentas', style: _configTitulo),
-            ),
-            TextButton.icon(
-              onPressed: _dialogoConcepto,
-              icon: const Icon(Icons.add),
-              label: const Text('Concepto'),
-            ),
-          ],
-        ),
+        const Text('Cuentas por inversor', style: _configTitulo),
+        const SizedBox(height: 4),
         const Text(
-          'La estructura la gestiona el dueño aquí. No se puede eliminar '
-          'nada que ya tenga saldos o movimientos.',
+          'Cada cuenta pertenece a un inversor. El dueño extrae desde el saldo, '
+          'con motivo y descripción.',
           style: _configAyuda,
         ),
         const SizedBox(height: 8),
-        if (_conceptos.isEmpty)
+        if (activos.isEmpty)
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
-              'Todavía no hay conceptos. Agrega uno para poder crear cuentas.',
+              'Todavía no hay inversores. Agrégalos en la sección de abajo.',
               style: _configAyuda,
             ),
           ),
-        for (final concepto in _conceptos) ...[
+        for (final inv in activos) ...[
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ExpansionTile(
-              initiallyExpanded: false,
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      concepto.denominacion +
-                          (concepto.activo ? '' : ' (inactivo)'),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Editar concepto',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    onPressed: () => _dialogoConcepto(concepto: concepto),
-                  ),
-                  IconButton(
-                    tooltip: 'Eliminar concepto',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.delete_outline, size: 20),
-                    onPressed: () => _confirmarEliminarConcepto(concepto),
-                  ),
-                ],
+              title: Text(
+                '${inv['nombre'] ?? ''}'
+                '${(inv['activo'] == false) ? ' (inactivo)' : ''}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
               ),
-              subtitle: concepto.descripcion != null
-                  ? Text(
-                      concepto.descripcion!,
-                      style: const TextStyle(color: Color(0xFF374151)),
-                    )
-                  : null,
               children: [
                 for (final c in _cuentas.where(
-                  (x) => x.idConcepto == concepto.id,
+                  (x) => x.idInversor == (inv['id'] as num?)?.toInt(),
                 ))
                   ListTile(
                     dense: true,
@@ -1923,19 +1977,14 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
                       size: 20,
                     ),
                     title: Text(c.nombre + (c.activo ? '' : ' (inactiva)')),
-                    subtitle: c.descripcion != null
-                        ? Text(c.descripcion!)
-                        : null,
+                    subtitle: c.descripcion != null ? Text(c.descripcion!) : null,
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
                           tooltip: 'Editar cuenta',
                           icon: const Icon(Icons.edit_outlined, size: 20),
-                          onPressed: () => _dialogoCuenta(
-                            cuenta: c,
-                            idConcepto: concepto.id,
-                          ),
+                          onPressed: () => _dialogoCuenta(cuenta: c),
                         ),
                         IconButton(
                           tooltip: 'Eliminar cuenta',
@@ -1948,7 +1997,9 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
-                    onPressed: () => _dialogoCuenta(idConcepto: concepto.id),
+                    onPressed: () => _dialogoCuenta(
+                      idInversor: (inv['id'] as num?)?.toInt(),
+                    ),
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('Agregar cuenta'),
                   ),
@@ -1961,81 +2012,12 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
     );
   }
 
-  Future<void> _dialogoConcepto({FdiConcepto? concepto}) async {
-    final denomCtrl = TextEditingController(text: concepto?.denominacion ?? '');
-    final descCtrl = TextEditingController(text: concepto?.descripcion ?? '');
-    var activo = concepto?.activo ?? true;
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: Text(concepto == null ? 'Nuevo concepto' : 'Editar concepto'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: denomCtrl,
-                decoration: const InputDecoration(labelText: 'Denominación *'),
-              ),
-              TextField(
-                controller: descCtrl,
-                decoration: const InputDecoration(labelText: 'Descripción'),
-              ),
-              if (concepto != null)
-                SwitchListTile(
-                  dense: true,
-                  title: const Text('Activo'),
-                  value: activo,
-                  onChanged: (v) => setD(() => activo = v),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
-    try {
-      if (concepto == null) {
-        await _service.crearConcepto(
-          _idTienda!,
-          denominacion: denomCtrl.text.trim(),
-          descripcion: descCtrl.text.trim().isEmpty
-              ? null
-              : descCtrl.text.trim(),
-        );
-      } else {
-        await _service.actualizarConcepto(
-          concepto.id,
-          denominacion: denomCtrl.text.trim(),
-          descripcion: descCtrl.text.trim(),
-          activo: activo,
-        );
-      }
-      _load();
-    } catch (e) {
-      _snackError(e);
-    }
-  }
-
-  Future<void> _dialogoCuenta({FdiCuenta? cuenta, int? idConcepto}) async {
+  Future<void> _dialogoCuenta({FdiCuenta? cuenta, int? idInversor}) async {
     final nombreCtrl = TextEditingController(text: cuenta?.nombre ?? '');
     final descCtrl = TextEditingController(text: cuenta?.descripcion ?? '');
-    int? conceptoSel =
-        idConcepto ??
-        cuenta?.idConcepto ??
-        (_conceptos.isNotEmpty ? _conceptos.first.id : null);
+    int? inversorSel = idInversor ?? cuenta?.idInversor;
     var activo = cuenta?.activo ?? true;
+    final inversores = _inversores.where((i) => i['activo'] != false).toList();
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -2046,22 +2028,23 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<int>(
-                initialValue:
-                    _conceptos
-                        .where((c) => c.activo)
-                        .any((c) => c.id == conceptoSel)
-                    ? conceptoSel
+                initialValue: inversores.any(
+                  (i) => (i['id'] as num?)?.toInt() == inversorSel,
+                )
+                    ? inversorSel
                     : null,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Concepto *'),
+                decoration: const InputDecoration(labelText: 'Inversor *'),
                 items: [
-                  for (final co in _conceptos.where((c) => c.activo))
+                  for (final inv in inversores)
                     DropdownMenuItem(
-                      value: co.id,
-                      child: Text(co.denominacion),
+                      value: (inv['id'] as num).toInt(),
+                      child: Text(inv['nombre']?.toString() ?? ''),
                     ),
                 ],
-                onChanged: (v) => setD(() => conceptoSel = v),
+                onChanged: cuenta == null
+                    ? (v) => setD(() => inversorSel = v)
+                    : null,
               ),
               TextField(
                 controller: nombreCtrl,
@@ -2094,12 +2077,12 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
       ),
     );
     if (ok != true) return;
-    if (conceptoSel == null || nombreCtrl.text.trim().isEmpty) return;
+    if (inversorSel == null || nombreCtrl.text.trim().isEmpty) return;
     try {
       if (cuenta == null) {
         await _service.crearCuenta(
           _idTienda!,
-          idConcepto: conceptoSel!,
+          idInversor: inversorSel!,
           nombre: nombreCtrl.text.trim(),
           descripcion: descCtrl.text.trim().isEmpty
               ? null
@@ -2113,27 +2096,6 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
           activo: activo,
         );
       }
-      _load();
-    } catch (e) {
-      _snackError(e);
-    }
-  }
-
-  Future<void> _confirmarEliminarConcepto(FdiConcepto concepto) async {
-    final tieneCuentas = _cuentas.any((c) => c.idConcepto == concepto.id);
-    if (tieneCuentas) {
-      _snackError(
-        'No se puede eliminar: el concepto tiene cuentas. '
-        'Elimínalas o desactívalo.',
-      );
-      return;
-    }
-    final ok = await _confirmDialog(
-      'Eliminar concepto "${concepto.denominacion}"?',
-    );
-    if (ok != true) return;
-    try {
-      await _service.eliminarConcepto(concepto.id);
       _load();
     } catch (e) {
       _snackError(e);

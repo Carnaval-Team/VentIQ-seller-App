@@ -144,6 +144,8 @@ void main() {
       expect(preview.puedeLiquidar, isFalse);
       expect(preview.motivoNoLiquidable, isNull);
       expect(preview.tieneVentasMixtas, isFalse);
+      expect(preview.capital, isEmpty);
+      expect(preview.tieneCapital, isFalse);
 
       final conTextos = CombustibleLiquidacionPreview.fromJson({
         'cantidad_ordenes': '3',
@@ -157,6 +159,27 @@ void main() {
       expect(conTextos.ganancia, -20.25);
       expect(conTextos.motivoNoLiquidable, isNull);
       expect(conTextos.puedeLiquidar, isTrue);
+
+      final conCapital = CombustibleLiquidacionPreview.fromJson({
+        'puede_liquidar': true,
+        'capital_a_devolver': [
+          {
+            'id_inversor': 7,
+            'nombre': 'Ana',
+            'moneda': 'CUP',
+            'monto': 120000,
+            'cantidad': 400,
+            'pendiente': 300000,
+            'id_aporte': 3,
+            'id_compra_linea': 9,
+          },
+        ],
+      });
+      expect(conCapital.tieneCapital, isTrue);
+      expect(conCapital.capital.single.nombre, 'Ana');
+      expect(conCapital.capital.single.monto, 120000);
+      expect(conCapital.capital.single.idAporte, 3);
+      expect(conCapital.capital.single.idPago, isNull);
     });
   });
 

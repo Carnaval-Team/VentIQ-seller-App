@@ -8,6 +8,7 @@ import 'subscription_guard_service.dart';
 import 'user_preferences_service.dart';
 import 'native_session_vault_service.dart';
 import 'session_cache_manager.dart';
+import '../utils/session_expiry.dart';
 
 class AuthService {
   static final AuthService _instance = AuthService._internal();
@@ -134,6 +135,14 @@ class AuthService {
     await PermissionsService().initializeSessionPermissions();
     _sessionSubscription ??= Supabase.instance.client.auth.onAuthStateChange
         .listen((state) async {
+          final session = state.session;
+          // Antes de cualquier await: si el reloj va adelantado, el JWT nuevo
+          // parece vencido y gotrue vuelve a pedir /token en el tick siguiente.
+          if (session != null &&
+              (state.event == AuthChangeEvent.signedIn ||
+                  state.event == AuthChangeEvent.tokenRefreshed)) {
+            alignFreshSessionClock(session);
+          }
           if (_sessionGuardDepth > 0) {
             // Swap controlado: no tocar vault/permisos con la sesión intermedia.
             return;
@@ -143,7 +152,6 @@ class AuthService {
             PermissionsService().clearAllCache();
             return;
           }
-          final session = state.session;
           if (session == null) return;
           await NativeSessionVaultService.saveSession(session);
           // Mantener el access_token / expiry de preferencias al día con el JWT

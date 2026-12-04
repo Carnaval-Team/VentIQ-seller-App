@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:ventiq_admin_app/models/fondo_inversion.dart';
 import 'package:ventiq_admin_app/services/sales_service.dart';
 import 'package:ventiq_admin_app/widgets/fdi_liquidacion_dialog.dart';
 
@@ -15,6 +14,7 @@ void main() {
   var fallo = false;
   var ordenes = 2;
   var cuentas = true;
+  List<Map<String, dynamic>>? capitalPreview;
   Map<String, dynamic>? enviado;
 
   setUpAll(() async {
@@ -59,7 +59,14 @@ void main() {
               ? [
                   {
                     'id': 1,
-                    'id_concepto': 1,
+                    'id_inversor': 1,
+                    'id_tienda': 4,
+                    'nombre': 'Principal',
+                    'activo': true,
+                  },
+                  {
+                    'id': 2,
+                    'id_inversor': 2,
                     'id_tienda': 4,
                     'nombre': 'Principal',
                     'activo': true,
@@ -76,6 +83,50 @@ void main() {
                 'activo': true,
               },
           ];
+        } else if (path.endsWith('fn_fdi_liquidaciones')) {
+          body = [
+            {
+              'id': 9,
+              'fecha_desde': '2026-11-01',
+              'fecha_hasta': '2026-11-03',
+              'modo_filtro': 'creacion',
+              'venta_total': 80,
+              'costo_total': 40,
+              'ganancia_reporte': 40,
+              'cuenta_destino': 'Principal',
+              'concepto_destino': '',
+              'cantidad_ordenes': 1,
+              'detalle': [
+                {
+                  'moneda': 'USD',
+                  'monto_vendido': 12,
+                  'monto_inversion': 7,
+                  'monto_ganancia_retirada': 5,
+                },
+              ],
+            },
+            {
+              'id': 3,
+              'fecha_desde': '2026-10-01',
+              'fecha_hasta': '2026-10-07',
+              'modo_filtro': 'creacion',
+              'venta_total': 777,
+              'costo_total': 100,
+              'ganancia_reporte': 677,
+              'cuenta_destino': 'Otra',
+              'concepto_destino': '',
+              'cantidad_ordenes': 4,
+              'detalle': const [],
+            },
+          ];
+        } else if (path.endsWith('fn_fdi_liquidacion_general_preview')) {
+          if (capitalPreview == null) {
+            throw StateError('Petición no esperada: $path');
+          }
+          body = {
+            'capital_a_devolver': capitalPreview,
+            'pendiente_anterior': <Map<String, dynamic>>[],
+          };
         } else if (path.endsWith('fn_fdi_crear_liquidacion')) {
           enviado = jsonDecode(request.body) as Map<String, dynamic>;
           body = {'status': 'ok'};
@@ -98,6 +149,7 @@ void main() {
     fallo = false;
     ordenes = 2;
     cuentas = true;
+    capitalPreview = null;
     enviado = null;
   });
 
@@ -177,13 +229,16 @@ void main() {
     expect(find.text('Ganancia'), findsWidgets);
     expect(find.text('1,500.00 CUP'), findsOneWidget);
     expect(find.text('25.00 USD'), findsOneWidget);
-    expect(find.text('Destino de la inversión'), findsWidgets);
-    expect(find.text('Destino de la ganancia'), findsWidgets);
     expect(find.text('A cuenta del fondo'), findsWidgets);
     expect(find.text('A liquidación directa'), findsWidgets);
     expect(find.text('A liquidación'), findsWidgets);
     expect(find.text('A fondo de inversión'), findsWidgets);
     expect(find.text('A fondo de caja'), findsNothing);
+    expect(find.text('Ya liquidado en este período'), findsOneWidget);
+    expect(find.text('01/11/2026 – 03/11/2026 · 1 orden'), findsOneWidget);
+    expect(find.text('80.00 CUP'), findsOneWidget);
+    expect(find.textContaining('Vendido 12.00'), findsOneWidget);
+    expect(find.textContaining('777'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -191,10 +246,7 @@ void main() {
     tester,
   ) async {
     await abrir(tester, totales: totalesCup);
-    await desplazar(tester, find.byType(DropdownButtonFormField<FdiCuenta>));
-    await tester.tap(find.byType(DropdownButton<FdiCuenta>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Fondo · Principal').last);
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
     await desplazar(tester, find.text('Repartir a partes iguales'));
     await tester.tap(find.text('Repartir a partes iguales'));
@@ -222,10 +274,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('debe ser'), findsNothing);
 
-    await desplazar(tester, find.byType(DropdownButtonFormField<FdiCuenta>));
-    await tester.tap(find.byType(DropdownButton<FdiCuenta>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Fondo · Principal').last);
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
     await desplazar(tester, find.text('Repartir a partes iguales'));
     await tester.tap(find.text('Repartir a partes iguales'));
@@ -249,10 +298,7 @@ void main() {
     await tester.pumpAndSettle();
     // CompletarPar deja 70 en fondo de inversión → depósito = 100 inv + 70 gan.
 
-    await desplazar(tester, find.byType(DropdownButtonFormField<FdiCuenta>));
-    await tester.tap(find.byType(DropdownButton<FdiCuenta>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Fondo · Principal').last);
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
     await desplazar(tester, find.text('Repartir a partes iguales'));
     await tester.tap(find.text('Repartir a partes iguales'));
@@ -279,12 +325,9 @@ void main() {
     cuentas = false;
     await tester.tap(find.text('Reintentar'));
     await tester.pumpAndSettle();
-    await desplazar(
-      tester,
-      find.text(
-        'Crea una cuenta activa en Fondo de Inversión → Config para continuar.',
-      ),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Crear cuenta'), findsWidgets);
     expect(
       tester
           .widget<FilledButton>(find.widgetWithText(FilledButton, 'Confirmar'))
@@ -294,16 +337,83 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('reparte la inversión por inversor y convierte el faltante', (
+    tester,
+  ) async {
+    capitalPreview = [
+      {
+        'id_inversor': 1,
+        'nombre': 'Inversor 1',
+        'moneda': 'USD',
+        'monto': 60,
+      },
+      {
+        'id_inversor': 2,
+        'nombre': 'Inversor 2',
+        'moneda': 'USD',
+        'monto': 40,
+      },
+    ];
+    await abrir(tester, totales: totalesCup);
+    expect(find.text('Inversión por inversor'), findsOneWidget);
+    expect(find.text('Inversor 1 · 60%'), findsOneWidget);
+    expect(find.text('Inversor 2 · 40%'), findsOneWidget);
+    expect(find.text('60.00 USD'), findsOneWidget);
+    expect(find.text('Faltan 100.00 USD.'), findsOneWidget);
+    expect(find.text('A cuenta del fondo'), findsNothing);
+    await tester.enterText(find.byType(TextFormField).first, '1');
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Se convierten 100.00 USD desde 100.00 CUP.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
+    await tester.pumpAndSettle();
+    expect(find.text('60% de la inversión · 60.00 USD'), findsOneWidget);
+    expect(find.text('40% de la inversión · 40.00 USD'), findsOneWidget);
+    await desplazar(tester, find.text('Repartir a partes iguales'));
+    await tester.tap(find.text('Repartir a partes iguales'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
+    await tester.pumpAndSettle();
+
+    final detalle = enviado?['p_detalle'] as Map<String, dynamic>?;
+    expect(detalle, isNotNull);
+    final pagos = detalle!['pagos'] as List;
+    expect(pagos.single['monto_inversion'], 0.0);
+    final destinos = detalle['destinos_capital'] as List;
+    final uno = destinos.cast<Map>().firstWhere((d) => d['id_inversor'] == 1);
+    final cob = (uno['coberturas'] as List).single as Map;
+    expect(cob['moneda'], 'USD');
+    expect(cob['en_original'], 0.0);
+    expect(cob['moneda_entrega'], 'CUP');
+    expect(cob['tasa'], 1.0);
+    expect(cob['monto_entrega'], 60.0);
+    final dos = destinos.cast<Map>().firstWhere((d) => d['id_inversor'] == 2);
+    final cob2 = (dos['coberturas'] as List).single as Map;
+    expect(dos['destino'], 'cuenta');
+    expect(dos['id_cuenta'], 2);
+    expect(cob2['monto_entrega'], 40.0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('informa cuando no quedan órdenes por liquidar', (tester) async {
     ordenes = 0;
     await abrir(tester);
     expect(
-      find.text('No hay ventas pendientes de liquidar en este período.'),
+      find.text('Ya está liquidado todo lo de este período.'),
       findsOneWidget,
     );
+    expect(find.text('Ya liquidado en este período'), findsOneWidget);
+    expect(find.text('01/11/2026 – 03/11/2026 · 1 orden'), findsOneWidget);
+    expect(find.text('Venta liquidada'), findsOneWidget);
+    expect(find.text('A cuenta del fondo'), findsNothing);
+    expect(find.text('A liquidación directa'), findsNothing);
+    expect(find.textContaining('777'), findsNothing);
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Confirmar'))
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Siguiente'))
           .onPressed,
       isNull,
     );

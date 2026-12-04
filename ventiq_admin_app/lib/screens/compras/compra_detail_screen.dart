@@ -28,6 +28,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
 
   bool _cargando = true;
   bool _cancelando = false;
+  double _saldoProveedor = 0;
   String? _error;
   CompraDetalle? _detalle;
 
@@ -75,10 +76,21 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
         // El detalle no depende del resumen: si la RPC falla se oculta el panel.
         costoResumen = null;
       }
+      var saldo = 0.0;
+      try {
+        saldo = await _service.saldoProveedor(
+          idTienda: detalle.compra.idTienda,
+          idProveedor: detalle.compra.idProveedor,
+          moneda: detalle.compra.monedaTotal,
+        );
+      } catch (_) {
+        saldo = 0;
+      }
       if (!mounted) return;
       setState(() {
         _detalle = detalle;
         _costoResumen = costoResumen;
+        _saldoProveedor = saldo;
         _cargando = false;
       });
       _avisarUnaVez();
@@ -603,6 +615,89 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     );
   }
 
+  Widget _avisoCredito(Compra c) {
+    final hay = _saldoProveedor > 0;
+    final puedeDeclarar =
+        !c.cierreCredito &&
+        (c.estado == 'pagada' || c.estado == 'entrega_parcial');
+    if (!hay && !puedeDeclarar) return const SizedBox.shrink();
+    final moneda = c.monedaTotal.isEmpty ? '' : ' ${c.monedaTotal}';
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (hay)
+            Text(
+              'Este proveedor tiene ${_saldoProveedor.toStringAsFixed(2)}$moneda a favor.',
+              style: const TextStyle(color: AppColors.textPrimary),
+            ),
+          if (c.cierreCredito)
+            const Text(
+              'Esta compra quedó cerrada con crédito del proveedor: lo que falta no va a llegar.',
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              if (puedeDeclarar)
+                TextButton(
+                  onPressed: _cargando ? null : () => _declararCredito(c),
+                  child: const Text('Declarar crédito del faltante'),
+                ),
+              if (hay && c.estado == 'creada')
+                TextButton(
+                  onPressed: _cargando ? null : () => _usarCredito(c),
+                  child: const Text('Usar crédito en esta compra'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _declararCredito(Compra c) async {
+    try {
+      final resp = await _service.declararCreditoProveedor(c.id);
+      if (!mounted) return;
+      final monto = resp['monto'];
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            monto == null
+                ? 'El crédito ya estaba declarado.'
+                : 'Crédito declarado: $monto ${c.monedaTotal}.',
+          ),
+        ),
+      );
+      await _cargar();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_mensajeDe(e))),
+      );
+    }
+  }
+
+  Future<void> _usarCredito(Compra c) async {
+    final monto = _saldoProveedor < c.totalFinanciado
+        ? _saldoProveedor
+        : c.totalFinanciado;
+    try {
+      await _service.usarCreditoProveedor(
+        c.id,
+        double.parse(monto.toStringAsFixed(2)),
+      );
+      if (!mounted) return;
+      await _cargar();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_mensajeDe(e))),
+      );
+    }
+  }
+
   // ==========================================================================
   // Cabecera
   // ==========================================================================
@@ -664,6 +759,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                 _datoCabecera('Creada', formatearFechaHora(c.createdAt)),
               ],
             ),
+            _avisoCredito(c),
             const SizedBox(height: 12),
             KeyedSubtree(key: _claveTasa, child: _chipTasa(c)),
           ],

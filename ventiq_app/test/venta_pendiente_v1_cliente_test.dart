@@ -80,31 +80,40 @@ void main() {
     prefs: prefs,
   );
 
-  test('crear pendiente registra solo el alta y ningun cobro', () async {
+  test('crear pendiente registra el alta y el pago de la venta', () async {
     expect((await send())['success'], true);
     expect(requests.map((r) => r.url.path.split('/').last), [
       'fn_m01_registrar_orden_pendiente_v1',
+      'fn_m01_registrar_pagos_v1',
     ]);
     expect(
-      jsonDecode(requests.single.body)['p_solicitud']['cobro_diferido'],
+      jsonDecode(requests.first.body)['p_solicitud']['cobro_diferido'],
       true,
     );
-    expect(prefs.attempt?['pago'], isNull);
+    final pago = jsonDecode(requests.last.body)['p_solicitud'];
+    expect(pago['version_monetaria'], 'producto-v1');
+    expect(pago['pagos'], isNotEmpty);
+    expect(prefs.attempt?['pago'], isNotNull);
   });
 
   test(
-    'respuesta perdida reenvia exactamente el alta sin registrar pagos',
+    'respuesta perdida reenvia el alta y despues el mismo pago',
     () async {
       loseResponse = true;
       expect((await send())['success'], false);
       final original = requests.single.body;
       loseResponse = false;
       expect((await send())['success'], true);
-      expect(requests.last.body, original);
+      expect(requests[1].body, original);
       expect(
-        requests.every(
-          (r) => r.url.path.endsWith('fn_m01_registrar_orden_pendiente_v1'),
-        ),
+        requests[2].url.path.endsWith('fn_m01_registrar_pagos_v1'),
+        true,
+      );
+      final pago = requests[2].body;
+      expect((await send())['success'], true);
+      expect(requests.last.body, pago);
+      expect(
+        requests.last.url.path.endsWith('fn_m01_registrar_pagos_v1'),
         true,
       );
     },

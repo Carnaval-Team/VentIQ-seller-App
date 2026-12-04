@@ -5,7 +5,8 @@ import '../utils/uuid_generator.dart';
 import 'user_preferences_service.dart';
 
 /// Alta y cobro producto-v1. La clave se guarda antes del primer envío.
-/// Un fallo no abre el registro ni el cobro anteriores.
+/// El alta diferida no escribe pagos; el cobro se registra justo después,
+/// con la misma solicitud, para que el desglose quede en app_dat_pago_venta.
 class VentaV1Cliente {
   static Future<Map<String, dynamic>> enviar({
     required String orderId,
@@ -68,15 +69,16 @@ class VentaV1Cliente {
     }
 
     final venta = intento['venta'];
-    if (venta is! Map ||
-        venta['cobro_diferido'] != true ||
-        intento['pago'] != null) {
-      return {
-        'success': false,
-        'retenida': true,
-        'error':
-            'Solicitud anterior sin contrato diferido verificable. Revisa sus cobros antes de reenviar; no se modificaron sus datos.',
-      };
+    if (venta is! Map || venta['cobro_diferido'] != true) {
+      return _solicitudAnterior();
+    }
+    final pagoGuardado = intento['pago'];
+    if (pagoGuardado != null) {
+      if (pagoGuardado is Map &&
+          pagoGuardado['version_monetaria'] == 'producto-v1') {
+        return _registrarPago(Map<String, dynamic>.from(pagoGuardado));
+      }
+      return _solicitudAnterior();
     }
     try {
       final ventaResp = await Supabase.instance.client.rpc(
@@ -93,9 +95,86 @@ class VentaV1Cliente {
         };
       }
       orderData['_operation_id'] = op;
-      return {'success': true, 'operationId': op};
+      final pago = _pagoDeLineas(
+        lineas,
+        clientUuid: venta['client_uuid']?.toString() ?? '',
+        pagoUuid: _uuid(intento['client_uuid_pago']) ?? UuidGenerator.v4(),
+      );
+      if (pago == null) {
+        final grupos = CheckoutV1.agrupar(VentaV1Lineas.desdeMapas(lineas));
+        if (grupos.isEmpty) return {'success': true, 'operationId': op};
+        return {
+          'success': false,
+          'retenida': true,
+          'error':
+              'La orden quedo creada, pero el pago no cuadra con las lineas. Reintenta la misma venta.',
+        };
+      }
+      intento['pago'] = pago;
+      orderData['solicitud_v1'] = intento;
+      await prefs.guardarIntentoVentaV1(orderId, intento);
+      await prefs.patchPendingOrder(orderId, {'solicitud_v1': intento});
+      final cobro = await _registrarPago(pago);
+      if (cobro['success'] == true) {
+        return {'success': true, 'operationId': op};
+      }
+      return cobro;
     } catch (error) {
       return {'success': false, 'retenida': true, 'error': error.toString()};
+    }
+  }
+
+  static Map<String, dynamic> _solicitudAnterior() {
+    return {
+      'success': false,
+      'retenida': true,
+      'error':
+          'Solicitud anterior sin contrato diferido verificable. Revisa sus cobros antes de reenviar; no se modificaron sus datos.',
+    };
+  }
+
+  /// Cobro que cuadra con las líneas ya enviadas. Null si no hay importe.
+  static Map<String, dynamic>? _pagoDeLineas(
+    List<Map<String, dynamic>> lineas, {
+    required String clientUuid,
+    required String pagoUuid,
+  }) {
+    if (clientUuid.isEmpty || pagoUuid.isEmpty) return null;
+    final grupos = CheckoutV1.agrupar(VentaV1Lineas.desdeMapas(lineas));
+    if (grupos.isEmpty) return null;
+    if (grupos.any((grupo) => grupo.medio == null)) return null;
+    return SolicitudV1.pagos(
+      clientUuid: clientUuid,
+      pagoUuid: pagoUuid,
+      grupos: grupos,
+    );
+  }
+
+  static Future<Map<String, dynamic>> _registrarPago(
+    Map<String, dynamic> pago,
+  ) async {
+    try {
+      final resp = await Supabase.instance.client.rpc(
+        'fn_m01_registrar_pagos_v1',
+        params: {'p_solicitud': pago},
+      );
+      final op = _operacion(resp);
+      if (op == null) {
+        return {
+          'success': false,
+          'retenida': true,
+          'error':
+              'La orden quedo creada, pero el pago no se registro. Reintenta la misma venta, sin cobrar de nuevo.',
+        };
+      }
+      return {'success': true, 'operationId': op};
+    } catch (error) {
+      return {
+        'success': false,
+        'retenida': true,
+        'error':
+            'La orden quedo creada, pero el pago no se registro. Reintenta la misma venta, sin cobrar de nuevo. $error',
+      };
     }
   }
 

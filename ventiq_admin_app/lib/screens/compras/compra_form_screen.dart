@@ -87,6 +87,10 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
   double? _tasaTiendaCup;
   bool _tasaEditable = false;
 
+  /// Crédito del proveedor en la moneda de la factura.
+  double _saldoProveedor = 0;
+  bool _usarCredito = false;
+
   /// Reserva del fondo desde el alta (modo fondo, compra nueva).
   List<FdiSaldo> _saldosFondo = const [];
   bool _cargandoSaldos = false;
@@ -321,6 +325,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       // obligar a buscarlo en el desplegable recién recargado.
       final nuevo = _proveedores.reduce((a, b) => a.id >= b.id ? a : b);
       setState(() => _idProveedor = nuevo.id);
+      _refrescarCreditoProveedor();
       _snack('Proveedor «${nuevo.denominacion}» creado y seleccionado.');
     } finally {
       if (mounted) setState(() => _creandoProveedor = false);
@@ -607,9 +612,32 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
 
       final idCompra = (r['id_compra'] as num?)?.toInt();
       String? avisoReserva;
-      if (_reservarAlCrear &&
+      var creditoCubrio = false;
+      if (_usarCredito && idCompra != null && _saldoProveedor > 0) {
+        final total =
+            (r['total_financiado'] as num?)?.toDouble() ??
+            _totalesPreview.financiado;
+        final monto = _saldoProveedor < total ? _saldoProveedor : total;
+        try {
+          await _service.usarCreditoProveedor(
+            idCompra,
+            double.parse(monto.toStringAsFixed(2)),
+          );
+          creditoCubrio = monto >= total;
+          avisoReserva = creditoCubrio
+              ? 'La compra quedó pagada con el crédito del proveedor.'
+              : 'Se aplicaron ${monto.toStringAsFixed(2)} $_moneda de crédito. '
+                    'El resto se completa en el detalle.';
+        } catch (e) {
+          avisoReserva =
+              'La compra quedó creada, pero el crédito no se aplicó: $e';
+        }
+      }
+      if (!creditoCubrio &&
+          _reservarAlCrear &&
           _modoLiquidacion != 'inversores' &&
-          idCompra != null) {
+          idCompra != null &&
+          !_usarCredito) {
         final totalServidor =
             (r['total_financiado'] as num?)?.toDouble() ??
             _totalesPreview.financiado;
@@ -644,7 +672,8 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
         }
       }
 
-      if (_modoLiquidacion == 'inversores' &&
+      if (!creditoCubrio &&
+          _modoLiquidacion == 'inversores' &&
           _aportesAlCrear &&
           idCompra != null &&
           mounted) {
@@ -656,10 +685,14 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
         await showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('Reserva del fondo'),
+            title: Text(
+              _usarCredito ? 'Crédito del proveedor' : 'Reserva del fondo',
+            ),
             content: Text(
-              '$avisoReserva\n\nLa compra ya existe; puede reintentar la '
-              'reserva desde su detalle.',
+              _usarCredito
+                  ? '$avisoReserva'
+                  : '$avisoReserva\n\nLa compra ya existe; puede reintentar la '
+                        'reserva desde su detalle.',
             ),
             actions: [
               TextButton(
@@ -1171,6 +1204,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                 ),
               ],
             ),
+          _avisoCreditoProveedor(),
           const SizedBox(height: 12),
           if (_esEdicion)
             Wrap(
@@ -1294,6 +1328,53 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
     );
   }
 
+  Widget _avisoCreditoProveedor() {
+    if (_esEdicion || _saldoProveedor <= 0) return const SizedBox.shrink();
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      value: _usarCredito,
+      onChanged: _guardando
+          ? null
+          : (v) => setState(() => _usarCredito = v == true),
+      title: Text(
+        'Usar ${_saldoProveedor.toStringAsFixed(2)} $_moneda de crédito con este proveedor',
+      ),
+    );
+  }
+
+  Future<void> _refrescarCreditoProveedor() async {
+    final idTienda = _idTienda;
+    final idProveedor = _idProveedor;
+    if (_esEdicion || idTienda == null || idProveedor == null) {
+      if (mounted) {
+        setState(() {
+          _saldoProveedor = 0;
+          _usarCredito = false;
+        });
+      }
+      return;
+    }
+    try {
+      final saldo = await _service.saldoProveedor(
+        idTienda: idTienda,
+        idProveedor: idProveedor,
+        moneda: _moneda,
+      );
+      if (!mounted) return;
+      setState(() {
+        _saldoProveedor = saldo;
+        if (saldo <= 0) _usarCredito = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saldoProveedor = 0;
+        _usarCredito = false;
+      });
+    }
+  }
+
   /// Proveedor con su alta rápida al lado: el desplegable solo no basta cuando
   /// el proveedor es nuevo y todavía no está en el catálogo.
   Widget _selectorProveedor() {
@@ -1378,7 +1459,10 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
           ),
         ),
       ],
-      onChanged: (v) => setState(() => _idProveedor = v),
+      onChanged: (v) {
+        setState(() => _idProveedor = v);
+        _refrescarCreditoProveedor();
+      },
       validator: (_) => _idProveedor == null ? 'Elige el proveedor' : null,
     );
   }
@@ -1460,24 +1544,27 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
               label: Text(m, style: const TextStyle(fontSize: 12)),
               visualDensity: VisualDensity.compact,
               selected: _moneda == m,
-              onSelected: (_) => setState(() {
-                _moneda = m;
-                _tasaEditable = false;
-                // En USD la tasa es 1 por definición: dejarla escrita evita que
-                // se guarde una tasa vieja de cuando era CUP.
-                if (m == 'USD') {
-                  _tasaCtrl.text = '1';
-                } else if (m == 'CUP' && _tasaTiendaCup != null) {
-                  // La tasa configurada de la tienda, bloqueada por defecto.
-                  _tasaCtrl.text = _textoNumero(_tasaTiendaCup!);
-                } else {
-                  // EUR (o CUP sin tasa configurada): se escribe a mano. Se
-                  // limpia el 1 de USD para no guardarlo como tasa de otra
-                  // moneda por descuido.
-                  _tasaEditable = true;
-                  _tasaCtrl.clear();
-                }
-              }),
+              onSelected: (_) {
+                setState(() {
+                  _moneda = m;
+                  _tasaEditable = false;
+                  // En USD la tasa es 1 por definición: dejarla escrita evita que
+                  // se guarde una tasa vieja de cuando era CUP.
+                  if (m == 'USD') {
+                    _tasaCtrl.text = '1';
+                  } else if (m == 'CUP' && _tasaTiendaCup != null) {
+                    // La tasa configurada de la tienda, bloqueada por defecto.
+                    _tasaCtrl.text = _textoNumero(_tasaTiendaCup!);
+                  } else {
+                    // EUR (o CUP sin tasa configurada): se escribe a mano. Se
+                    // limpia el 1 de USD para no guardarlo como tasa de otra
+                    // moneda por descuido.
+                    _tasaEditable = true;
+                    _tasaCtrl.clear();
+                  }
+                });
+                _refrescarCreditoProveedor();
+              },
             ),
         ],
       ),
