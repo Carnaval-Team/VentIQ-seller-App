@@ -396,8 +396,6 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -491,13 +489,12 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         ],
       ),
       endDrawer: const AdminDrawer(),
-      // En escritorio la navegación ya vive en el `endDrawer`; la barra
-      // inferior es un patrón móvil que robaba ~80 px de alto y rompía la
-      // densidad del panel.
-      bottomNavigationBar:
-          screenWidth < 1100
-              ? AdminBottomNavigation(currentIndex: 0, onTap: _onBottomNavTap)
-              : null,
+      // La barra inferior se mantiene también en escritorio: es la navegación
+      // que el usuario ya conoce de la app Android y el cliente la pidió así.
+      bottomNavigationBar: AdminBottomNavigation(
+        currentIndex: 0,
+        onTap: _onBottomNavTap,
+      ),
       floatingActionButton: _buildSpeedDialFAB(),
     );
   }

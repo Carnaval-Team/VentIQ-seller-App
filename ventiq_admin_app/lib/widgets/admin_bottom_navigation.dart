@@ -34,14 +34,17 @@ class _AdminBottomNavigationState extends State<AdminBottomNavigation> {
   }
 
   Future<void> _loadNavigationItems() async {
-    // Obtener tienda actual y rol para esa tienda
-    final currentStoreId = await _userPrefs.getIdTienda();
-    UserRole userRole;
-
-    if (currentStoreId != null) {
-      userRole = await _permissionsService.getUserRoleForStore(currentStoreId);
-    } else {
-      userRole = await _permissionsService.getUserRole();
+    // Obtener tienda actual y rol para esa tienda. Si algo falla (sesión,
+    // permisos, red) se sigue con el rol nulo: la barra debe pintarse igual
+    // con las opciones comunes en vez de quedarse en el spinner.
+    UserRole? userRole;
+    try {
+      final currentStoreId = await _userPrefs.getIdTienda();
+      userRole = currentStoreId != null
+          ? await _permissionsService.getUserRoleForStore(currentStoreId)
+          : await _permissionsService.getUserRole();
+    } catch (_) {
+      userRole = null;
     }
 
     final items = <BottomNavigationBarItem>[];
@@ -113,6 +116,7 @@ class _AdminBottomNavigationState extends State<AdminBottomNavigation> {
       routes.add('/settings');
     }
 
+    if (!mounted) return;
     setState(() {
       _items = items;
       _routes = routes;
