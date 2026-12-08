@@ -61,7 +61,12 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.existente != null) {
+    // Sin sesiones no hay nada que programar. Antes `widget.sesiones.first`
+    // lanzaba `StateError` y la pantalla nacía en rojo: no se podía ni cerrar
+    // ni recuperar. La UI ya trata `_sesion == null` como "elige un bot".
+    if (widget.sesiones.isEmpty) {
+      _sesion = null;
+    } else if (widget.existente != null) {
       _hora = widget.existente!.horaEnvio;
       _activa = widget.existente!.activa;
       _delayMin = widget.existente!.delayMinSeconds;
@@ -288,8 +293,14 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
                             ]),
                           ))
                       .toList(),
-                  onChanged: (id) => setState(() =>
-                      _sesion = widget.sesiones.firstWhere((s) => s.id == id)),
+                  onChanged: (id) {
+                    if (id == null) return;
+                    // `firstWhere` sin `orElse` lanzaba `StateError` si el bot
+                    // se borraba mientras el desplegable estaba abierto.
+                    final match = widget.sesiones.where((s) => s.id == id);
+                    if (match.isEmpty) return;
+                    setState(() => _sesion = match.first);
+                  },
                 ),
               ),
               _Card(

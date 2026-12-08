@@ -724,7 +724,7 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         trend: ordersChange,
         hint: 'Órdenes del período',
         sparkline: salesData,
-        onTap: () => Navigator.pushNamed(context, '/sales'),
+        onTap: () => Navigator.pushNamed(context, '/inventory'),
       ),
       _buildKpiCard(
         label: 'Productos',

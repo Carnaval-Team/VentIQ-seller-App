@@ -6,6 +6,85 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_colors.dart';
 import '../services/marketplace_product_service.dart';
 
+/// Tamaño de página efectivo del selector de productos.
+///
+/// Única fuente de verdad: se usa en el `limit_param` que se manda al RPC
+/// `get_productos_marketplace` y para decidir si quedan páginas
+/// ([wapiHayMas]). No hay ninguna otra constante de paginación.
+const int kWapiProductSelectorPageSize = 20;
+
+/// `get_productos_marketplace` devuelve una tabla paginada por
+/// `limit_param`/`offset_param` y **no** devuelve un total.
+///
+/// Por eso el único indicio fiable de que quedan filas es que la página haya
+/// venido completa: una página más corta que el tamaño de página es la última.
+bool wapiHayMas(int filasDevueltas, int pageSize) =>
+    pageSize > 0 && filasDevueltas >= pageSize;
+
+/// Siguiente `offset_param`: avanza por las filas que el servidor entregó, no
+/// por el tamaño del listado ya fusionado.
+///
+/// Importa: si la deduplicación descartó filas, el offset debe seguir
+/// apuntando a donde el servidor cortó; usar `items.length` se saltaría
+/// productos del catálogo.
+int wapiSiguienteOffset(int offsetActual, int filasDevueltas) =>
+    offsetActual + (filasDevueltas < 0 ? 0 : filasDevueltas);
+
+/// Concatena [nuevas] detrás de [actuales] conservando el orden y descartando
+/// todo producto cuyo `idProducto` ya esté presente.
+///
+/// El RPC ordena por `denominacion` (no es única) y su join con
+/// subcategorías puede repetir una fila, así que una misma página o el salto
+/// entre páginas pueden traer el mismo producto dos veces.
+List<MarketplaceProduct> wapiFusionarSinDuplicados(
+  List<MarketplaceProduct> actuales,
+  Iterable<MarketplaceProduct> nuevas,
+) {
+  final vistos = <int>{};
+  final salida = <MarketplaceProduct>[];
+  for (final p in actuales) {
+    if (vistos.add(p.idProducto)) salida.add(p);
+  }
+  for (final p in nuevas) {
+    if (vistos.add(p.idProducto)) salida.add(p);
+  }
+  return salida;
+}
+
+/// Estado de paginación del selector, aislado de la UI para poder probarlo
+/// sin red.
+class WapiPaginacion {
+  WapiPaginacion({this.pageSize = kWapiProductSelectorPageSize});
+
+  final int pageSize;
+
+  /// Filas ya entregadas por el servidor para la búsqueda vigente. Es el
+  /// `offset_param` de la siguiente página.
+  int offset = 0;
+
+  /// `true` mientras la última página vino completa.
+  bool hayMas = true;
+
+  /// Productos ya fusionados y sin duplicados, en el orden del servidor.
+  List<MarketplaceProduct> items = <MarketplaceProduct>[];
+
+  /// Nueva búsqueda, refresco o reintento: se olvida todo (items, offset y
+  /// "hay más") para no arrastrar estado de la consulta anterior.
+  void reiniciar() {
+    offset = 0;
+    hayMas = true;
+    items = <MarketplaceProduct>[];
+  }
+
+  /// Aplica una página devuelta por el RPC: fusiona sin duplicar, avanza el
+  /// offset por filas del servidor y decide si queda algo por traer.
+  void aplicarPagina(List<MarketplaceProduct> pagina) {
+    items = wapiFusionarSinDuplicados(items, pagina);
+    offset = wapiSiguienteOffset(offset, pagina.length);
+    hayMas = wapiHayMas(pagina.length, pageSize);
+  }
+}
+
 /// Modo del selector:
 ///  - manual: el padre lo abre con push y, al "Continuar",
 ///    retorna un [WapiProductSelection] vía Navigator.pop.
@@ -60,17 +139,25 @@ class WapiProductSelectorScreen extends StatefulWidget {
 }
 
 class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
-  static const int _pageSize = 20;
+  static const int _pageSize = kWapiProductSelectorPageSize;
   static const String _prefsPrefix = 'wapi_product_selection';
 
   final Set<int> _selected = {};
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
 
-  final List<MarketplaceProduct> _items = [];
+  /// Items ya fusionados (sin duplicados), offset del servidor y si quedan
+  /// páginas. Ver [WapiPaginacion].
+  final WapiPaginacion _pag = WapiPaginacion(pageSize: _pageSize);
+  List<MarketplaceProduct> get _items => _pag.items;
+  bool get _hasMore => _pag.hayMas;
+
+  /// Generación de la consulta vigente: descarta respuestas de una búsqueda
+  /// anterior que lleguen tarde y no mezclan catálogos.
+  int _peticion = 0;
+
   bool _loadingInitial = true;
   bool _loadingMore = false;
-  bool _hasMore = true;
   String? _error;
   String _query = '';
   Timer? _debounce;
@@ -177,28 +264,30 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
   }
 
   Future<void> _reload() async {
+    final token = ++_peticion;
     setState(() {
       _loadingInitial = true;
+      _loadingMore = false;
       _error = null;
-      _items.clear();
-      _hasMore = true;
+      // Nueva búsqueda, refresco o reintento: se olvida la consulta anterior
+      // (items, offset y "hay más") para no arrastrar estado viejo.
+      _pag.reiniciar();
     });
     try {
       final page = await MarketplaceProductService.getProductos(
         idTienda: widget.idTienda,
-        limit: 999,
+        limit: _pageSize,
         offset: 0,
         search: _query,
         soloDisponibles: false,
       );
-      if (!mounted) return;
+      if (!mounted || token != _peticion) return;
       setState(() {
-        _items.addAll(page);
-        _hasMore = page.length == _pageSize;
+        _pag.aplicarPagina(page);
         _loadingInitial = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _peticion) return;
       setState(() {
         _error = '$e';
         _loadingInitial = false;
@@ -208,23 +297,26 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
 
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _loadingInitial) return;
+    final token = _peticion;
+    // Offset = filas que el servidor ya entregó (no el tamaño del listado ya
+    // deduplicado, que puede ser menor).
+    final offset = _pag.offset;
     setState(() => _loadingMore = true);
     try {
       final page = await MarketplaceProductService.getProductos(
         idTienda: widget.idTienda,
-        limit: 999,
-        offset: _items.length,
+        limit: _pageSize,
+        offset: offset,
         search: _query,
         soloDisponibles: false,
       );
-      if (!mounted) return;
+      if (!mounted || token != _peticion) return;
       setState(() {
-        _items.addAll(page);
-        _hasMore = page.length == _pageSize;
+        _pag.aplicarPagina(page);
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _peticion) return;
       setState(() => _loadingMore = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error cargando más: $e')),
@@ -232,6 +324,10 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     }
   }
 
+  /// Cambiar el texto de búsqueda invalida la paginación: [_reload] reinicia
+  /// items/offset/`hayMas` y vuelve a pedir desde `offset 0` con la consulta
+  /// nueva. Los filtros de stock ("ocultar no disponibles" y la preferencia
+  /// "solo disponibles") son locales: no recargan ni reinician el offset.
   void _onSearchChanged(String v) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
@@ -282,6 +378,9 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
                                   ? 'Ningún producto con stock disponible.\n'
                                       'Usa "Mostrar no disponibles" para ver el resto.'
                                   : null,
+                              // Si el filtro local dejó la lista vacía pero el
+                              // RPC aún tiene páginas, hay que poder pedirlas.
+                              onCargarMas: _hasMore ? _loadMore : null,
                             )
                           : RefreshIndicator(
                               onRefresh: _reload,
@@ -439,9 +538,9 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     return ListView.builder(
       controller: _scrollCtrl,
       padding: const EdgeInsets.all(12),
-      itemCount: items.length + (_loadingMore || _hasMore ? 1 : 0),
+      itemCount: items.length + (_hasMore ? 1 : 0),
       itemBuilder: (_, i) {
-        if (i >= items.length) return _buildLoaderTile();
+        if (i >= items.length) return _buildFooterTile();
         return _ProductTile(
           product: items[i],
           selected: _selected.contains(items[i].idProducto),
@@ -461,9 +560,9 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
         crossAxisSpacing: 12,
         mainAxisExtent: 150,
       ),
-      itemCount: items.length + (_loadingMore || _hasMore ? 1 : 0),
+      itemCount: items.length + (_hasMore ? 1 : 0),
       itemBuilder: (_, i) {
-        if (i >= items.length) return _buildLoaderTile();
+        if (i >= items.length) return _buildFooterTile();
         return _ProductTile(
           product: items[i],
           selected: _selected.contains(items[i].idProducto),
@@ -473,7 +572,14 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     );
   }
 
-  Widget _buildLoaderTile() => const Padding(
+  /// Pie de la lista. Sólo aparece si el RPC dijo que quedan páginas: mientras
+  /// carga muestra el indicador y, en reposo, un botón explícito.
+  ///
+  /// El botón no es decorativo: una página corta no genera scroll y, sin él,
+  /// no habría forma de pedir la página siguiente.
+  Widget _buildFooterTile() {
+    if (_loadingMore) {
+      return const Padding(
         padding: EdgeInsets.symmetric(vertical: 16),
         child: Center(
           child: SizedBox(
@@ -483,6 +589,18 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
           ),
         ),
       );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Center(
+        child: TextButton.icon(
+          icon: const Icon(Icons.expand_more, size: 18),
+          label: const Text('Cargar más'),
+          onPressed: _loadMore,
+        ),
+      ),
+    );
+  }
 
   void _toggle(MarketplaceProduct p) {
     setState(() {
@@ -933,9 +1051,16 @@ class _ProductTile extends StatelessWidget {
 
 class _EmptyView extends StatelessWidget {
   final String? message;
-  const _EmptyView({this.message});
+
+  /// Sólo se dibuja si el RPC aún tiene páginas sin traer: un vacío local
+  /// (filtro visual) no debe dejar al usuario sin forma de cargar más.
+  final VoidCallback? onCargarMas;
+
+  const _EmptyView({this.message, this.onCargarMas});
+
   @override
   Widget build(BuildContext context) {
+    final onCargarMas = this.onCargarMas;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -952,6 +1077,14 @@ class _EmptyView extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(color: AppColors.textSecondary),
             ),
+            if (onCargarMas != null) ...[
+              const SizedBox(height: 10),
+              TextButton.icon(
+                icon: const Icon(Icons.expand_more, size: 18),
+                label: const Text('Cargar más'),
+                onPressed: onCargarMas,
+              ),
+            ],
           ],
         ),
       ),

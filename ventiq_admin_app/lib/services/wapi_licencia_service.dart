@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/wapi_licencia.dart';
+import '../utils/wapi_carga.dart';
 
 /// Servicio de licencias del módulo WAPI (Notificación a Clientes).
 ///
@@ -184,5 +185,86 @@ class WapiLicenciaService {
       print('❌ [WapiLicencia] solicitarLicencia: $e');
       rethrow;
     }
+  }
+
+  // ── Lecturas que distinguen "no hay" de "no se pudo leer" ───────────────
+  //
+  // `getLicenciaActual` y `getPlanVigente` atrapan cualquier excepción y
+  // devuelven `null`. La pantalla interpreta `null` como "esta tienda no tiene
+  // licencia" y pinta la oferta de compra. Resultado: un corte de red de dos
+  // segundos le muestra la pantalla de venta a un cliente que ya pagó.
+  //
+  // Estos dos métodos no cambian a los anteriores (los sigue usando
+  // `tieneLicenciaActiva`), pero devuelven `WapiCarga`: o el valor, o el fallo.
+
+  /// Licencia de la tienda con la causa del fallo, si la hubo.
+  ///
+  /// Un `null` DENTRO de un resultado `ok` significa "no hay licencia", que es
+  /// un hecho del negocio y no un error. Un resultado `fallo` significa "no se
+  /// pudo averiguar" y la UI debe ofrecer reintentar, nunca vender.
+  Future<WapiCarga<WapiLicencia?>> leerLicenciaActual(int idTienda) async {
+    final cachedTime = _licCacheTime[idTienda];
+    if (cachedTime != null && DateTime.now().difference(cachedTime) < _ttl) {
+      return WapiCarga<WapiLicencia?>.ok(_licCache[idTienda]);
+    }
+    return cargarSeccion<WapiLicencia?>(
+      WapiSeccion.licencia,
+      () async {
+        final row = await _sb
+            .from('app_wapi_licencia')
+            .select('''
+              *,
+              app_wapi_licencia_plan (
+                id,
+                denominacion,
+                descripcion,
+                precio_mensual,
+                precio_promocional,
+                duracion_meses_default,
+                es_activo
+              )
+            ''')
+            .eq('id_tienda', idTienda)
+            .order('created_at', ascending: false)
+            .limit(1)
+            .maybeSingle();
+
+        final lic = row == null ? null : WapiLicencia.fromJson(row);
+        // Sólo se cachea una lectura REAL: cachear el fallo como "sin licencia"
+        // era justo el bug.
+        _licCache[idTienda] = lic;
+        _licCacheTime[idTienda] = DateTime.now();
+        return lic;
+      },
+    );
+  }
+
+  /// Plan del módulo con la causa del fallo, si la hubo.
+  Future<WapiCarga<WapiLicenciaPlan?>> leerPlanVigente() async {
+    if (_planCache != null &&
+        _planCacheTime != null &&
+        DateTime.now().difference(_planCacheTime!) < _ttl) {
+      return WapiCarga<WapiLicenciaPlan?>.ok(_planCache);
+    }
+    return cargarSeccion<WapiLicenciaPlan?>(
+      WapiSeccion.plan,
+      () async {
+        final row = await _sb
+            .from('app_wapi_licencia_plan')
+            .select()
+            .eq('es_activo', true)
+            .order('id', ascending: true)
+            .limit(1)
+            .maybeSingle();
+        if (row == null) {
+          _planCache = null;
+          _planCacheTime = DateTime.now();
+          return null;
+        }
+        _planCache = WapiLicenciaPlan.fromJson(row);
+        _planCacheTime = DateTime.now();
+        return _planCache;
+      },
+    );
   }
 }
