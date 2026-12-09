@@ -1126,6 +1126,7 @@ class ProductDetailService {
           'producto_id': idIngrediente,
           'producto_nombre': nombre,
           'cantidad_necesaria': hoja.cantidad,
+          'cantidad_en_base': hoja.cantidadEnBase,
           'unidad_medida': unidadMostrada,
           'sku': meta?['sku'] ?? '',
           'imagen': meta?['imagen'],
@@ -1200,6 +1201,7 @@ class ProductDetailService {
             index.metaHojas[hoja.idIngrediente]?['denominacion'] ??
             'Ingrediente desconocido',
         'cantidad_necesaria': hoja.cantidad,
+        'cantidad_en_base': hoja.cantidadEnBase,
         'unidad_medida': hoja.unidad ?? '',
         'sku': index.metaHojas[hoja.idIngrediente]?['sku'] ?? '',
         'cantidad_disponible': stock ?? 0.0,
@@ -1243,6 +1245,38 @@ class ProductDetailService {
     return null;
   }
 
+  /// Factor (cantidad en unidades base) de cada presentación pedida.
+  ///
+  /// `app_dat_producto_presentacion.id` → `cantidad`. Es lo que convierte una
+  /// cantidad de receta capturada en gramos a unidades base del ingrediente.
+  /// Sin presentación no hay consulta: devuelve vacío y el llamador mide en base.
+  Future<Map<int, double>> _factoresDePresentacion(
+    Iterable<int?> idsPresentacion,
+  ) async {
+    final ids = idsPresentacion.whereType<int>().toSet();
+    if (ids.isEmpty) return const {};
+
+    try {
+      final rows = await _supabase
+          .from('app_dat_producto_presentacion')
+          .select('id, cantidad')
+          .inFilter('id', ids.toList());
+
+      final factores = <int, double>{};
+      for (final row in rows) {
+        final id = (row['id'] as num?)?.toInt();
+        final cantidad = (row['cantidad'] as num?)?.toDouble();
+        if (id != null && cantidad != null) factores[id] = cantidad;
+      }
+      return factores;
+    } catch (e) {
+      // Sin factores la receta se mide en base: es el comportamiento anterior,
+      // no se rompe la venta por un fallo de esta consulta.
+      debugPrint('⚠️ No se pudieron leer los factores de presentación: $e');
+      return const {};
+    }
+  }
+
   Future<({
     Map<int, List<Map<String, dynamic>>> recetas,
     Set<int> elaborados,
@@ -1265,6 +1299,7 @@ class ProductDetailService {
           .select('''
             cantidad_necesaria,
             unidad_medida,
+            id_presentacion,
             id_ingrediente,
             app_dat_producto!app_dat_producto_ingredientes_ingrediente_fkey(
               id,
@@ -1276,6 +1311,13 @@ class ProductDetailService {
             )
           ''')
           .eq('id_producto_elaborado', id);
+
+      // Factor de la presentación de cada línea: la receta puede estar capturada
+      // en gramos y el inventario se mide en unidades base del ingrediente.
+      final factoresPres = await _factoresDePresentacion([
+        for (final item in response)
+          (item['id_presentacion'] as num?)?.toInt(),
+      ]);
 
       final filas = <Map<String, dynamic>>[];
       for (final item in response) {
@@ -1300,11 +1342,16 @@ class ProductDetailService {
             'imagen': producto['imagen'],
           };
         }
+        final idPres = (item['id_presentacion'] as num?)?.toInt();
+        final cantidadReceta =
+            (item['cantidad_necesaria'] as num?)?.toDouble() ?? 0.0;
         filas.add({
           'producto_id': idIng,
           'id_ingrediente': idIng,
-          'cantidad_necesaria': item['cantidad_necesaria'] ?? 0,
+          'cantidad_necesaria': cantidadReceta,
           'unidad_medida': item['unidad_medida'],
+          'id_presentacion': idPres,
+          'cantidad_en_base': cantidadReceta * (factoresPres[idPres] ?? 1.0),
           'producto_nombre': producto['denominacion'],
           'es_elaborado': esElab,
         });
@@ -1361,6 +1408,10 @@ class ProductDetailService {
                 'producto_id': idIng,
                 'id_ingrediente': idIng,
                 'cantidad_necesaria': ing['cantidad_necesaria'] ?? 0,
+                // El snapshot offline lo trae cuando la receta tiene
+                // presentación; si no, la cantidad se mide en base.
+                'cantidad_en_base':
+                    ing['cantidad_en_base'] ?? ing['cantidad_necesaria'],
                 'unidad_medida':
                     ing['unidad_medida'] ?? ing['presentacion_base'],
                 'producto_nombre':
@@ -1626,7 +1677,13 @@ class ProductDetailService {
                             ingredient['producto_nombre'] ??
                             'Ingrediente desconocido';
                         final cantidadNecesaria =
-                            ingredient['cantidad_necesaria'] ?? 0;
+                            (ingredient['cantidad_necesaria'] as num?)?.toDouble() ??
+                            0.0;
+                        // Para comparar con el stock: unidades base, no la
+                        // unidad capturada (30 g son 0.075 unidades base).
+                        final cantidadNecesariaBase =
+                            (ingredient['cantidad_en_base'] as num?)?.toDouble() ??
+                            cantidadNecesaria;
                         final unidadReceta =
                             (ingredient['unidad_medida'] as String?)?.trim();
                         final unidad =
@@ -1638,12 +1695,12 @@ class ProductDetailService {
                             (ingredient['cantidad_disponible'] as num?)
                                 ?.toDouble();
 
-                        // FASE 7 P0: la comparación es base vs base
+                        // FASE 7 P0 + fase 4-bis: la comparación es base vs base
                         // (`cantidad_disponible` es el equivalente base y
-                        // `cantidad_necesaria` viene en unidades base).
+                        // `cantidadNecesariaBase` es la receta convertida).
                         final bool tieneSuficiente =
                             cantidadDisponible != null &&
-                            cantidadDisponible >= cantidadNecesaria;
+                            cantidadDisponible >= cantidadNecesariaBase;
                         final Color statusColor =
                             cantidadDisponible == null
                                 ? Colors.grey

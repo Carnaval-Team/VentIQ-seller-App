@@ -58,6 +58,16 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - Pruebas vendedor: `flutter test --no-pub test/service_ingredients_warehouse_test.dart test/home/app_compile_test.dart test/home/product_detail_phase5_test.dart test/venta_ingredient_consumo_test.dart`.
 - En Windows, si el wrapper Bash de Flutter no produce salida, ejecutar `flutter.bat` desde PowerShell.
 
+## Receta por presentación
+
+- Una línea de receta se captura en **una presentación** del ingrediente: `app_dat_producto_ingredientes.id_presentacion` (FK a `app_dat_producto_presentacion.id`, la fila del producto). `cantidad_necesaria` sigue guardando lo que tecleó el usuario («30 Gramo»); lo que descuenta y compara el inventario es la **unidad base**, y se obtiene con `fn_cantidad_en_base(p_id_presentacion, p_cantidad)` — el id va **primero**. Sin presentación (`NULL`, `'und'`, `'un'`) devuelve la cantidad intacta: ese es el contrato de las recetas heredadas.
+- `unidad_medida` es solo texto informativo y **no** entra en ningún cálculo. No deducir el factor de ahí.
+- El motor es `fn_obtener_ingredientes_recursivos` y `fn_ingredientes_con_parada_tanda`; `fn_cantidad_en_base` ya está aplicado en los dos, más en las devoluciones de estado, `fn_costo_ingredientes_producto` y los siete reportes de costo. Si se añade un consumidor nuevo de `cantidad_necesaria`, tiene que convertir igual o medirá 400× de más en una receta en gramos.
+- En el cliente TPV, cada fila de receta lleva `cantidad_necesaria` (para mostrar) y `cantidad_en_base` (para calcular). Todo cálculo de stock, reserva o descuento usa `cantidad_en_base`. `expandirReceta` convierte **antes** de multiplicar, para que un sub-elaborado comprado en bolsas no infle la receta del hijo.
+- Al re-crear una función existente, repetir sus `DEFAULT`: `pg_get_function_identity_arguments` los oculta (`pg_get_function_arguments` sí los muestra) y `create or replace` falla con `42P13` si desaparecen.
+- Plan y bitácora con las desviaciones: `docs/planes/recetas/receta-por-presentacion.md`. Verificación: `sql_updates/verificar_receta_por_presentacion.sql`, `verificar_devoluciones_costos.sql`, `verificar_reportes_receta.sql` y `fase5_receta_presentacion.sql`.
+- Pruebas: admin `flutter test --no-pub test/service_inventory_test.dart test/receta_por_presentacion_sql_contract_test.dart test/app_compile_test.dart`; vendedor `flutter test --no-pub test/elaborado_recipe_expand_test.dart test/service_ingredients_warehouse_test.dart test/home/product_detail_phase5_test.dart test/home/app_compile_test.dart`.
+
 ## Recepciones financiadas con el fondo
 
 - La financiación directa usa `fn_fdi_registrar_recepcion`: varias fuentes cuenta/medio/moneda, importes nativos y `tasa_a_ref` (moneda de factura por una unidad de moneda origen). La suma de los equivalentes redondeados por fuente debe cubrir exactamente la factura. Las inversiones existentes ya retiraron dinero: amortizarlas no vuelve a descontar saldos.

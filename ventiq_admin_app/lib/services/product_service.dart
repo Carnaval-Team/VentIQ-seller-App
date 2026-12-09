@@ -2899,15 +2899,11 @@ class ProductService {
       final response = await _supabase
           .from('app_dat_producto_presentacion')
           .select('''
-
+          id,
           id_presentacion,
-
           cantidad,
-
           es_base,
-
           app_nom_presentacion!inner(id, denominacion)
-
         ''')
           .eq('id_producto', productId)
           .order('es_base', ascending: false); // Base primero
@@ -2915,6 +2911,11 @@ class ProductService {
       final presentaciones = response
           .map<Map<String, dynamic>>(
             (item) => {
+              // `id` = fila de app_dat_producto_presentacion. Es lo que guarda
+              // app_dat_producto_ingredientes.id_presentacion (la FK) y lo que
+              // espera fn_cantidad_en_base como primer argumento.
+              'id': item['id'],
+
               'id_presentacion': item['id_presentacion'],
 
               'cantidad': item['cantidad'],
@@ -3003,6 +3004,8 @@ class ProductService {
 
             unidad_medida,
 
+            id_presentacion,
+
             app_dat_producto!app_dat_producto_ingredientes_ingrediente_fkey(
 
               id,
@@ -3029,6 +3032,10 @@ class ProductService {
           'cantidad_necesaria': (item['cantidad_necesaria'] ?? 0.0).toDouble(),
 
           'unidad_medida': item['unidad_medida'] ?? 'und',
+
+          // Presentación en la que está expresada la cantidad (filas nuevas).
+          // NULL = unidades base, como todas las recetas heredadas.
+          'id_presentacion': item['id_presentacion'],
 
           'producto_id': producto['id'],
 
@@ -3159,6 +3166,11 @@ class ProductService {
           'cantidad_necesaria': ingrediente['cantidad'], // Cantidad necesaria
 
           'unidad_medida': ingrediente['unidad_medida'], // Unidad de medida
+
+          // Presentación en la que se capturó la cantidad (fila de
+          // app_dat_producto_presentacion). NULL = unidades base. El motor la
+          // convierte con fn_cantidad_en_base(id_presentacion, cantidad).
+          'id_presentacion': ingrediente['id_presentacion'],
         };
 
         print('🔍 Datos preparados para inserción: $data');

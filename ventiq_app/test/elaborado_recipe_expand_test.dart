@@ -7,9 +7,11 @@ void main() {
     double cantidad, {
     String? nombre,
     String? unidad,
+    double? base,
   }) => {
     'producto_id': id,
     'cantidad_necesaria': cantidad,
+    if (base != null) 'cantidad_en_base': base,
     if (nombre != null) 'producto_nombre': nombre,
     if (unidad != null) 'unidad_medida': unidad,
   };
@@ -189,5 +191,56 @@ void main() {
     expect(r.incompleto, isFalse);
     expect(r.hojas.single.idIngrediente, 3);
     expect(r.hojas.single.cantidad, closeTo(6, 1e-9)); // 4 + 2
+  });
+
+  // ── Receta capturada en una presentación (fase 4-bis) ─────────────────────
+  // `cantidad_necesaria` se queda como la capturó el usuario (para mostrar
+  // «30 Gramo»), y `cantidad_en_base` es lo que descuenta el inventario.
+
+  test('la hoja separa la cantidad capturada de la cantidad en base', () {
+    final r = expandirReceta(
+      idProducto: 1,
+      cantidad: 2, // 2 panes con jamón
+      recetas: {
+        1: [
+          fila(100, 1, nombre: 'Pan', unidad: 'Unidad'),
+          fila(101, 30, nombre: 'Jamón', unidad: 'Gramo', base: 0.075),
+        ],
+      },
+      idsElaborados: {1},
+    );
+    expect(r.incompleto, isFalse);
+
+    final jamon = r.hojas.firstWhere((h) => h.idIngrediente == 101);
+    // Lo que se muestra al vendedor: 30 g × 2 panes.
+    expect(jamon.cantidad, closeTo(60, 1e-9));
+    expect(jamon.unidad, 'Gramo');
+    // Lo que descuenta el inventario: 0.075 unidades base × 2.
+    expect(jamon.cantidadEnBase, closeTo(0.15, 1e-9));
+
+    final pan = r.hojas.firstWhere((h) => h.idIngrediente == 100);
+    // Sin presentación, ambas coinciden: no cambia nada para las heredadas.
+    expect(pan.cantidadEnBase, closeTo(pan.cantidad, 1e-9));
+  });
+
+  test('un sub-elaborado se expande con la cantidad en base, no con la cruda', () {
+    // Plato = 1× «Salsa» en Bolsas; 1 bolsa = 0.5 unidades base de salsa.
+    // Salsa = 10× Tomate. Con la cruda se multiplicaría 1×10 (el doble).
+    final r = expandirReceta(
+      idProducto: 1,
+      cantidad: 1,
+      recetas: {
+        1: [fila(2, 1, nombre: 'Salsa', unidad: 'Bolsa', base: 0.5)],
+        2: [fila(3, 10, nombre: 'Tomate')],
+      },
+      idsElaborados: {1, 2},
+    );
+    expect(r.incompleto, isFalse);
+    expect(r.hojas.single.idIngrediente, 3);
+    expect(r.hojas.single.cantidadEnBase, closeTo(5, 1e-9));
+    // `cantidad` (pantalla) en una hoja ANIDADA también sale en base: la cadena
+    // se multiplica con la cantidad ya convertida del padre. Es solo presentación;
+    // lo que se compara y descuenta es `cantidadEnBase`, que aquí coincide.
+    expect(r.hojas.single.cantidad, closeTo(5, 1e-9));
   });
 }

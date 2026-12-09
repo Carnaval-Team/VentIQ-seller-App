@@ -1,9 +1,71 @@
 {
-  "current_version": "3.0.2",
-  "build": 301,
+  "current_version": "3.0.3",
+  "build": 302,
 
   "app_name": "ventiq_admin",
   "changelogs": [
+    {
+      "version": "3.0.3",
+      "date": "2026-12-09",
+      "title": "Finanzas con reportes, Marketing y CRM con datos reales y elaborados por receta",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Finanzas → Reportes con cuatro pestañas",
+          "description": "Rentabilidad, Proyecciones, Presupuesto y Aprobaciones. Rentabilidad muestra ingresos, ticket promedio, margen, los productos que más ganancia dejan y los que se venden con pérdida. Proyecciones separa el dinero disponible, los compromisos ya adquiridos y una estimación de los próximos meses; lo estimado lleva la etiqueta ESTIMADO para no confundirlo con un dato real."
+        },
+        {
+          "type": "feature",
+          "title": "Presupuesto y aprobación de gastos",
+          "description": "Se puede fijar un presupuesto por período, centro de costo y tipo de gasto. La pantalla compara lo previsto con lo real y señala la desviación. También se puede decidir qué gastos deben aprobarse antes de pagarse; los pendientes aparecen en su propia pestaña."
+        },
+        {
+          "type": "improvement",
+          "title": "Marketing con la información real de la tienda",
+          "description": "El panel, las campañas, las comunicaciones, los segmentos y el análisis ya leen los datos de la tienda. Si todavía no hay información, la pantalla lo dice con un mensaje claro en vez de mostrar cifras inventadas."
+        },
+        {
+          "type": "improvement",
+          "title": "CRM con la información real de la tienda",
+          "description": "El panel de clientes, el análisis y las relaciones trabajan con el historial real: valoraciones, comentarios y proveedores. Se retiró la pestaña Oportunidades porque no había información que la llenara, y se corrigieron cuatro accesos del menú que abrían la pantalla equivocada."
+        },
+        {
+          "type": "improvement",
+          "title": "Pantallas de Marketing, CRM y Finanzas renovadas",
+          "description": "Las cuatro secciones usan el mismo diseño de escritorio: cabecera con título, tarjetas de indicadores, tablas ordenadas y mensajes claros cuando no hay datos o algo falla, con botón para reintentar. Costos de Producción también deja de mostrar costos de ejemplo cuando no hay información."
+        },
+        {
+          "type": "fix",
+          "title": "Un producto elaborado ahora se vende por sus ingredientes",
+          "description": "Al crear un producto con receta, queda guardado como elaborado. En el TPV se muestra la disponibilidad calculada con la receta y al vender se descuentan los ingredientes, no la unidad del propio producto. Los productos sin receta no cambian."
+        },
+        {
+          "type": "fix",
+          "title": "Gastos: editar y posponer ya funcionan",
+          "description": "Editar un gasto guarda los cambios de verdad. En las operaciones pendientes, «omitir» ya no intenta borrar un registro que no existe y deja el gasto fuera de los totales sin perder la operación original."
+        },
+        {
+          "type": "fix",
+          "title": "Los rankings de productos más rentables y con pérdida ya cargan",
+          "description": "Las dos listas de utilidad por producto fallaban y quedaban vacías. Ahora muestran el ranking real de la tienda."
+        },
+        {
+          "type": "fix",
+          "title": "Las categorías de gasto ya no fallan al prepararse",
+          "description": "Al iniciar las categorías de gasto del sistema financiero, chocaba con una que ya existía y mostraba un error de duplicado. Ahora el alta la resuelve sola y no se puede repetir una categoría con el mismo nombre."
+        },
+        {
+          "type": "fix",
+          "title": "Marketing y CRM dejan de fallar por permisos",
+          "description": "La comprobación de acceso a la tienda rechazaba a todo el mundo y el error salía como una frase genérica («Error obteniendo resumen de marketing»). Ahora reconoce a dueño, gerente, supervisor, almacenero y superadministrador, y cuando algo falla el mensaje dice qué pasó."
+        },
+        {
+          "type": "fix",
+          "title": "Inventario sin datos de relleno",
+          "description": "Si los tipos de operación no cargan, la pantalla avisa y no filtra por criterios inventados. El almacenero ya solo ve su almacén también en la web. El saldo de una zona se toma del total real del servidor. La pestaña de categorías muestra el error y permite reintentar en lugar de categorías que no son de la tienda."
+        }
+      ]
+    },
     {
       "version": "3.0.2",
       "date": "2026-12-04",

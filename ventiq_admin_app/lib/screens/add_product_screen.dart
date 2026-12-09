@@ -1122,8 +1122,11 @@ class _AddProductScreenState extends State<AddProductScreen> {
                 'unidad_medida': ingrediente['unidad_medida'],
 
                 'unidad':
-
                     ingrediente['unidad_medida'], // ✅ Agregar para compatibilidad
+
+                // Presentación guardada (filas nuevas). La usa el diálogo para
+                // preseleccionar y el guardado para no perderla.
+                'id_presentacion': ingrediente['id_presentacion'],
 
                 'costo_unitario': 0.0,
 
@@ -5308,7 +5311,8 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
                                         Text(
 
-                                          'Cantidad: ${ingrediente['cantidad']} ${ingrediente['unidad'] ?? 'und'}',
+                                          'Cantidad: ${ingrediente['cantidad']} '
+                                          '${ingrediente['unidad_medida'] ?? ingrediente['unidad'] ?? 'und'}',
 
                                         ),
 
@@ -6383,7 +6387,13 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
                   'cantidad': ingrediente['cantidad'],
 
-                  'unidad_medida': ingrediente['unidad'],
+                  // El diálogo guarda la unidad en `unidad_medida`; leer
+                  // `unidad` la perdía (quedaba NULL en BD) y la receta no
+                  // decía en qué unidad se capturó.
+                  'unidad_medida':
+                      ingrediente['unidad_medida'] ?? ingrediente['unidad'],
+
+                  'id_presentacion': ingrediente['id_presentacion'],
 
                 },
 
@@ -7239,7 +7249,10 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
                     'cantidad_necesaria': ingrediente['cantidad'],
 
-                    'unidad_medida': ingrediente['unidad'],
+                    'unidad_medida':
+                        ingrediente['unidad_medida'] ?? ingrediente['unidad'],
+
+                    'id_presentacion': ingrediente['id_presentacion'],
 
                   },
 
@@ -10753,6 +10766,47 @@ class _IngredientDialogState extends State<_IngredientDialog> {
 
   bool _isLoadingPresentaciones = false;
 
+  /// La receta traía una unidad (texto) que no existe como presentación de este
+  /// ingrediente. Es el caso de las filas heredadas con 'g' cuando el producto
+  /// no tiene presentación «Gramo»: el motor las mide en unidades base, así que
+  /// hay que avisar en vez de mostrar una equivalencia falsa.
+  bool _unidadNoReconocida = false;
+
+  /// Texto de ayuda con la equivalencia a unidades base de lo capturado.
+  /// Es lo que se guarda en la receta, y evita que «30 g» se lea como 30 unidades.
+  String? get _equivalenciaPresentacion {
+    final List<String> partes = <String>[];
+
+    if (_unidadNoReconocida) {
+      partes.add(
+        'La unidad guardada no es una presentación de este ingrediente: '
+        'se mide en unidades base. Elige una presentación.',
+      );
+    }
+
+    final Map<String, dynamic>? pres = _presentacionSeleccionada;
+    final double? cantidad = double.tryParse(_cantidadController.text.trim());
+    final double? factor = (pres?['cantidad'] as num?)?.toDouble();
+
+    if (pres != null && cantidad != null && cantidad > 0 && factor != null) {
+      final double base = cantidad * factor;
+      partes.add(
+        '= ${_formatoNumero(base)} unidad(es) base'
+        ' (1 ${pres['denominacion']} = ${_formatoNumero(factor)})',
+      );
+    }
+
+    return partes.isEmpty ? null : partes.join('\n');
+  }
+
+  /// Número sin ceros de relleno: 0.075000 -> 0.075, 2.0 -> 2.
+  static String _formatoNumero(double valor) {
+    return valor
+        .toStringAsFixed(4)
+        .replaceAll(RegExp(r'0+$'), '')
+        .replaceAll(RegExp(r'\.$'), '');
+  }
+
 
 
   @override
@@ -10908,6 +10962,11 @@ class _IngredientDialogState extends State<_IngredientDialog> {
               unidadMedidaInicial:
 
                   widget.ingrediente?['unidad_medida']?.toString(),
+
+              // En edición, la presentación guardada manda: la denominación
+              // puede haber cambiado de nombre o faltar (filas heredadas).
+              idPresentacionInicial:
+                  widget.ingrediente?['id_presentacion'] as int?,
 
             );
 
@@ -11072,10 +11131,12 @@ class _IngredientDialogState extends State<_IngredientDialog> {
 
 
   /// Carga las presentaciones del producto seleccionado para usarlas como unidades de medida.
-  /// Si se proporciona [unidadMedidaInicial], selecciona la presentación cuya denominación coincida.
+  /// Prioriza [idPresentacionInicial] (la que está guardada en la receta) y cae
+  /// a [unidadMedidaInicial] por denominación, y luego a la base.
   Future<void> _loadPresentacionesProducto(
     int productId, {
     String? unidadMedidaInicial,
+    int? idPresentacionInicial,
   }) async {
     try {
       print('🔍 Cargando presentaciones para producto ingrediente: $productId');
@@ -11088,23 +11149,37 @@ class _IngredientDialogState extends State<_IngredientDialog> {
         _isLoadingPresentaciones = false;
 
         if (presentaciones.isNotEmpty) {
-          // Seleccionar por unidad inicial en modo edición
-          if (unidadMedidaInicial != null && unidadMedidaInicial.isNotEmpty) {
+          final Map<String, dynamic> porDefecto = presentaciones.firstWhere(
+            (p) => p['es_base'] == true,
+            orElse: () => presentaciones.first,
+          );
+
+          // ¿La unidad heredada corresponde a alguna presentación real?
+          final bool nombreResuelve = unidadMedidaInicial == null ||
+              unidadMedidaInicial.isEmpty ||
+              presentaciones.any(
+                (p) => p['denominacion']?.toString() == unidadMedidaInicial,
+              );
+
+          _unidadNoReconocida =
+              idPresentacionInicial == null && !nombreResuelve;
+
+          if (idPresentacionInicial != null) {
+            _presentacionSeleccionada = presentaciones.firstWhere(
+              (p) => (p['id'] as num?)?.toInt() == idPresentacionInicial,
+              orElse: () => porDefecto,
+            );
+          } else if (unidadMedidaInicial != null && unidadMedidaInicial.isNotEmpty) {
             _presentacionSeleccionada = presentaciones.firstWhere(
               (p) => p['denominacion']?.toString() == unidadMedidaInicial,
-              orElse: () => presentaciones.firstWhere(
-                (p) => p['es_base'] == true,
-                orElse: () => presentaciones.first,
-              ),
+              orElse: () => porDefecto,
             );
           } else {
-            _presentacionSeleccionada = presentaciones.firstWhere(
-              (p) => p['es_base'] == true,
-              orElse: () => presentaciones.first,
-            );
+            _presentacionSeleccionada = porDefecto;
           }
         } else {
           _presentacionSeleccionada = null;
+          _unidadNoReconocida = false;
         }
       });
 
@@ -11577,6 +11652,10 @@ class _IngredientDialogState extends State<_IngredientDialog> {
 
                     ),
 
+                    // Para que la equivalencia en unidades base se recalcule al
+                    // teclear (el helperText depende de la cantidad).
+                    onChanged: (_) => setState(() {}),
+
                     validator: (value) {
 
                       if (value == null || value.isEmpty) {
@@ -11631,13 +11710,19 @@ class _IngredientDialogState extends State<_IngredientDialog> {
 
                       value: _presentacionSeleccionada,
 
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
 
                         labelText: 'Presentación *',
 
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
 
                         isDense: true,
+
+                        // Equivalencia a unidades base: es lo que se guarda y lo
+                        // que compara el motor de inventario.
+                        helperText: _equivalenciaPresentacion,
+
+                        helperMaxLines: 3,
 
                       ),
 
@@ -11839,6 +11924,12 @@ class _IngredientDialogState extends State<_IngredientDialog> {
                         'cantidad': double.parse(_cantidadController.text),
 
                         'unidad_medida': unidadMedida,
+
+                        // Fila de app_dat_producto_presentacion. Sin esto la
+                        // receta se mide en la presentación base y «30 g de
+                        // jamón» se lee como 30 unidades (≈12 kg).
+                        'id_presentacion':
+                            _presentacionSeleccionada?['id'] as int?,
 
                       };
 

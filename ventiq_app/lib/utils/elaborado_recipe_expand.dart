@@ -12,7 +12,18 @@
 
 class RecipeLeaf {
   final int idIngrediente;
+
+  /// Cantidad requerida tal como está capturada en la receta (unidades de
+  /// `unidad_medida`). Es lo que se muestra al vendedor: «30 Gramo».
   final double cantidad;
+
+  /// La misma cantidad en unidades base del ingrediente, que es la unidad en la
+  /// que el inventario descuenta y compara. Sin presentación coincide con
+  /// [cantidad]; con «Gramo» (factor 0.0025) son 0.075 en vez de 30.
+  ///
+  /// **Todo cálculo de stock debe usar esta.**
+  final double cantidadEnBase;
+
   final int nivel;
   final String? nombre;
   final String? unidad;
@@ -20,10 +31,11 @@ class RecipeLeaf {
   const RecipeLeaf({
     required this.idIngrediente,
     required this.cantidad,
+    double? cantidadEnBase,
     required this.nivel,
     this.nombre,
     this.unidad,
-  });
+  }) : cantidadEnBase = cantidadEnBase ?? cantidad;
 }
 
 class RecipeExpandResult {
@@ -100,19 +112,25 @@ RecipeExpandResult expandirReceta({
       if (idIng == null) continue;
       final necesaria = (raw['cantidad_necesaria'] as num?)?.toDouble() ?? 0.0;
       if (necesaria <= 0) continue;
+      // `cantidad_en_base` lo aporta el origen (tabla o caché) cuando la fila
+      // tiene presentación. Sin ese dato la receta se mide en base, como todas
+      // las heredadas: el fallback conserva el comportamiento anterior.
+      final necesariaBase =
+          (raw['cantidad_en_base'] as num?)?.toDouble() ?? necesaria;
       final total = necesaria * factor;
+      final totalBase = necesariaBase * factor;
       final nombre = _nombreDe(raw);
       final unidad = _unidadDe(raw);
 
       if (idsElaborados.contains(idIng)) {
-        walk(idIng, total, nivel + 1, nuevaRuta);
+        walk(idIng, totalBase, nivel + 1, nuevaRuta);
       } else if (idsServicios.contains(idIng)) {
         // Servicio como ingrediente: con receta se expande; sin receta
         // no consume inventario (su stock es simbólico), así que no es
         // hoja ni bloquea.
         final sub = recetas[idIng];
         if (sub != null && sub.isNotEmpty) {
-          walk(idIng, total, nivel + 1, nuevaRuta);
+          walk(idIng, totalBase, nivel + 1, nuevaRuta);
         }
       } else {
         final acc = acumulado.putIfAbsent(
@@ -120,6 +138,7 @@ RecipeExpandResult expandirReceta({
           () => _AccLeaf(nombre: nombre, unidad: unidad),
         );
         acc.cantidad += total;
+        acc.cantidadBase += totalBase;
         if (nivel + 1 > acc.nivel) acc.nivel = nivel + 1;
         acc.nombre ??= nombre;
         acc.unidad ??= unidad;
@@ -150,6 +169,7 @@ RecipeExpandResult expandirReceta({
             (e) => RecipeLeaf(
               idIngrediente: e.key,
               cantidad: e.value.cantidad,
+              cantidadEnBase: e.value.cantidadBase,
               nivel: e.value.nivel,
               nombre: e.value.nombre,
               unidad: e.value.unidad,
@@ -185,6 +205,7 @@ String? _unidadDe(Map<String, dynamic> raw) {
 
 class _AccLeaf {
   double cantidad = 0;
+  double cantidadBase = 0;
   int nivel = 1;
   String? nombre;
   String? unidad;

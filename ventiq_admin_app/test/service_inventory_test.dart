@@ -236,6 +236,45 @@ void main() {
     expect(requests.where((r) => r.method == 'PATCH'), isEmpty);
   });
 
+  // La presentación es lo que permite que «30 g de jamón» se lea como 0.075
+  // unidades base en vez de 30. Si el payload la pierde, el motor mide en base
+  // y la receta vuelve a valer 400× de más.
+  test('la receta guarda la presentación capturada', () async {
+    final ok = await ProductService.insertProductIngredients(
+      productId: 7,
+      esServicio: false,
+      guardarAtomico: true,
+      ingredientes: [
+        {
+          'id_producto': 2,
+          'cantidad': 30,
+          'unidad_medida': 'Gramo',
+          'id_presentacion': 12996,
+        },
+      ],
+    );
+    expect(ok, isTrue);
+    final insert = requests.firstWhere((r) => r.method == 'POST');
+    final fila = (jsonDecode(insert.body) as List).single as Map;
+    expect(fila['id_presentacion'], 12996);
+    expect(fila['unidad_medida'], 'Gramo');
+    expect(fila['cantidad_necesaria'], 30);
+  });
+
+  test('sin presentación la receta queda en unidades base', () async {
+    await ProductService.insertProductIngredients(
+      productId: 7,
+      esServicio: false,
+      guardarAtomico: true,
+      ingredientes: [
+        {'id_producto': 2, 'cantidad': 1},
+      ],
+    );
+    final insert = requests.firstWhere((r) => r.method == 'POST');
+    final fila = (jsonDecode(insert.body) as List).single as Map;
+    expect(fila['id_presentacion'], isNull);
+  });
+
   test('receta rechazada del elaborado impide reportar éxito', () async {
     sinPermiso = true;
     final ok = await ProductService.insertProductIngredients(

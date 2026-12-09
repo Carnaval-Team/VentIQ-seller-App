@@ -49,6 +49,7 @@ class ProductRecipeCacheService {
               id_ingrediente,
               cantidad_necesaria,
               unidad_medida,
+              id_presentacion,
               app_dat_producto!app_dat_producto_ingredientes_ingrediente_fkey(
                 id,
                 denominacion,
@@ -57,6 +58,12 @@ class ProductRecipeCacheService {
               )
             ''')
             .inFilter('id_producto_elaborado', batch);
+
+        // Factor de presentación: la receta puede estar en gramos y el
+        // inventario se mide en unidades base del ingrediente.
+        final factores = await _factoresDePresentacion([
+          for (final item in response) (item['id_presentacion'] as num?)?.toInt(),
+        ]);
 
         for (final id in batch) {
           fetched.add(id);
@@ -70,10 +77,15 @@ class ProductRecipeCacheService {
               item['app_dat_producto'] as Map<String, dynamic>? ?? {};
           final idIng = (item['id_ingrediente'] as num?)?.toInt();
           final esElab = producto['es_elaborado'] == true;
+          final idPres = (item['id_presentacion'] as num?)?.toInt();
+          final cantidadReceta =
+              (item['cantidad_necesaria'] as num?)?.toDouble() ?? 0.0;
           grouped.putIfAbsent(elaboradoId, () => []).add({
             'nombre_ingrediente':
                 producto['denominacion'] ?? 'Ingrediente desconocido',
             'cantidad_necesaria': item['cantidad_necesaria'] ?? 0,
+            'id_presentacion': idPres,
+            'cantidad_en_base': cantidadReceta * (factores[idPres] ?? 1.0),
             'unidad_medida': item['unidad_medida'] ?? 'unid',
             'sku': producto['sku'],
             'id_ingrediente': idIng,
@@ -112,6 +124,36 @@ class ProductRecipeCacheService {
     } catch (e) {
       print('⚠️ Sync recetas elaborados (no bloqueante): $e');
       return await _prefs.getProductIngredientRecipes(ids: ids.toSet());
+    }
+  }
+
+  /// Factor (unidades base) de cada presentación pedida.
+  ///
+  /// Sin presentaciones no hace ninguna consulta. Si la consulta falla, la
+  /// receta se mide en unidades base: el comportamiento anterior, sin romper
+  /// el sync.
+  Future<Map<int, double>> _factoresDePresentacion(
+    Iterable<int?> idsPresentacion,
+  ) async {
+    final ids = idsPresentacion.whereType<int>().toSet();
+    if (ids.isEmpty) return const {};
+
+    try {
+      final rows = await _supabase
+          .from('app_dat_producto_presentacion')
+          .select('id, cantidad')
+          .inFilter('id', ids.toList());
+
+      final factores = <int, double>{};
+      for (final row in rows) {
+        final id = (row['id'] as num?)?.toInt();
+        final cantidad = (row['cantidad'] as num?)?.toDouble();
+        if (id != null && cantidad != null) factores[id] = cantidad;
+      }
+      return factores;
+    } catch (e) {
+      print('⚠️ Sync recetas: sin factores de presentación ($e)');
+      return const {};
     }
   }
 

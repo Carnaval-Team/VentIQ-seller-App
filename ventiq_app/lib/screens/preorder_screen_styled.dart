@@ -1821,9 +1821,8 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
 
           for (final ingrediente in ingredientes) {
             final idIngrediente = (ingrediente['producto_id'] as num?)?.toInt();
-            final necesaria =
-                (ingrediente['cantidad_necesaria'] as num?)?.toDouble();
-            if (idIngrediente == null || necesaria == null || necesaria <= 0) {
+            final necesaria = _cantidadRecetaEnBase(ingrediente);
+            if (idIngrediente == null || necesaria <= 0) {
               throw StateError('Receta incompleta para ${item.nombre}');
             }
             final pedida =
@@ -3139,8 +3138,7 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
 
     for (final ingredient in ingredients) {
       final ingredientId = ingredient['producto_id'] as int;
-      final cantidadNecesaria =
-          (ingredient['cantidad_necesaria'] as num).toDouble();
+      final cantidadNecesaria = _cantidadRecetaEnBase(ingredient);
       final totalQuantity = cantidadNecesaria * quantity;
 
       final isElaborated = await _esElaboradoCached(ingredientId);
@@ -3410,12 +3408,24 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
     });
   }
 
+  /// Cantidad de una línea de receta en **unidades base** del ingrediente.
+  ///
+  /// `cantidad_necesaria` está en la unidad capturada (puede ser «30 Gramo»);
+  /// `cantidad_en_base` es lo que descuenta el inventario y con lo que hay que
+  /// comparar el stock. Sin presentación (recetas heredadas) son la misma.
+  double _cantidadRecetaEnBase(Map<String, dynamic> fila) {
+    final base = (fila['cantidad_en_base'] as num?)?.toDouble();
+    if (base != null) return base;
+    return (fila['cantidad_necesaria'] as num?)?.toDouble() ?? 0.0;
+  }
+
   /// Verifica la disponibilidad de ingredientes para productos elaborados
   ///
-  /// FASE 7 P0: la comparación es en UNIDADES BASE (`cantidad_disponible` es el
-  /// equivalente base que resuelve `getProductIngredients`; `cantidad_necesaria`
-  /// es la cantidad de receta, también en base). La unidad mostrada sale de la
-  /// presentación base cuando la receta trae `unidad_medida = null`.
+  /// FASE 7 P0 + fase 4-bis: la comparación es en UNIDADES BASE
+  /// (`cantidad_disponible` es el equivalente base que resuelve
+  /// `getProductIngredients`; `cantidad_en_base` es la cantidad de receta
+  /// convertida, no la capturada). La unidad mostrada sale de la receta o de la
+  /// presentación base.
   ///
   /// ⚠️ GATE DE RELEASE — NO PUBLICAR sin las Fases 0.5 + 1 + 3 en ambos
   /// proyectos (ver §0 del plan).
@@ -3441,8 +3451,7 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
         );
 
         for (final ingrediente in ingredientes) {
-          final cantidadNecesaria =
-              (ingrediente['cantidad_necesaria'] as num?)?.toDouble() ?? 0.0;
+          final cantidadNecesaria = _cantidadRecetaEnBase(ingrediente);
           final cantidadDisponible =
               (ingrediente['cantidad_disponible'] as num?)?.toDouble();
           final nombreIngrediente = ingrediente['producto_nombre'] as String;
