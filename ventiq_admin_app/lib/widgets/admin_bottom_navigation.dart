@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../services/permissions_service.dart';
+import '../services/store_selector_service.dart';
 import '../services/user_preferences_service.dart';
 import '../utils/navigation_guard.dart';
 
@@ -23,6 +24,7 @@ class AdminBottomNavigation extends StatefulWidget {
 class _AdminBottomNavigationState extends State<AdminBottomNavigation> {
   final PermissionsService _permissionsService = PermissionsService();
   final UserPreferencesService _userPrefs = UserPreferencesService();
+  final StoreSelectorService _storeService = StoreSelectorService();
   List<BottomNavigationBarItem> _items = [];
   List<String> _routes = [];
   bool _isLoading = true;
@@ -30,6 +32,18 @@ class _AdminBottomNavigationState extends State<AdminBottomNavigation> {
   @override
   void initState() {
     super.initState();
+    _storeService.addListener(_alCambiarTienda);
+    _loadNavigationItems();
+  }
+
+  @override
+  void dispose() {
+    _storeService.removeListener(_alCambiarTienda);
+    super.dispose();
+  }
+
+  void _alCambiarTienda() {
+    if (!mounted) return;
     _loadNavigationItems();
   }
 

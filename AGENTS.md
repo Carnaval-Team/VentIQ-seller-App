@@ -146,3 +146,10 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - En escritorio (≥ 1100 px) no montar `AdminBottomNavigation`: la navegación es el `endDrawer` y la barra inferior rompe la densidad.
 - Receta completa y checklist en la skill `ventiq-dashboard-ui` (`.dsh/skills/ventiq-dashboard-ui.md`; requiere reiniciar DSH para aparecer en el catálogo). Verificación mínima: `analyze_files` + `test/app_compile_test.dart`; el assert del primer punto solo se ve con hot reload.
 
+## Precios por TPV
+
+- Estado verificado al 2026-12-08 en `docs/_analisis/PRECIOS_TPV_ESTADO_MAIN_NEWA.md`: `app_dat_precio_tpv` (USD, RLS, policies `m01_*`) y sus funciones son idénticos en main y newa; los documentos de multimoneda que dicen lo contrario están desactualizados. Al comparar cuerpos, normalizar `\r` (main guarda CRLF).
+- El TPV de venta no aplica precios por TPV: catálogo y detalle leen solo el precio general y nadie llama a `fn_m01_resolver_precio_tpv`. `fn_admin_caja_precio_tpv_offline` es DEFINER sin guardas de rol/tienda; no usarla como modelo.
+- El rediseño (listas de precios asignables a TPV) está en `tasks/plan_listas_precios_tpv.md`, con el diseño cerrado (D1–D32) y los casos de prueba en su §7.
+- La actualización obligatoria de `ventiq_app` (`app_versiones` + `fn_check_update`) hoy no bloquea: la comprobación del splash se cancela al navegar, Categorías la limita a una cada 3 h y el modo full offline la omite. No contar con ella como barrera hasta implementar el guardián del plan (§4.5).
+

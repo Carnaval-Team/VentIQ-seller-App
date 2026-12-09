@@ -11,13 +11,8 @@ class PriceChangeService {
   static Future<int?> _getStoreId([int? providedStoreId]) async {
     if (providedStoreId != null) return providedStoreId;
 
-    final selectedStoreId = _storeSelectorService.getSelectedStoreId();
+    final selectedStoreId = await _storeSelectorService.resolveSelectedStoreId();
     if (selectedStoreId != null) return selectedStoreId;
-
-    if (!_storeSelectorService.isInitialized) {
-      await _storeSelectorService.initialize();
-      return _storeSelectorService.getSelectedStoreId();
-    }
 
     if (_storeSelectorService.userStores.isNotEmpty) {
       return _storeSelectorService.userStores.first.id;

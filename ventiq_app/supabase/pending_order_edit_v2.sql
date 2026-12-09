@@ -186,14 +186,20 @@ BEGIN
                   monto numeric,
                   moneda text,
                   tasa_usd numeric,
+                  tasa_cambio numeric,
                   monto_cup_equivalente numeric
               )
              ORDER BY COALESCE(p.monto_cup_equivalente, p.monto, 0) DESC, p.id
         LOOP
             IF upper(COALESCE(NULLIF(trim(v_pago.moneda), ''), 'CUP')) = 'USD' THEN
+                -- La misma tasa que usa trg_pago_venta_equivalente: tasa_cambio
+                -- y, si no existe, tasa_usd.
+                IF COALESCE(v_pago.tasa_cambio, v_pago.tasa_usd, 0) <= 0 THEN
+                    RAISE EXCEPTION 'El pago USD % no tiene una tasa histórica válida', v_pago.id;
+                END IF;
                 v_equivalente_anterior := COALESCE(
                     NULLIF(v_pago.monto_cup_equivalente, 0),
-                    COALESCE(v_pago.monto, 0) * v_pago.tasa_usd
+                    COALESCE(v_pago.monto, 0) * COALESCE(v_pago.tasa_cambio, v_pago.tasa_usd)
                 );
             ELSE
                 v_equivalente_anterior := COALESCE(v_pago.monto, 0);
@@ -211,8 +217,11 @@ BEGIN
                 ELSE 0
             END;
 
+            -- No redondear el monto USD a centavos. El trigger reescribe
+            -- monto_cup_equivalente = monto × tasa, y medio centavo a tasa 1000
+            -- son 5 CUP: el cuadre de 0.01 rechazaría la edición.
             IF upper(COALESCE(NULLIF(trim(v_pago.moneda), ''), 'CUP')) = 'USD' THEN
-                v_monto_nuevo := round(v_equivalente_nuevo / v_pago.tasa_usd, 2);
+                v_monto_nuevo := v_equivalente_nuevo / COALESCE(v_pago.tasa_cambio, v_pago.tasa_usd);
             ELSE
                 v_monto_nuevo := v_equivalente_nuevo;
             END IF;
@@ -236,9 +245,10 @@ BEGIN
         v_diferencia := round(v_total_final - v_total_asignado, 2);
         IF v_diferencia <> 0 AND v_id_ajuste IS NOT NULL THEN
             UPDATE public.app_dat_pago_venta
-               SET monto_cup_equivalente = monto_cup_equivalente + v_diferencia,
-                   monto = CASE
-                       WHEN moneda = 'USD' THEN round((monto_cup_equivalente + v_diferencia) / tasa_usd, 2)
+               SET monto = CASE
+                       WHEN upper(COALESCE(NULLIF(trim(moneda), ''), 'CUP')) = 'USD'
+                           THEN (COALESCE(monto_cup_equivalente, monto * COALESCE(tasa_cambio, tasa_usd)) + v_diferencia)
+                                / COALESCE(tasa_cambio, tasa_usd)
                        ELSE monto + v_diferencia
                    END
              WHERE id = v_id_ajuste;
@@ -248,7 +258,7 @@ BEGIN
     SELECT COALESCE(SUM(
                CASE
                    WHEN upper(COALESCE(NULLIF(trim(moneda), ''), 'CUP')) = 'USD'
-                       THEN COALESCE(monto_cup_equivalente, monto * tasa_usd)
+                       THEN COALESCE(monto_cup_equivalente, monto * COALESCE(tasa_cambio, tasa_usd))
                    ELSE monto
                END
            ), 0)

@@ -21,6 +21,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/order.dart';
+import '../money/contrato_venta_operacion.dart';
+import '../money/politica_moneda_store.dart';
 import '../money/venta_v1_envio.dart';
 import '../money/ticket_v1.dart';
 import '../models/product.dart';
@@ -2476,6 +2478,50 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
     );
   }
 
+  /// Confirmación sin checkout. Si la tienda exige el contrato, se refresca
+  /// la política y se arma en CUP antes de llamar al registro anterior.
+  Future<Order?> _contratoDeOperacionDirecta(
+    Order order, {
+    required bool offline,
+  }) async {
+    if (!offline) {
+      final idTienda = await _userPreferencesService.getIdTienda();
+      if (idTienda != null) {
+        await StoreConfigService.syncStoreConfig(idTienda);
+      }
+    }
+    final politica = await PoliticaMonedaStore.leer();
+    if (!ContratoVentaOperacion.exige(
+      version: order.versionMonetaria,
+      modoActivo: politica.modoActivo,
+      bloqueaOrdenNueva: politica.bloqueaOrdenNueva,
+    )) {
+      return order;
+    }
+    final medios = await PaymentMethodService.getPaymentMethodsWithCache(
+      isOfflineModeEnabled: offline,
+    );
+    final preparado = ContratoVentaOperacion.preparar(
+      order: order,
+      modoActivo: politica.modoActivo,
+      bloqueaOrdenNueva: politica.bloqueaOrdenNueva,
+      origen: 'preorden',
+      medios: medios,
+    );
+    if (preparado.error != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(preparado.error!),
+            backgroundColor: VentiqHomeTheme.danger,
+          ),
+        );
+      }
+      return null;
+    }
+    return preparado.order;
+  }
+
   /// Crea la orden directamente sin pasar por CheckoutScreen (cuando no_solicitar_cliente=true)
   Future<void> _submitOrderDirect(Order order, {bool offline = false}) async {
     setState(() {
@@ -2483,6 +2529,17 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
     });
 
     try {
+      final useOffline =
+          offline ||
+          await _userPreferencesService.shouldStayFullyOffline() ||
+          await _userPreferencesService.isOfflineModeEnabled();
+      final conContrato = await _contratoDeOperacionDirecta(
+        order,
+        offline: useOffline,
+      );
+      if (conContrato == null) return;
+      order = conContrato;
+
       // Una orden v1 puede tener el mismo medio en dos monedas: se separa por
       // divisa para no sumar CUP y USD en una sola cifra. El escalar de la
       // orden queda en equivalente CUP (contabilidad), igual que el arqueo.
@@ -2525,11 +2582,6 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
       );
 
       // Full offline / modo offline: guardar pendiente local, sin RPC.
-      final useOffline =
-          offline ||
-          await _userPreferencesService.shouldStayFullyOffline() ||
-          await _userPreferencesService.isOfflineModeEnabled();
-
       if (useOffline) {
         await _submitOrderOfflineDirect(updatedOrder);
         return;

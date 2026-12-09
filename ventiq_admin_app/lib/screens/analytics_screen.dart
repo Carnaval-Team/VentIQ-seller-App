@@ -7,7 +7,7 @@ import '../config/app_colors.dart';
 import '../models/puntos.dart';
 import '../services/marketing_service.dart';
 import '../services/puntos_admin_service.dart';
-import '../services/user_preferences_service.dart';
+import '../services/store_selector_service.dart';
 import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
@@ -27,6 +27,9 @@ class AnalyticsScreen extends StatefulWidget {
 }
 
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
+  final StoreSelectorService _storeService = StoreSelectorService();
+  int? _idTiendaCargada;
+  int _cargaActual = 0;
   final MarketingService _marketing = MarketingService();
   final NumberFormat _numero = NumberFormat.decimalPattern('es');
 
@@ -41,6 +44,19 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   @override
   void initState() {
     super.initState();
+    _storeService.addListener(_alCambiarTienda);
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _storeService.removeListener(_alCambiarTienda);
+    super.dispose();
+  }
+
+  void _alCambiarTienda() {
+    final id = _storeService.selectedStore?.id;
+    if (!mounted || id == _idTiendaCargada) return;
     _cargar();
   }
 
@@ -56,10 +72,30 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   Future<void> _cargar() async {
+    final carga = ++_cargaActual;
     setState(() {
       _cargando = true;
       _error = null;
+      _metricas = const {};
+      _promociones = const {};
+      _clientes = const {};
+      _pasivo = null;
     });
+
+    int? idTienda;
+    try {
+      idTienda = await _storeService.resolveSelectedStoreId();
+      if (idTienda == null) throw StateError('No hay tienda seleccionada');
+    } catch (_) {
+      if (!mounted || carga != _cargaActual) return;
+      setState(() {
+        _cargando = false;
+        _error = 'No se pudo resolver la tienda seleccionada.';
+      });
+      return;
+    }
+    if (!mounted || carga != _cargaActual) return;
+    _idTiendaCargada = idTienda;
 
     final rango = _rango;
     final fallos = <String>[];
@@ -69,6 +105,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
     try {
       metricas = await _marketing.getPerformanceMetrics(
+        storeId: idTienda,
         fechaDesde: rango.desde,
         fechaHasta: rango.hasta,
       );
@@ -77,6 +114,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     }
     try {
       promociones = await _marketing.getPromotionAnalysis(
+        storeId: idTienda,
         fechaDesde: rango.desde,
         fechaHasta: rango.hasta,
       );
@@ -84,23 +122,24 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       fallos.add('análisis de promociones');
     }
     try {
-      clientes = await _marketing.getClientAnalysis();
+      clientes = await _marketing.getClientAnalysis(storeId: idTienda);
     } catch (_) {
       fallos.add('análisis de clientes');
     }
 
     PuntosPasivo? pasivo;
     try {
-      final idTienda = await UserPreferencesService().getIdTienda();
-      if (idTienda != null) {
-        final resultado = await PuntosAdminService().pasivo(idTienda);
-        if (resultado.ok) pasivo = resultado;
-      }
+      final resultado = await PuntosAdminService().pasivo(idTienda);
+      if (resultado.ok) pasivo = resultado;
     } catch (_) {
       // Sin programa de puntos instalado: la tarjeta queda vacía.
     }
 
-    if (!mounted) return;
+    if (!mounted ||
+        carga != _cargaActual ||
+        _storeService.selectedStore?.id != idTienda) {
+      return;
+    }
     setState(() {
       _metricas = metricas;
       _promociones = promociones;

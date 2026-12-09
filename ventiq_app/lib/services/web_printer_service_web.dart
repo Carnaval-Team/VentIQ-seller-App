@@ -637,10 +637,14 @@ class WebPrinterServiceImpl {
         .product-line {
             text-align: left;
             margin: 2px 0;
+            font-weight: bold;
+            font-size: calc(1em + 2pt);
         }
         .product-price {
             text-align: right;
             margin: 2px 0;
+            font-weight: bold;
+            font-size: calc(1em + 2pt);
         }
         .sc-qty {
             text-align: center;
@@ -935,10 +939,14 @@ class WebPrinterServiceImpl {
         .product-line {
             text-align: left;
             margin: 2px 0;
+            font-weight: bold;
+            font-size: calc(1em + 2pt);
         }
         .product-price {
             text-align: right;
             margin: 2px 0;
+            font-weight: bold;
+            font-size: calc(1em + 2pt);
         }
         .sc-qty {
             text-align: center;

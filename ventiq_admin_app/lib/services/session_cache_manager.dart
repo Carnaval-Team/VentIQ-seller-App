@@ -3,6 +3,7 @@ import 'subscription_guard_service.dart';
 import 'subscription_service.dart';
 import 'consignacion_service.dart';
 import 'store_selector_service.dart';
+import 'almacen_scope_service.dart';
 
 /// Punto único para invalidar los cachés en memoria de los servicios
 /// singleton. En Flutter Web los singletons sobreviven a la navegación SPA,
@@ -26,6 +27,10 @@ class SessionCacheManager {
 
     // Consignaciones cacheadas por tienda.
     ConsignacionService.clearAllCache();
+
+    // Alcance de almacenes: el caché no está partido por tienda, así que
+    // seguiría ofreciendo los almacenes de la tienda anterior.
+    AlmacenScopeService.invalidarCache();
 
     print('🧹 SessionCacheManager: cachés por tienda invalidados');
   }

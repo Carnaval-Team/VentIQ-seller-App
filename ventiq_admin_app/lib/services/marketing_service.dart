@@ -13,7 +13,7 @@ class MarketingService {
   /// Tienda obligatoria: sin tienda no se consulta. Antes se caía a la tienda 1,
   /// que podía leer o escribir datos de otro comercio sin avisar.
   Future<int> _requireStoreId(int? storeId) async {
-    final selected = storeId ?? _storeSelectorService.getSelectedStoreId();
+    final selected = storeId ?? await _storeSelectorService.resolveSelectedStoreId();
     if (selected == null) {
       throw StateError('No hay tienda seleccionada');
     }

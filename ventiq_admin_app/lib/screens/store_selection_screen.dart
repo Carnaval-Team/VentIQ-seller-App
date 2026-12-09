@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import '../services/drawer_menu_service.dart';
-import 'package:ventiq_admin_app/services/user_preferences_service.dart';
 import 'package:ventiq_admin_app/services/permissions_service.dart';
+import 'package:ventiq_admin_app/services/store_selector_service.dart';
 import 'package:ventiq_admin_app/config/app_colors.dart';
 
 /// Pantalla para seleccionar la tienda a la que acceder
@@ -21,7 +20,6 @@ class StoreSelectionScreen extends StatefulWidget {
 
 class _StoreSelectionScreenState extends State<StoreSelectionScreen> {
   late int _selectedStoreId;
-  final _userPreferencesService = UserPreferencesService();
   final _permissionsService = PermissionsService();
   bool _isLoading = false;
 
@@ -35,9 +33,23 @@ class _StoreSelectionScreenState extends State<StoreSelectionScreen> {
     setState(() => _isLoading = true);
 
     try {
-      // Actualizar la tienda seleccionada
-      await _userPreferencesService.updateSelectedStore(_selectedStoreId);
-      await DrawerMenuService.prepare();
+      // Misma ruta que el app bar: preferencias, cachés y menú.
+      final selector = StoreSelectorService();
+      await selector.initialize();
+      Store? tienda;
+      for (final candidata in selector.userStores) {
+        if (candidata.id == _selectedStoreId) {
+          tienda = candidata;
+          break;
+        }
+      }
+      tienda ??= Store(
+        id: _selectedStoreId,
+        denominacion: 'Tienda $_selectedStoreId',
+        createdAt: DateTime.now(),
+      );
+      _permissionsService.clearAllCache();
+      await selector.selectStore(tienda);
       print('✅ Tienda seleccionada: $_selectedStoreId');
 
       // Verificar si el rol en esta tienda es HR para redirigir correctamente

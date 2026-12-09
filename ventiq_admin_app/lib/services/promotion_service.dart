@@ -644,14 +644,8 @@ class PromotionService {
       return int.tryParse(providedStoreId.toString());
     }
     
-    // Intentar obtener desde el store selector service
-    int? storeId = await _storeService.getSelectedStoreId();
-    
-    // Si no hay tienda seleccionada, intentar inicializar el servicio
-    if (storeId == null) {
-      await _storeService.initialize();
-      storeId = await _storeService.getSelectedStoreId();
-    }
+    // Preferencias mandan sobre la copia en memoria del selector.
+    int? storeId = await _storeService.resolveSelectedStoreId();
     
     // Como último recurso, usar la primera tienda disponible
     if (storeId == null && _storeService.userStores.isNotEmpty) {

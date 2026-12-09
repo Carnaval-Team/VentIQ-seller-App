@@ -26,6 +26,8 @@ DECLARE
     v_key    text;
     v_cup    jsonb;
     v_monto  numeric;
+    v_extraer numeric;
+    v_a_cuenta numeric;
     v_en_orig numeric;
     v_falta  numeric;
     v_entrega text;
@@ -83,6 +85,7 @@ BEGIN
                 v_key,
                 jsonb_build_object(
                     'original', COALESCE((v_cob.value->>'en_original')::numeric, 0),
+                    'extraer', COALESCE((v_cob.value->>'monto_extraer')::numeric, 0),
                     'entrega', NULLIF(btrim(COALESCE(v_cob.value->>'moneda_entrega', '')), ''),
                     'tasa', NULLIF(v_cob.value->>'tasa', '')::numeric,
                     'medio', NULLIF(v_cob.value->>'id_medio_pago', '')::int,
@@ -136,6 +139,8 @@ BEGIN
             END IF;
             v_monto := (v_fila->>'monto')::numeric;
             v_key := (v_fila->>'id_inversor') || ':' || COALESCE(v_fila->>'moneda', '');
+            v_extraer := 0;
+            v_a_cuenta := v_monto;
             v_en_orig := v_monto;
             v_falta := 0;
             v_entrega := NULL;
@@ -144,8 +149,15 @@ BEGIN
             v_mov_entrega := NULL;
             IF v_cups ? v_key THEN
                 v_cup := v_cups->v_key;
-                v_en_orig := LEAST(v_monto, GREATEST(COALESCE((v_cup->>'original')::numeric, 0), 0));
-                v_falta := round(v_monto - v_en_orig, 2);
+                v_extraer := LEAST(v_monto, GREATEST(COALESCE((v_cup->>'extraer')::numeric, 0), 0));
+                v_a_cuenta := round(v_monto - v_extraer, 2);
+                v_cups := jsonb_set(
+                    v_cups,
+                    ARRAY[v_key, 'extraer'],
+                    to_jsonb(round(GREATEST(COALESCE((v_cup->>'extraer')::numeric, 0) - v_extraer, 0), 2))
+                );
+                v_en_orig := LEAST(v_a_cuenta, GREATEST(COALESCE((v_cup->>'original')::numeric, 0), 0));
+                v_falta := round(v_a_cuenta - v_en_orig, 2);
                 v_entrega := v_cup->>'entrega';
                 v_tasa := NULLIF(v_cup->>'tasa', '')::numeric;
                 v_medio := COALESCE(NULLIF(v_cup->>'medio', '')::smallint, v_medio);
@@ -175,6 +187,12 @@ BEGIN
                     p_id_liquidacion := p_id_liquidacion,
                     p_observacion := 'Conversión del capital que no alcanzó en ' || (v_fila->>'moneda'));
                 v_mov := COALESCE(v_mov, v_mov_entrega);
+            END IF;
+            IF v_a_cuenta <= 0 THEN
+                v_dest := 'efectivo';
+                v_cuenta := NULL;
+                v_medio := NULL;
+                v_mov := NULL;
             END IF;
         ELSIF v_dest <> 'efectivo' THEN
             RAISE EXCEPTION 'Destino de capital inválido: %', v_dest USING ERRCODE = '22023';

@@ -418,6 +418,8 @@ DECLARE
     v_key    text;
     v_cup    jsonb;
     v_monto  numeric;
+    v_extraer numeric;
+    v_a_cuenta numeric;
     v_en_orig numeric;
     v_falta  numeric;
     v_entrega text;
@@ -475,6 +477,7 @@ BEGIN
                 v_key,
                 jsonb_build_object(
                     'original', COALESCE((v_cob.value->>'en_original')::numeric, 0),
+                    'extraer', COALESCE((v_cob.value->>'monto_extraer')::numeric, 0),
                     'entrega', NULLIF(btrim(COALESCE(v_cob.value->>'moneda_entrega', '')), ''),
                     'tasa', NULLIF(v_cob.value->>'tasa', '')::numeric,
                     'medio', NULLIF(v_cob.value->>'id_medio_pago', '')::int,
@@ -528,6 +531,8 @@ BEGIN
             END IF;
             v_monto := (v_fila->>'monto')::numeric;
             v_key := (v_fila->>'id_inversor') || ':' || COALESCE(v_fila->>'moneda', '');
+            v_extraer := 0;
+            v_a_cuenta := v_monto;
             v_en_orig := v_monto;
             v_falta := 0;
             v_entrega := NULL;
@@ -536,8 +541,15 @@ BEGIN
             v_mov_entrega := NULL;
             IF v_cups ? v_key THEN
                 v_cup := v_cups->v_key;
-                v_en_orig := LEAST(v_monto, GREATEST(COALESCE((v_cup->>'original')::numeric, 0), 0));
-                v_falta := round(v_monto - v_en_orig, 2);
+                v_extraer := LEAST(v_monto, GREATEST(COALESCE((v_cup->>'extraer')::numeric, 0), 0));
+                v_a_cuenta := round(v_monto - v_extraer, 2);
+                v_cups := jsonb_set(
+                    v_cups,
+                    ARRAY[v_key, 'extraer'],
+                    to_jsonb(round(GREATEST(COALESCE((v_cup->>'extraer')::numeric, 0) - v_extraer, 0), 2))
+                );
+                v_en_orig := LEAST(v_a_cuenta, GREATEST(COALESCE((v_cup->>'original')::numeric, 0), 0));
+                v_falta := round(v_a_cuenta - v_en_orig, 2);
                 v_entrega := v_cup->>'entrega';
                 v_tasa := NULLIF(v_cup->>'tasa', '')::numeric;
                 v_medio := COALESCE(NULLIF(v_cup->>'medio', '')::smallint, v_medio);
@@ -567,6 +579,12 @@ BEGIN
                     p_id_liquidacion := p_id_liquidacion,
                     p_observacion := 'Conversión del capital que no alcanzó en ' || (v_fila->>'moneda'));
                 v_mov := COALESCE(v_mov, v_mov_entrega);
+            END IF;
+            IF v_a_cuenta <= 0 THEN
+                v_dest := 'efectivo';
+                v_cuenta := NULL;
+                v_medio := NULL;
+                v_mov := NULL;
             END IF;
         ELSIF v_dest <> 'efectivo' THEN
             RAISE EXCEPTION 'Destino de capital inválido: %', v_dest USING ERRCODE = '22023';
@@ -634,6 +652,7 @@ DECLARE
     v_uid    uuid := auth.uid();
     v_inv    bigint;
     v_saldar boolean;
+    v_fondo  record;
 BEGIN
     SELECT id_tienda INTO v_tienda
       FROM public.fdi_dat_liquidacion
@@ -784,6 +803,51 @@ BEGIN
                AND d.id_liquidacion <> p_id_liquidacion
                AND r.moneda = v_mon.moneda
                AND (r.pagado_at IS NULL OR NOT r.remanente_pagado);
+        END LOOP;
+    END LOOP;
+
+    -- La ganancia que entra al fondo no va a una cuenta única: cada inversor
+    -- recibe su monto en su propia cuenta.
+    FOR v_elem IN SELECT value FROM jsonb_array_elements(COALESCE(p_destinos, '[]'::jsonb)) LOOP
+        v_fila := v_elem.value;
+        v_inv := NULLIF(v_fila->>'id_inversor', '')::bigint;
+        IF v_inv IS NULL
+           OR v_fila->'fondo' IS NULL
+           OR jsonb_typeof(v_fila->'fondo') <> 'array' THEN
+            CONTINUE;
+        END IF;
+        FOR v_fondo IN
+            SELECT NULLIF(f.value->>'moneda', '') AS moneda,
+                   round(COALESCE(NULLIF(f.value->>'monto', '')::numeric, 0), 2) AS imp,
+                   NULLIF(f.value->>'id_medio_pago', '')::smallint AS medio,
+                   NULLIF(f.value->>'id_cuenta', '')::bigint AS cuenta
+              FROM jsonb_array_elements(v_fila->'fondo') f
+        LOOP
+            IF v_fondo.imp < 0 THEN
+                RAISE EXCEPTION 'El monto al fondo no puede ser negativo'
+                    USING ERRCODE = '22023';
+            END IF;
+            IF v_fondo.imp = 0 OR v_fondo.moneda IS NULL THEN
+                CONTINUE;
+            END IF;
+            v_cuenta := COALESCE(v_fondo.cuenta, NULLIF(v_fila->>'id_cuenta', '')::bigint);
+            v_medio := v_fondo.medio;
+            IF v_cuenta IS NULL OR v_medio IS NULL THEN
+                RAISE EXCEPTION 'La ganancia al fondo pide cuenta y medio de pago'
+                    USING ERRCODE = '22023';
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM public.fdi_dat_cuenta c
+                 WHERE c.id = v_cuenta AND c.id_inversor = v_inv
+                   AND c.id_tienda = v_tienda AND c.activo
+            ) THEN
+                RAISE EXCEPTION 'La cuenta % no es de ese inversor', v_cuenta
+                    USING ERRCODE = '42501';
+            END IF;
+            v_mov := public._fdi_aplicar_movimiento(
+                v_tienda, v_cuenta, v_medio, v_fondo.moneda, v_fondo.imp, 'reparto_ganancia',
+                p_id_liquidacion := p_id_liquidacion,
+                p_observacion := 'Ganancia ingresada al fondo');
         END LOOP;
     END LOOP;
 

@@ -326,18 +326,49 @@ class StoreSelectorService extends ChangeNotifier {
     return _selectedStore?.id;
   }
 
-  /// Sincronizar tienda seleccionada con preferencias (Dashboard)
-  Future<void> syncSelectedStore({bool notify = true}) async {
-    if (_userStores.isEmpty) return;
+  /// Id que deben usar las consultas: el persistido en preferencias.
+  ///
+  /// `getSelectedStoreId()` es solo la copia en memoria. Si el app bar guardó
+  /// otra tienda, esta lectura alinea la memoria antes de devolver el id.
+  /// La primera vez inicializa el selector (elige y persiste una tienda si
+  /// todavía no había ninguna).
+  Future<int?> resolveSelectedStoreId() async {
+    if (!_isInitialized) {
+      await initialize();
+    } else {
+      await syncSelectedStore(notify: false);
+    }
+    return _selectedStore?.id ?? await _userPreferencesService.getIdTienda();
+  }
 
+  /// Sincronizar tienda seleccionada con preferencias (Dashboard).
+  ///
+  /// La preferencia manda. Si el id guardado no está en la lista cargada, se
+  /// conserva ese id: no se sustituye por la primera tienda.
+  Future<void> syncSelectedStore({bool notify = true}) async {
     final selectedStoreId = await _userPreferencesService.getIdTienda();
     if (selectedStoreId == null) return;
     if (_selectedStore?.id == selectedStoreId) return;
 
-    _selectedStore = _userStores.firstWhere(
-      (store) => store.id == selectedStoreId,
-      orElse: () => _userStores.first,
-    );
+    if (_userStores.isEmpty) {
+      await _loadUserStores();
+    }
+
+    final coincidencia = _userStores.where((store) => store.id == selectedStoreId);
+    if (coincidencia.isNotEmpty) {
+      _selectedStore = coincidencia.first;
+    } else {
+      _selectedStore = Store(
+        id: selectedStoreId,
+        denominacion: 'Tienda $selectedStoreId',
+        createdAt: DateTime.now(),
+      );
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getInt(_selectedStoreKey) != selectedStoreId) {
+      await prefs.setInt(_selectedStoreKey, selectedStoreId);
+    }
     if (notify) {
       notifyListeners();
     }

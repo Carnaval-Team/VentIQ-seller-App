@@ -297,6 +297,18 @@ class FondoInversionService {
     return FdiVentasPeriodo.fromJson(_asMap(resp));
   }
 
+  /// Aportes vigentes de la tienda. El peso de cada inversor es lo que puso.
+  Future<List<Map<String, dynamic>>> listAportes(int idTienda) async {
+    final rows = await _supabase
+        .from('fdi_dat_compra_aporte')
+        .select('id_inversor, moneda, monto, monto_eq_total, estado')
+        .eq('id_tienda', idTienda)
+        .eq('estado', 'aportado');
+    return (rows as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
   /// Capital a devolver y pendiente acumulado del periodo. No escribe.
   Future<Map<String, dynamic>> previewLiquidacionGeneral({
     required int idTienda,

@@ -12,12 +12,7 @@ class VariantService {
   // Get store ID helper method
   static Future<int?> _getStoreId() async {
     try {
-      final storeId = _storeSelectorService.getSelectedStoreId();
-      if (storeId != null) return storeId;
-      
-      // Initialize service if needed
-      await _storeSelectorService.initialize();
-      return _storeSelectorService.getSelectedStoreId();
+      return _storeSelectorService.resolveSelectedStoreId();
     } catch (e) {
       print('Error getting store ID: $e');
       return null;
