@@ -1,8 +1,35 @@
-﻿{
-  "current_version": "2.9.5",
-  "build": 858,
+{
+  "current_version": "2.9.6",
+  "build": 859,
   "app_name": "ventiq_app",
   "changelogs": [
+    {
+      "version": "2.9.6",
+      "date": "2026-12-09",
+      "title": "Los elaborados ahora se calculan con la receta",
+      "changes": [
+        {
+          "type": "fix",
+          "title": "Un plato elaborado muestra cuántos se pueden preparar de verdad",
+          "description": "El pan con jamón ya no aparece con «1» solo porque el sistema crea una unidad del plato al darlo de alta. Ahora se calcula con la materia prima que hay: con 50 panes y 20 kg de jamón, el TPV ofrece 50. Si un ingrediente se acaba, el número baja solo."
+        },
+        {
+          "type": "fix",
+          "title": "Al vender se descuentan los ingredientes",
+          "description": "Vender un plato elaborado descuenta el pan y el jamón que lleva, no la unidad del propio plato. Antes el inventario del plato bajaba y los ingredientes no se movían, así que el stock real nunca cuadraba."
+        },
+        {
+          "type": "fix",
+          "title": "Las recetas se pueden escribir en gramos, bolsas o cajas",
+          "description": "Al cargar una receta se indica en qué presentación va cada cantidad. Antes todo se contaba en la unidad más pequeña del ingrediente, así que «30 gramos de jamón» se interpretaba como 30 jamones enteros y solo dejaba preparar uno."
+        },
+        {
+          "type": "improvement",
+          "title": "Si se anula una venta, el inventario vuelve igual que salió",
+          "description": "La devolución usa la misma medida que el descuento: lo que se quitó es lo que se devuelve. Antes podía devolver la cantidad escrita en la receta tal cual y descuadrar el inventario en sentido contrario."
+        }
+      ]
+    },
     {
       "version": "2.9.5",
       "date": "2026-12-02",

@@ -156,3 +156,31 @@ select pi.id, pi.id_producto_elaborado, pi.id_ingrediente, pi.id_presentacion
      where pp.id = pi.id_presentacion
        and pp.id_producto = pi.id_ingrediente
    );
+
+-- ────────────────────────────────────────────────────────────────────────────
+-- 8) AUDITORÍA PERMANENTE: quién lee la receta sin convertir
+--
+--    No es un aserto: es la lista para revisar cuando alguien añada un
+--    consumidor de `cantidad_necesaria`. Esperado hoy (revisado 2026-12-09):
+--
+--      fn_disponibilidad_plato                          usa el helper -> hereda
+--      fn_calcular_disponibilidad_productos_elaborados  muerta (0 callers)
+--      fn_descontar_inventario_plato                    muerta (esquema app_rest_*)
+--      fn_validar_stock_plato                           muerta (esquema app_rest_*)
+--      fn_verificar_disponibilidad_plato                muerta (esquema app_rest_*)
+--      fn_obtener_ingredientes_recursivos_legacy         oráculo, revocado
+--      obtener_productos_que_usan_ingrediente_detallado  muestra la receta capturada
+--
+--    Si aparece una función NUEVA en esta lista y calcula (no solo muestra),
+--    está midiendo 400× de más en una receta en gramos.
+-- ────────────────────────────────────────────────────────────────────────────
+select p.proname,
+       (p.prosrc ilike '%app_dat_producto_ingredientes%')          as lee_tabla,
+       (p.prosrc ilike '%fn_obtener_ingredientes_recursivos%')     as usa_helper,
+       (p.prosrc ilike '%app_rest_%')                              as usa_esquema_muerto,
+       length(p.prosrc)                                            as longitud
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public'
+   and p.prosrc ilike '%cantidad_necesaria%'
+   and p.prosrc not ilike '%fn_cantidad_en_base%'
+ order by p.proname;

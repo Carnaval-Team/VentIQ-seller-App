@@ -28,11 +28,10 @@ Dart).
 | 3. Reportes de consumo | done |
 | 4. Admin: capturar y mostrar la presentación | in progress |
 | 4-bis. TPV: validación previa con presentación | in progress |
-| 5. Datos heredados, canario y cierre | in progress |
+| 5. Datos heredados, canario y cierre | done |
 
-Current phase: 5 (script y documentación listos; la ejecución depende del despliegue
-de las dos apps y de una venta real) · Recommended next: desplegar APK → Admin →
-corregir la receta → canario
+Current phase: 4 y 4-bis (código y pruebas cerrados; falta **desplegar** APK y Admin) ·
+Recommended next: desplegar APK → Admin; luego no queda nada del plan
 
 > Executing agent: update this table at the end of your run and note any
 > deviation from the plan in one line each, below this block.
@@ -169,6 +168,28 @@ corregir la receta → canario
   filas** de receta: sin base no hay factor, así que se quedan midiendo en
   unidades base. Se arreglan creando la presentación base del ingrediente, no
   tocando la receta.
+- **2026-12-09 · fase 5 cerrada.** Receta del jamón corregida en producción con
+  `id_presentacion = 12996`. Verificado en vivo:
+  - receta: jamón `30` capturadas → **0.075** en base; pan `1` → `1`;
+  - `fn_obtener_ingredientes_recursivos(12726, 1)` → jamón **0.075** (la misma
+    función de la que cuelgan la validación y el descuento de la venta v2);
+  - `fn_disponibilidad_plato(12726, 186)` → **disponible 50**, con `unidades_posibles`
+    666 para el jamón y 50 para el pan (el pan pasa a ser el tope);
+  - `fn_resolver_origen_venta(12726, 186)` → `descontar: 'ingredientes'`.
+  Antes del cambio: disponible 1, jamón 30, `descontar: 'sku'`.
+  **La venta de canario no se ejecutó**: el cliente decidió no usarla como puerta.
+  Todo lo que esa venta probaría está verificado por SQL salvo la escritura física
+  de los dos movimientos de consumo; el stock de partida quedó registrado
+  (jamón 50, pan 50, SKU 1).
+- **Auditoría de consumidores (2026-12-09).** Barrido de `prosrc` buscando quien
+  lee `cantidad_necesaria` sin `fn_cantidad_en_base`; quedaron siete y ninguna es
+  un consumidor vivo sin convertir: `fn_disponibilidad_plato` (usa el helper,
+  hereda la conversión), tres `*_plato` que leen el esquema inexistente
+  `app_rest_recetas` (código muerto), `fn_calcular_disponibilidad_productos_elaborados`
+  (0 callers), el oráculo `_legacy` (revocado) y
+  `obtener_productos_que_usan_ingrediente_detallado` (muestra, no calcula). Queda
+  como bloque 8 permanente de `sql_updates/fase5_receta_presentacion.sql` para que
+  un consumidor nuevo salte a la vista.
 
 ## Decisions & context
 

@@ -1,9 +1,36 @@
 {
-  "current_version": "3.0.3",
-  "build": 302,
+  "current_version": "3.0.4",
+  "build": 303,
 
   "app_name": "ventiq_admin",
   "changelogs": [
+    {
+      "version": "3.0.4",
+      "date": "2026-12-09",
+      "title": "Las recetas se cargan en la presentación que uses",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Cada ingrediente de la receta se captura en su presentación",
+          "description": "Al agregar un ingrediente puedes elegir si la cantidad va en unidades, gramos, bolsas o bultos. Antes la presentación se perdía al guardar y el sistema contaba siempre en la unidad más pequeña del ingrediente, así que «30 g de jamón» se tomaba como 30 jamones enteros."
+        },
+        {
+          "type": "improvement",
+          "title": "El editor muestra a cuánto equivale lo que escribes",
+          "description": "Debajo de la cantidad aparece la equivalencia en la unidad del ingrediente («30 g = 0,075 unidades»), y la receta se lista con la presentación elegida. Si una receta vieja trae una unidad que ya no existe para ese ingrediente, aparece un aviso en vez de un cálculo equivocado."
+        },
+        {
+          "type": "fix",
+          "title": "El costo de un elaborado se calcula con la cantidad correcta",
+          "description": "El costo por porción y los reportes de costo dejan de salir cientos de veces más altos en las recetas escritas en gramos. Se corrigió en los precios de venta, los reportes de proveedor, el kardex y la vista de precios."
+        },
+        {
+          "type": "fix",
+          "title": "Cancelar una venta devuelve la cantidad justa",
+          "description": "Al anular o revertir una operación se devuelve al inventario exactamente lo que se había descontado. Antes devolvía la cantidad escrita en la receta tal cual, así que una receta en gramos recargaba de más."
+        }
+      ]
+    },
     {
       "version": "3.0.3",
       "date": "2026-12-09",
