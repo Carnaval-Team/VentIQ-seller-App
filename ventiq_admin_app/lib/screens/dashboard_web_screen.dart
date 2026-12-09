@@ -8,7 +8,7 @@ import '../services/currency_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/permissions_service.dart';
 import '../services/notification_service.dart';
-import '../services/drawer_menu_service.dart';
+import '../services/store_selector_service.dart';
 import '../widgets/admin_ai_assistant_sheet.dart';
 import '../widgets/notification_widget.dart';
 import '../widgets/onboarding_burbuja.dart';
@@ -285,8 +285,8 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       },
     );
 
-    if (selectedStore != null &&
-        selectedStore['denominacion'] != _currentStoreName) {
+    final tiendaActual = await _userPreferencesService.getIdTienda();
+    if (selectedStore != null && selectedStore['id_tienda'] != tiendaActual) {
       await _switchStore(selectedStore);
     }
   }
@@ -332,36 +332,41 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       );
 
       final storeId = store['id_tienda'] as int;
+      final selector = StoreSelectorService();
+      await selector.initialize();
+      Store? tienda;
+      for (final candidata in selector.userStores) {
+        if (candidata.id == storeId) {
+          tienda = candidata;
+          break;
+        }
+      }
+      tienda ??= Store(
+        id: storeId,
+        denominacion: (store['denominacion'] as String?) ?? 'Tienda $storeId',
+        createdAt: DateTime.now(),
+      );
 
-      // Limpiar caché de roles para forzar recarga
-      _permissionsService.clearCache();
-      print('🧹 Caché de roles limpiado');
+      // Misma ruta que el selector del app bar y el dashboard móvil:
+      // preferencias, cachés de la tienda y menú.
+      _permissionsService.clearAllCache();
+      await selector.selectStore(tienda);
 
-      // Update selected store in preferences
-      await _userPreferencesService.updateSelectedStore(storeId);
-
-      // Obtener el rol para esta tienda y guardarlo
       final userRole = await _permissionsService.getUserRoleForStore(storeId);
       print(
         '🔄 Rol obtenido para tienda $storeId: ${_permissionsService.getRoleName(userRole)}',
       );
 
-      // Guardar el rol en preferencias para esta tienda
       final rolesByStore = await _userPreferencesService.getUserRolesByStore();
       rolesByStore[storeId] =
           _permissionsService.getRoleName(userRole).toLowerCase();
       await _userPreferencesService.saveUserRolesByStore(rolesByStore);
-      await DrawerMenuService.prepare();
       if (!mounted) return;
       print('💾 Rol guardado para tienda $storeId: ${rolesByStore[storeId]}');
 
-      // Update current store name
       setState(() {
-        _currentStoreName =
-            store['denominacion'] ?? 'Tienda ${store['id_tienda']}';
+        _currentStoreName = tienda!.denominacion;
       });
-
-      // Reload dashboard data for new store
       _loadDashboardData();
 
       // Close loading dialog
@@ -377,6 +382,10 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
           ),
         );
       }
+
+      // En web recarga la página para que las pantallas ya montadas
+      // vuelvan a leer la tienda nueva. En otras plataformas es no-op.
+      selector.reloadAfterStoreSwitchIfWeb();
     } catch (e) {
       print('❌ Error switching store: $e');
 

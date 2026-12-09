@@ -1961,33 +1961,17 @@ class ProductService {
         return providedStoreId;
       }
 
-      // 2. Intentar obtener desde el servicio de selector de tienda
+      // 2. La preferencia manda sobre la copia en memoria del selector.
 
       _storeSelectorService ??= StoreSelectorService();
 
-      final selectedStoreId = await _storeSelectorService!.getSelectedStoreId();
+      final selectedStoreId =
+          await _storeSelectorService!.resolveSelectedStoreId();
 
       if (selectedStoreId != null) {
         print('🏪 ID de tienda desde selector: $selectedStoreId');
 
         return selectedStoreId;
-      }
-
-      // 3. Inicializar el servicio si no está inicializado
-
-      if (!_storeSelectorService!.isInitialized) {
-        print('🔄 Inicializando servicio de selector de tienda...');
-
-        await _storeSelectorService!.initialize();
-
-        final storeIdAfterInit = await _storeSelectorService!
-            .getSelectedStoreId();
-
-        if (storeIdAfterInit != null) {
-          print('🏪 ID de tienda después de inicializar: $storeIdAfterInit');
-
-          return storeIdAfterInit;
-        }
       }
 
       // 4. Fallback: usar la primera tienda disponible

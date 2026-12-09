@@ -87,15 +87,18 @@ class _HRDrawerState extends State<HRDrawer> {
   @override
   Widget build(BuildContext context) {
     return Drawer(
-      child: Column(
-        children: [
-          // Header con gradiente
-          Container(
-            decoration: const BoxDecoration(
-              gradient: AppColors.primaryGradient,
-            ),
-            child: SafeArea(
-              child: Padding(
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            // Header con gradiente
+            Container(
+              decoration: const BoxDecoration(
+                gradient: AppColors.primaryGradient,
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
                 padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 12.0),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
@@ -286,29 +289,27 @@ class _HRDrawerState extends State<HRDrawer> {
             ),
           ),
 
-          // Footer
-          SafeArea(
-            top: false,
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: Colors.grey[300]!)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, size: 16, color: Colors.grey[600]),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Inventtia Gestión $_appVersion',
-                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                    ),
+          // Footer. El SafeArea exterior cubre el borde inferior y los lados.
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: Colors.grey[300]!)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, size: 16, color: Colors.grey[600]),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Inventtia Gestión $_appVersion',
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }

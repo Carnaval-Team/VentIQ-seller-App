@@ -3,6 +3,7 @@ import '../config/app_colors.dart';
 import '../widgets/financial_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 import '../services/financial_service.dart';
+import '../services/store_selector_service.dart';
 import '../utils/screen_protection_mixin.dart';
 import '../utils/navigation_guard.dart';
 import '../services/permissions_service.dart';
@@ -23,6 +24,8 @@ class _FinancialScreenState extends State<FinancialScreen>
   @override
   String get protectedRoute => '/financial';
   final FinancialService _financialService = FinancialService();
+  final StoreSelectorService _storeService = StoreSelectorService();
+  int? _idTiendaCargada;
   bool _isInitializing = false;
   bool _isConfigured = false;
   bool _isLoading = true;
@@ -35,6 +38,21 @@ class _FinancialScreenState extends State<FinancialScreen>
   void initState() {
     super.initState();
     // ScreenProtectionMixin ya llama a super.initState() y verifica permisos
+    _storeService.addListener(_alCambiarTienda);
+    _loadPermissions();
+    _loadData();
+  }
+
+  @override
+  void dispose() {
+    _storeService.removeListener(_alCambiarTienda);
+    super.dispose();
+  }
+
+  void _alCambiarTienda() {
+    final id = _storeService.selectedStore?.id;
+    if (!mounted || id == null || id == _idTiendaCargada) return;
+    _idTiendaCargada = id;
     _loadPermissions();
     _loadData();
   }
@@ -52,6 +70,8 @@ class _FinancialScreenState extends State<FinancialScreen>
   }
 
   Future<void> _loadData() async {
+    _idTiendaCargada =
+        _storeService.selectedStore?.id ?? _idTiendaCargada;
     await _checkConfigurationStatus();
     await _loadPendingOperationsCount();
     await _loadRecentActivities();

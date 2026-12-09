@@ -15,6 +15,7 @@ void main() {
   var ordenes = 2;
   var cuentas = true;
   List<Map<String, dynamic>>? capitalPreview;
+  List<Map<String, dynamic>> aportes = [];
   Map<String, dynamic>? enviado;
 
   setUpAll(() async {
@@ -71,6 +72,13 @@ void main() {
                     'nombre': 'Principal',
                     'activo': true,
                   },
+                  {
+                    'id': 3,
+                    'id_inversor': 3,
+                    'id_tienda': 4,
+                    'nombre': 'Principal',
+                    'activo': true,
+                  },
                 ]
               : [];
         } else if (path.endsWith('fdi_dat_inversor')) {
@@ -119,6 +127,8 @@ void main() {
               'detalle': const [],
             },
           ];
+        } else if (path.endsWith('fdi_dat_compra_aporte')) {
+          body = aportes;
         } else if (path.endsWith('fn_fdi_liquidacion_general_preview')) {
           if (capitalPreview == null) {
             throw StateError('Petición no esperada: $path');
@@ -150,6 +160,7 @@ void main() {
     ordenes = 2;
     cuentas = true;
     capitalPreview = null;
+    aportes = [];
     enviado = null;
   });
 
@@ -246,6 +257,10 @@ void main() {
     tester,
   ) async {
     await abrir(tester, totales: totalesCup);
+    expect(find.text('Ya liquidado en este período'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ya liquidado en este período'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
     await desplazar(tester, find.text('Repartir a partes iguales'));
@@ -276,6 +291,8 @@ void main() {
 
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
+    await tester.pumpAndSettle();
     await desplazar(tester, find.text('Repartir a partes iguales'));
     await tester.tap(find.text('Repartir a partes iguales'));
     await tester.pumpAndSettle();
@@ -288,7 +305,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('ganancia a fondo de inversión se deposita en la cuenta', (
+  testWidgets('la ganancia que entra al fondo se reparte entre inversores', (
     tester,
   ) async {
     await abrir(tester, totales: totalesCup);
@@ -296,19 +313,38 @@ void main() {
     // Campos: inv cuenta, inv liquidación, gan liquidación, gan fondo.
     await tester.enterText(fields.at(2), '30'); // ganancia a liquidación
     await tester.pumpAndSettle();
-    // CompletarPar deja 70 en fondo de inversión → depósito = 100 inv + 70 gan.
+    // CompletarPar deja 70 en el fondo. Esa parte no entra al depósito único.
 
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ganancia que entra al fondo'), findsOneWidget);
+    expect(find.text('33.34'), findsOneWidget);
+    expect(find.text('23.34'), findsOneWidget);
     await desplazar(tester, find.text('Repartir a partes iguales'));
     await tester.tap(find.text('Repartir a partes iguales'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
     await tester.pumpAndSettle();
-    final detalle = enviado?['p_detalle'] as List?;
+    final detalle = enviado?['p_detalle'] as Map?;
     expect(detalle, isNotNull);
-    expect(detalle!.single['monto_ganancia_retirada'], 30.0);
-    expect(detalle.single['monto_inversion'], 170.0);
+    final pagos = detalle!['pagos'] as List?;
+    expect(pagos, isNotNull);
+    expect(pagos!.single['monto_ganancia_retirada'], 30.0);
+    expect(pagos.single['monto_inversion'], 100.0);
+    final destinos = detalle['destinos_ganancia'] as List;
+    var suma = 0.0;
+    final cuentas = <int>{};
+    for (final destino in destinos) {
+      final fondo = (destino as Map)['fondo'] as List?;
+      expect(fondo, isNotNull);
+      final linea = fondo!.single as Map;
+      suma += (linea['monto'] as num).toDouble();
+      cuentas.add(linea['id_cuenta'] as int);
+    }
+    expect(suma, closeTo(70, 0.001));
+    expect(cuentas, {1, 2, 3});
     expect(tester.takeException(), isNull);
   });
 
@@ -327,13 +363,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
+    expect(find.text('Paso 2 de 3 · A dónde va la inversión'), findsOneWidget);
     expect(find.text('Crear cuenta'), findsWidgets);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Confirmar'))
-          .onPressed,
-      isNull,
-    );
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
     expect(tester.takeException(), isNull);
   });
 
@@ -355,23 +387,35 @@ void main() {
       },
     ];
     await abrir(tester, totales: totalesCup);
+    expect(find.text('Paso 1 de 3 · Hacia dónde va cada concepto'), findsOneWidget);
+    expect(find.text('Cuánto puso cada inversor'), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
+    expect(find.text('60.00 USD'), findsOneWidget);
+    expect(find.text('Al fondo: 60.00 USD'), findsOneWidget);
+    expect(find.text('Al fondo: 40.00 USD'), findsOneWidget);
+    expect(find.text('A extraer'), findsWidgets);
+    expect(find.text('A cuenta del fondo'), findsNothing);
+    await tester.enterText(find.byType(TextFormField).at(2), '25');
+    await tester.pumpAndSettle();
+    expect(find.text('Al fondo: 35.00 USD'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
+    await tester.pumpAndSettle();
     expect(find.text('Inversión por inversor'), findsOneWidget);
     expect(find.text('Inversor 1 · 60%'), findsOneWidget);
     expect(find.text('Inversor 2 · 40%'), findsOneWidget);
     expect(find.text('60.00 USD'), findsOneWidget);
     expect(find.text('Faltan 100.00 USD.'), findsOneWidget);
-    expect(find.text('A cuenta del fondo'), findsNothing);
     await tester.enterText(find.byType(TextFormField).first, '1');
     await tester.pumpAndSettle();
     expect(
       find.text('Se convierten 100.00 USD desde 100.00 CUP.'),
       findsOneWidget,
     );
-
-    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
-    await tester.pumpAndSettle();
     expect(find.text('60% de la inversión · 60.00 USD'), findsOneWidget);
     expect(find.text('40% de la inversión · 40.00 USD'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
+    await tester.pumpAndSettle();
     await desplazar(tester, find.text('Repartir a partes iguales'));
     await tester.tap(find.text('Repartir a partes iguales'));
     await tester.pumpAndSettle();
@@ -386,6 +430,7 @@ void main() {
     final uno = destinos.cast<Map>().firstWhere((d) => d['id_inversor'] == 1);
     final cob = (uno['coberturas'] as List).single as Map;
     expect(cob['moneda'], 'USD');
+    expect(cob['monto_extraer'], 25.0);
     expect(cob['en_original'], 0.0);
     expect(cob['moneda_entrega'], 'CUP');
     expect(cob['tasa'], 1.0);
@@ -395,6 +440,36 @@ void main() {
     expect(dos['destino'], 'cuenta');
     expect(dos['id_cuenta'], 2);
     expect(cob2['monto_entrega'], 40.0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reparte la inversión del período según lo que aportó cada uno', (
+    tester,
+  ) async {
+    aportes = [
+      {
+        'id_inversor': 1,
+        'moneda': 'USD',
+        'monto': 60,
+        'monto_eq_total': 60,
+        'estado': 'aportado',
+      },
+      {
+        'id_inversor': 2,
+        'moneda': 'USD',
+        'monto': 40,
+        'monto_eq_total': 40,
+        'estado': 'aportado',
+      },
+    ];
+    await abrir(tester, totales: totalesCup);
+    expect(find.text('Inversor 1'), findsWidgets);
+    expect(find.text('Inversor 2'), findsWidgets);
+    expect(find.text('60%'), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
+    expect(find.text('60.00 CUP'), findsOneWidget);
+    expect(find.text('Al fondo: 40.00 CUP'), findsOneWidget);
+    expect(find.text('A cuenta del fondo'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

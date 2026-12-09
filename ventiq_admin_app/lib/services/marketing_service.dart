@@ -12,7 +12,7 @@ class MarketingService {
   /// Obtiene resumen general de marketing
   Future<Map<String, dynamic>> getDashboardSummary({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId();
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId();
       if (selectedStoreId == null) {
         print('⚠️ No hay tienda seleccionada, usando tienda por defecto (ID: 1)');
         // Usar tienda por defecto si no hay selección
@@ -49,7 +49,7 @@ class MarketingService {
     DateTime? fechaHasta,
   }) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
 
       print('📈 Obteniendo métricas de rendimiento para tienda: $selectedStoreId');
 
@@ -81,7 +81,7 @@ class MarketingService {
     int offset = 0,
   }) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
 
       print('📋 Listando campañas para tienda: $selectedStoreId');
 
@@ -197,7 +197,7 @@ class MarketingService {
   /// Lista comunicaciones
   Future<List<Map<String, dynamic>>> listCommunications({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
 
       print('📧 Listando comunicaciones para tienda: $selectedStoreId');
 
@@ -285,7 +285,7 @@ class MarketingService {
   /// Lista segmentos de clientes
   Future<List<Map<String, dynamic>>> listSegments({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
 
       print('👥 Listando segmentos para tienda: $selectedStoreId');
 
@@ -416,7 +416,7 @@ class MarketingService {
   @Deprecated('Legado. La billetera de puntos es PuntosAdminService (schema pts).')
   Future<Map<String, dynamic>> getLoyaltySummary({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
 
       print('⭐ Obteniendo resumen de fidelización para tienda: $selectedStoreId');
 
@@ -442,7 +442,7 @@ class MarketingService {
     int limit = 50,
   }) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
 
       print('⭐ Listando eventos de fidelización para tienda: $selectedStoreId');
 
@@ -509,7 +509,7 @@ class MarketingService {
     DateTime? fechaHasta,
   }) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
 
       print('📊 Obteniendo análisis de promociones para tienda: $selectedStoreId');
 
@@ -533,7 +533,7 @@ class MarketingService {
   /// Obtiene análisis de clientes
   Future<Map<String, dynamic>> getClientAnalysis({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? _storeSelectorService.getSelectedStoreId() ?? 1;
+      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
 
       print('👥 Obteniendo análisis de clientes para tienda: $selectedStoreId');
 

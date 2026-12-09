@@ -4,6 +4,7 @@ import '../config/app_colors.dart';
 import '../models/puntos.dart';
 import '../services/puntos_admin_service.dart';
 import '../services/user_preferences_service.dart';
+import '../services/store_selector_service.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 
@@ -15,6 +16,8 @@ class AnalyticsScreen extends StatefulWidget {
 }
 
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
+  final StoreSelectorService _storeService = StoreSelectorService();
+  int? _idTiendaCargada;
   String _selectedPeriod = '30d';
 
   /// Pasivo real del programa de puntos (`pts.fn_pasivo`). Esta tarjeta
@@ -25,12 +28,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   @override
   void initState() {
     super.initState();
+    _storeService.addListener(_alCambiarTienda);
+    _cargarPasivoPuntos();
+  }
+
+  @override
+  void dispose() {
+    _storeService.removeListener(_alCambiarTienda);
+    super.dispose();
+  }
+
+  void _alCambiarTienda() {
+    final id = _storeService.selectedStore?.id;
+    if (!mounted || id == null || id == _idTiendaCargada) return;
     _cargarPasivoPuntos();
   }
 
   Future<void> _cargarPasivoPuntos() async {
     try {
       final idTienda = await UserPreferencesService().getIdTienda();
+      _idTiendaCargada = idTienda;
       if (idTienda == null) {
         if (mounted) setState(() => _cargandoPasivo = false);
         return;
