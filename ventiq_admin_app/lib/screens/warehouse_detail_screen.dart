@@ -1239,6 +1239,10 @@ class _WarehouseDetailScreenState extends State<WarehouseDetailScreen> {
     List<Map<String, dynamic>> condiciones = [];
     bool loadingTypes = true;
     bool loadingCondiciones = true;
+    // Sin catálogo no se guarda: un `typeId`/`conditionCode` inventado deja la
+    // zona apuntando a ids que no existen.
+    String? errorTiposLayout;
+    String? errorCondiciones;
     Set<int> selectedConditionIds = {
       ...(initial?.conditionCodes
               ?.map((code) => int.tryParse(code) ?? 0)
@@ -1335,60 +1339,8 @@ class _WarehouseDetailScreenState extends State<WarehouseDetailScreen> {
                       print('Error loading layout types: $e');
                       setSheet(() {
                         loadingTypes = false;
-                        // Fallback to hardcoded types
-                        layoutTypes.addAll([
-                          {
-                            'id': 1,
-                            'denominacion': 'Recepción',
-                            'sku_codigo': 'REC',
-                          },
-                          {
-                            'id': 2,
-                            'denominacion': 'Almacenamiento',
-                            'sku_codigo': 'ALM',
-                          },
-                          {
-                            'id': 3,
-                            'denominacion': 'Picking',
-                            'sku_codigo': 'PICK',
-                          },
-                          {
-                            'id': 4,
-                            'denominacion': 'Expedición',
-                            'sku_codigo': 'EXP',
-                          },
-                        ]);
-                        // Set type from initial zone data if editing
-                        if (initial != null && type == null) {
-                          print(
-                            '🔧 Mapping initial type (fallback): ${initial.type}',
-                          );
-                          // Try to find matching type by denominacion
-                          final matchingType = layoutTypes.firstWhere(
-                            (t) =>
-                                t['denominacion'].toString().toLowerCase() ==
-                                initial.type.toLowerCase(),
-                            orElse: () => <String, dynamic>{},
-                          );
-                          if (matchingType.isNotEmpty) {
-                            type = matchingType['id'];
-                            print(
-                              '🔧 Found matching type ID (fallback): $type for ${initial.type}',
-                            );
-                          } else {
-                            print(
-                              '🔧 No matching type found (fallback) for ${initial.type}, using first available',
-                            );
-                            type =
-                                layoutTypes.isNotEmpty
-                                    ? layoutTypes.first['id']
-                                    : null;
-                          }
-                        } else if (layoutTypes.isNotEmpty && type == null) {
-                          // Set default type if no initial data
-                          type = layoutTypes.first['id'];
-                          print('🔧 Set default type (fallback): $type');
-                        }
+                        errorTiposLayout =
+                            'No se pudieron cargar los tipos de layout: $e';
                       });
                     });
               }
@@ -1408,24 +1360,8 @@ class _WarehouseDetailScreenState extends State<WarehouseDetailScreen> {
                       print('Error loading conditions: $e');
                       setSheet(() {
                         loadingCondiciones = false;
-                        // Fallback to hardcoded conditions
-                        condiciones.addAll([
-                          {
-                            'id': 1,
-                            'denominacion': 'Refrigerado',
-                            'descripcion': 'Requiere refrigeración',
-                          },
-                          {
-                            'id': 2,
-                            'denominacion': 'Frágil',
-                            'descripcion': 'Productos frágiles',
-                          },
-                          {
-                            'id': 3,
-                            'denominacion': 'Peligroso',
-                            'descripcion': 'Materiales peligrosos',
-                          },
-                        ]);
+                        errorCondiciones =
+                            'No se pudieron cargar las condiciones: $e';
                       });
                     });
               }
@@ -1490,6 +1426,17 @@ class _WarehouseDetailScreenState extends State<WarehouseDetailScreen> {
                                 SizedBox(width: 8),
                                 Text('Cargando tipos de layout...'),
                               ],
+                            ),
+                          ),
+                        )
+                      else if (errorTiposLayout != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            errorTiposLayout!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFFB91C1C),
                             ),
                           ),
                         )
@@ -1576,6 +1523,17 @@ class _WarehouseDetailScreenState extends State<WarehouseDetailScreen> {
                             ),
                           ),
                         )
+                      else if (errorCondiciones != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            errorCondiciones!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFFB91C1C),
+                            ),
+                          ),
+                        )
                       else
                         Wrap(
                           spacing: 8,
@@ -1657,7 +1615,11 @@ class _WarehouseDetailScreenState extends State<WarehouseDetailScreen> {
                           ),
                           const SizedBox(width: 8),
                           ElevatedButton.icon(
-                            onPressed: () async {
+                            // Sin catálogo de tipos no se puede guardar: se
+                            // enviaría un `typeId` inventado.
+                            onPressed: (loadingTypes || layoutTypes.isEmpty)
+                                ? null
+                                : () async {
                               try {
                                 if (!(formKey.currentState?.validate() ??
                                     false))

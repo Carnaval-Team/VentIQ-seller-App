@@ -469,10 +469,10 @@ class PromotionService {
         params: {'p_prefijo': prefix},
       );
 
-      return response?['codigo'] ?? _generateMockCode(prefix);
+      return response?['codigo'] ?? _generarCodigoPromocion(prefix);
     } catch (e) {
       print('❌ Error generando código: $e');
-      return _generateMockCode(prefix);
+      return _generarCodigoPromocion(prefix);
     }
   }
 
@@ -667,151 +667,17 @@ class PromotionService {
       print('💳 Cargando métodos de pago usando PaymentMethodService');
       return await PaymentMethodService.getActivePaymentMethods();
     } catch (e) {
+      // Antes caía a "Efectivo/Tarjeta/Pago Móvil" con ids 1-5 inventados, que
+      // se guardaban en `id_medio_pago_requerido`. Sin catálogo real, vacío.
       print('❌ Error cargando métodos de pago: $e');
-      return _getMockPaymentMethods();
+      return const [];
     }
   }
 
-  List<PaymentMethod> _getMockPaymentMethods() {
-    return [
-      PaymentMethod(
-        id: 1,
-        denominacion: 'Efectivo',
-        esDigital: false,
-        esEfectivo: true,
-        esActivo: true,
-      ),
-      PaymentMethod(
-        id: 2,
-        denominacion: 'Tarjeta de Crédito',
-        esDigital: true,
-        esEfectivo: false,
-        esActivo: true,
-      ),
-      PaymentMethod(
-        id: 3,
-        denominacion: 'Tarjeta de Débito',
-        esDigital: true,
-        esEfectivo: false,
-        esActivo: true,
-      ),
-      PaymentMethod(
-        id: 4,
-        denominacion: 'Transferencia Bancaria',
-        esDigital: true,
-        esEfectivo: false,
-        esActivo: true,
-      ),
-      PaymentMethod(
-        id: 5,
-        denominacion: 'Pago Móvil',
-        esDigital: true,
-        esEfectivo: false,
-        esActivo: true,
-      ),
-    ];
-  }
-
-  // Métodos de datos mock para fallback
-  List<Promotion> _getMockPromotions() {
-    return [
-      Promotion(
-        id: '1',
-        idTienda: '1',
-        idTipoPromocion: '1',
-        nombre: 'Descuento Verano 2026',
-        descripcion: 'Descuento especial para productos de temporada',
-        codigoPromocion: 'VERANO2024',
-        valorDescuento: 15.0,
-        minCompra: 50000.0,
-        fechaInicio: DateTime.now().subtract(const Duration(days: 5)),
-        fechaFin: DateTime.now().add(const Duration(days: 25)),
-        estado: true,
-        aplicaTodo: false,
-        limiteUsos: 100,
-        usosActuales: 23,
-        createdAt: DateTime.now().subtract(const Duration(days: 10)),
-        tipoPromocion: PromotionType(
-          id: '1',
-          denominacion: 'Descuento Porcentual',
-          descripcion: 'Descuento basado en porcentaje',
-          icono: 'percent',
-          createdAt: DateTime.now(),
-        ),
-      ),
-      Promotion(
-        id: '2',
-        idTienda: '1',
-        idTipoPromocion: '2',
-        nombre: '2x1 en Bebidas',
-        descripcion: 'Lleva 2 y paga 1 en bebidas seleccionadas',
-        codigoPromocion: '2X1BEBIDAS',
-        valorDescuento: 0.0,
-        fechaInicio: DateTime.now().subtract(const Duration(days: 2)),
-        fechaFin: DateTime.now().add(const Duration(days: 12)),
-        estado: true,
-        aplicaTodo: false,
-        limiteUsos: 50,
-        usosActuales: 8,
-        createdAt: DateTime.now().subtract(const Duration(days: 7)),
-        tipoPromocion: PromotionType(
-          id: '2',
-          denominacion: '2x1',
-          descripcion: 'Promoción dos por uno',
-          icono: 'two_for_one',
-          createdAt: DateTime.now(),
-        ),
-      ),
-    ];
-  }
-
-  List<PromotionType> _getMockPromotionTypes() {
-    return [
-      PromotionType(
-        id: '1',
-        denominacion: 'Descuento Porcentual',
-        descripcion: 'Descuento basado en porcentaje del total',
-        icono: 'percent',
-        createdAt: DateTime.now(),
-      ),
-      PromotionType(
-        id: '2',
-        denominacion: 'Descuento Fijo',
-        descripcion: 'Descuento de monto fijo',
-        icono: 'money_off',
-        createdAt: DateTime.now(),
-      ),
-      PromotionType(
-        id: '3',
-        denominacion: '2x1',
-        descripcion: 'Promoción dos por uno',
-        icono: 'two_for_one',
-        createdAt: DateTime.now(),
-      ),
-      PromotionType(
-        id: '4',
-        denominacion: 'Puntos Extra',
-        descripcion: 'Puntos adicionales para el cliente',
-        icono: 'stars',
-        createdAt: DateTime.now(),
-      ),
-    ];
-  }
-
-  Map<String, dynamic> _getMockStats() {
-    return {
-      'total_promociones': 12,
-      'promociones_activas': 5,
-      'promociones_vencidas': 4,
-      'promociones_programadas': 3,
-      'total_usos': 156,
-      'descuento_total_aplicado': 245000.0,
-      'roi_promociones': 3.2,
-      'conversion_rate': 12.5,
-    };
-  }
-
-  String _generateMockCode(String? prefix) {
+  // Fallbacks con datos inventados eliminados en la fase 6 del plan
+  // docs/planes/vistas-mock/PLAN.md: sin catálogo real, el formulario muestra
+  // vacío en vez de ids que no existen en la base.
+  String _generarCodigoPromocion(String? prefix) {
     final random = DateTime.now().millisecondsSinceEpoch.toString().substring(
       8,
     );

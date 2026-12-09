@@ -1036,68 +1036,133 @@ class FinancialService {
 
   // ==================== MÁRGENES COMERCIALES ====================
 
-  /// Crear márgenes comerciales por defecto
+  /// Crear márgenes comerciales por defecto (30 %) para los productos de la
+  /// tienda que tengan precio vigente.
+  ///
+  /// Antes filtraba con `.eq('fecha_hasta', null)`. Ese `eq` recibe un `Object`
+  /// no nulable: el analyzer no lo marca, pero en runtime (web y VM) lanza
+  /// `type 'Null' is not a subtype of type 'Object'` y tumbaba
+  /// `initializeFinancialSystem` entero.
+  ///
+  /// Además el chequeo de margen existente filtraba por `id_variante = 0`
+  /// mientras la variante base se guarda con `id_variante = NULL`, así que nunca
+  /// coincidía y cada inicialización volvía a insertar los mismos márgenes.
+  ///
+  /// El precio vigente se lee de `app_v_precio_venta_vigente` (CURRENT_DATE del
+  /// servidor y el id mayor por producto/variante) y todo se resuelve por lotes:
+  /// antes era una consulta por producto, otra por precio y otra por margen.
   Future<void> createDefaultProfitMargins() async {
     try {
       final storeId = await _getStoreId();
-      final fecha_hasta = null;
-      // Obtener productos de la tienda
-      final products = await _supabase
+      final hoy = DateTime.now().toIso8601String().split('T')[0];
+
+      const maxIdsPorConsulta = 300;
+      const maxFilasPorInsert = 500;
+
+      // El precio no guarda id_tienda: primero los productos de la tienda.
+      final productosResponse = await _supabase
           .from('app_dat_producto')
-          .select('id, denominacion')
+          .select('id')
           .eq('id_tienda', storeId);
 
-      for (final product in products) {
-        // Obtener precios activos para este producto
-        final precios = await _supabase
-            .from('app_dat_precio_venta')
-            .select(
-              'id, precio_venta_cup, id_variante, fecha_desde, fecha_hasta',
-            )
-            .eq('id_producto', product['id'])
-            .eq('fecha_hasta', fecha_hasta)
-            .lte('fecha_desde', DateTime.now().toIso8601String().split('T')[0]);
+      final productIds = <int>[];
+      for (final fila in productosResponse as List) {
+        final id = _intOrNull((fila as Map<String, dynamic>)['id']);
+        if (id != null) productIds.add(id);
+      }
 
-        for (final precio in precios) {
-          // Verificar si ya existe un margen definido para esta variante
-          final existingMargin =
-              await _supabase
-                  .from('app_cont_margen_comercial')
-                  .select('id')
-                  .eq('id_producto', product['id'])
-                  .eq('id_tienda', storeId)
-                  .eq('id_variante', precio['id_variante'] ?? 0)
-                  .maybeSingle();
+      if (productIds.isEmpty) {
+        print('ℹ️ La tienda $storeId no tiene productos: sin márgenes por defecto');
+        return;
+      }
 
-          if (existingMargin == null) {
-            final precioVenta = precio['precio_venta_cup'] ?? 0.0;
-            final margin = {
-              'id_producto': product['id'],
-              'id_variante': precio['id_variante'],
-              'id_tienda': storeId,
-              'margen_deseado': 30.0, // Margen por defecto del 30%
-              'tipo_margen': 1, // 1 = porcentaje, 2 = valor fijo
-              'fecha_desde': DateTime.now().toIso8601String().split('T')[0],
-            };
+      // Variantes con precio vigente por producto (0 = variante base).
+      final variantesPorProducto = <int, Set<int>>{};
+      for (
+        var inicio = 0;
+        inicio < productIds.length;
+        inicio += maxIdsPorConsulta
+      ) {
+        final fin = inicio + maxIdsPorConsulta > productIds.length
+            ? productIds.length
+            : inicio + maxIdsPorConsulta;
+        final preciosResponse = await _supabase
+            .from('app_v_precio_venta_vigente')
+            .select('id_producto, id_variante')
+            .inFilter('id_producto', productIds.sublist(inicio, fin));
 
-            try {
-              await _supabase.from('app_cont_margen_comercial').insert(margin);
-            } catch (e) {
-              // Ignorar errores de duplicados
-              if (!e.toString().contains('duplicate') &&
-                  !e.toString().contains('unique')) {
-                rethrow;
-              }
-            }
-          }
+        for (final fila in preciosResponse as List) {
+          final precio = fila as Map<String, dynamic>;
+          final idProducto = _intOrNull(precio['id_producto']);
+          if (idProducto == null) continue;
+          final idVariante = _intOrNull(precio['id_variante']) ?? 0;
+          (variantesPorProducto[idProducto] ??= <int>{}).add(idVariante);
         }
       }
 
-      print('✅ Márgenes comerciales por defecto creados exitosamente');
+      // Márgenes ya registrados (activos o históricos): no se duplican.
+      final existentes = <String>{};
+      final margenesResponse = await _supabase
+          .from('app_cont_margen_comercial')
+          .select('id_producto, id_variante')
+          .eq('id_tienda', storeId);
+
+      for (final fila in margenesResponse as List) {
+        final margen = fila as Map<String, dynamic>;
+        existentes.add(
+          _claveMargen(margen['id_producto'], margen['id_variante']),
+        );
+      }
+
+      final nuevos = <Map<String, dynamic>>[];
+      for (final entry in variantesPorProducto.entries) {
+        for (final idVariante in entry.value) {
+          final clave = _claveMargen(entry.key, idVariante);
+          if (existentes.contains(clave)) continue;
+          existentes.add(clave);
+          nuevos.add({
+            'id_producto': entry.key,
+            // La variante base se guarda como NULL: la FK no admite 0.
+            'id_variante': idVariante == 0 ? null : idVariante,
+            'id_tienda': storeId,
+            'margen_deseado': 30.0, // Margen por defecto del 30 %
+            'tipo_margen': 1, // 1 = porcentaje, 2 = valor fijo
+            'fecha_desde': hoy,
+          });
+        }
+      }
+
+      if (nuevos.isEmpty) {
+        print('ℹ️ Los márgenes comerciales por defecto ya existen');
+        return;
+      }
+
+      for (var inicio = 0; inicio < nuevos.length; inicio += maxFilasPorInsert) {
+        final fin = inicio + maxFilasPorInsert > nuevos.length
+            ? nuevos.length
+            : inicio + maxFilasPorInsert;
+        await _supabase
+            .from('app_cont_margen_comercial')
+            .insert(nuevos.sublist(inicio, fin));
+      }
+
+      print('✅ Márgenes comerciales por defecto creados: ${nuevos.length}');
     } catch (e) {
       print('❌ Error creando márgenes comerciales: $e');
       rethrow;
     }
+  }
+
+  /// Clave producto:variante donde la variante base (`null`) y `0` son iguales.
+  static String _claveMargen(dynamic idProducto, dynamic idVariante) =>
+      '${_intOrNull(idProducto) ?? 0}:${_intOrNull(idVariante) ?? 0}';
+
+  static int? _intOrNull(dynamic valor) {
+    if (valor == null) return null;
+    if (valor is int) return valor;
+    if (valor is num) return valor.toInt();
+    if (valor is String) return int.tryParse(valor);
+    return null;
   }
 
   /// Obtener márgenes comerciales
@@ -1235,37 +1300,53 @@ class FinancialService {
 
   // ==================== NATURALEZA DE COSTOS ====================
 
-  /// Crear naturalezas de costo estándar
+  /// Crea las naturalezas de costo base si faltan.
+  ///
+  /// Antes insertaba `id: 1` e `id: 2` fijos: si ya existían, PostgREST devolvía
+  /// 23505 y el `initializeFinancialSystem` fallaba. Ahora solo inserta las que
+  /// faltan y deja que el id lo ponga la secuencia de la tabla.
   Future<void> createStandardCostNatures() async {
+    const estandar = <({String denominacion, String descripcion})>[
+      (
+        denominacion: 'Gasto',
+        descripcion: 'Erogaciones que afectan negativamente el resultado',
+      ),
+      (
+        denominacion: 'Ingreso',
+        descripcion: 'Entradas que afectan positivamente el resultado',
+      ),
+    ];
+
+    final existentes = await _supabase
+        .from('app_nom_naturaleza_costo')
+        .select('denominacion');
+
+    final yaHay = (existentes as List)
+        .map((e) => '${(e as Map)['denominacion'] ?? ''}'.trim().toLowerCase())
+        .toSet();
+
+    final faltantes = estandar
+        .where((n) => !yaHay.contains(n.denominacion.toLowerCase()))
+        .map((n) => {
+              'denominacion': n.denominacion,
+              'descripcion': n.descripcion,
+            })
+        .toList(growable: false);
+
+    if (faltantes.isEmpty) {
+      print('ℹ️ Las naturalezas de costo ya existen');
+      return;
+    }
+
     try {
-      final standardNatures = [
-        {
-          'id': 1,
-          'denominacion': 'Gasto',
-          'descripcion': 'Erogaciones que afectan negativamente el resultado',
-        },
-        {
-          'id': 2,
-          'denominacion': 'Ingreso',
-          'descripcion': 'Entradas que afectan positivamente el resultado',
-        },
-      ];
-
-      for (final nature in standardNatures) {
-        try {
-          await _supabase.from('app_nom_naturaleza_costo').insert(nature);
-        } catch (e) {
-          // Ignorar errores de duplicados
-          if (!e.toString().contains('duplicate') &&
-              !e.toString().contains('unique')) {
-            rethrow;
-          }
-        }
+      await _supabase.from('app_nom_naturaleza_costo').insert(faltantes);
+      print('✅ Naturalezas de costo creadas: ${faltantes.length}');
+    } on PostgrestException catch (e) {
+      // Otra sesión las creó entre la lectura y el insert: no es un fallo.
+      if (e.code == '23505') {
+        print('ℹ️ Las naturalezas de costo ya existían');
+        return;
       }
-
-      print('✅ Naturalezas de costo estándar creadas exitosamente');
-    } catch (e) {
-      print('❌ Error creando naturalezas de costo: $e');
       rethrow;
     }
   }

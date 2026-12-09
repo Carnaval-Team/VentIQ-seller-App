@@ -38,6 +38,7 @@ class _InventoryWebScreenState extends State<InventoryWebScreen>
   TabController? _tabController;
   bool _tieneCombustibles = false;
   int? _idTienda;
+  int? _assignedWarehouseId;
   bool _isLoading = true;
   String _errorMessage = '';
 
@@ -91,12 +92,25 @@ class _InventoryWebScreenState extends State<InventoryWebScreen>
       _permissionsService.canPerformAction('inventory.create_adjustment'),
       _permissionsService.canPerformAction('inventory.create_extraction'),
     ]);
+
+    // El alcance por rol también aplica en escritorio: sin esto, un almacenero
+    // veía el stock de todos los almacenes desde la web.
+    int? almacenAsignado;
+    try {
+      if (await _permissionsService.getUserRole() == UserRole.almacenero) {
+        almacenAsignado = await _permissionsService.getAssignedWarehouse();
+      }
+    } catch (_) {
+      almacenAsignado = null;
+    }
+
     if (!mounted) return;
     setState(() {
       _canCreateReception = results[0];
       _canCreateTransfer = results[1];
       _canCreateAdjustment = results[2];
       _canCreateExtraction = results[3];
+      _assignedWarehouseId = almacenAsignado;
     });
   }
 
@@ -312,7 +326,7 @@ class _InventoryWebScreenState extends State<InventoryWebScreen>
                       ),
                       InventoryStockScreen(
                         isAlmacenero: false,
-                        assignedWarehouseId: null,
+                        assignedWarehouseId: _assignedWarehouseId,
                       ),
                       InventoryOperationsScreen(key: _operationsKey),
                       const InventoryWarehouseScreen(),

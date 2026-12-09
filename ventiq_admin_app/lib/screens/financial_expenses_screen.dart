@@ -1899,14 +1899,120 @@ class _FinancialExpensesScreenState extends State<FinancialExpensesScreen>
     );
   }
 
-  void _editExpense(Map<String, dynamic> expense) {
-    // TODO: Implement edit expense functionality
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Función de edición en desarrollo'),
-        backgroundColor: Colors.orange,
+  Future<void> _editExpense(Map<String, dynamic> expense) async {
+    final monto = TextEditingController(
+      text: (expense['monto'] ?? '').toString(),
+    );
+    final descripcion = TextEditingController(
+      text: (expense['descripcion'] ?? '').toString(),
+    );
+    DateTime? fecha = DateTime.tryParse('${expense['fecha'] ?? ''}');
+
+    final guardar = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: const Text('Editar gasto'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: monto,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Monto',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: descripcion,
+                  decoration: const InputDecoration(
+                    labelText: 'Descripción',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        fecha == null
+                            ? 'Sin fecha'
+                            : 'Fecha: ${fecha!.toIso8601String().split('T')[0]}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final elegida = await showDatePicker(
+                          context: context,
+                          initialDate: fecha ?? DateTime.now(),
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime.now(),
+                        );
+                        if (elegida != null) {
+                          setDialog(() => fecha = elegida);
+                        }
+                      },
+                      child: const Text('Cambiar fecha'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
       ),
     );
+
+    if (guardar != true) return;
+
+    final nuevoMonto = double.tryParse(monto.text.trim());
+    if (nuevoMonto == null || nuevoMonto <= 0) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('El monto debe ser un número mayor que cero'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    final ok = await _financialService.updateExpense(
+      (expense['id'] as num).toInt(),
+      {
+        'monto': nuevoMonto,
+        'descripcion': descripcion.text.trim(),
+        if (fecha != null) 'fecha': fecha!.toIso8601String().split('T')[0],
+      },
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? 'Gasto actualizado' : 'No se pudo actualizar el gasto'),
+        backgroundColor: ok ? Colors.green : Colors.red,
+      ),
+    );
+    if (ok) _loadDataForCurrentTab();
   }
 
   void _deletePendingOperation(Map<String, dynamic> operation) {
@@ -1926,27 +2032,33 @@ class _FinancialExpensesScreenState extends State<FinancialExpensesScreen>
               ElevatedButton(
                 onPressed: () async {
                   try {
-                    await Supabase.instance.client
-                        .from('app_cont_operaciones_pendientes')
-                        .delete()
-                        .eq('id', operation['id']);
+                    // No existe `app_cont_operaciones_pendientes`: la omisión
+                    // se registra por el camino que sí mantiene la tabla real
+                    // (`app_cont_egresos_procesados` / `app_cont_operacion_gasto`).
+                    final ok = await _financialService.skipExpenseFromOperation(
+                      operation,
+                      'Omitida desde la pantalla de gastos',
+                    );
 
+                    if (!context.mounted) return;
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
+                      SnackBar(
                         content: Text(
-                          'Operación pendiente eliminada exitosamente',
+                          ok
+                              ? 'Operación pendiente omitida'
+                              : 'No se pudo omitir la operación',
                         ),
-                        backgroundColor: Colors.green,
+                        backgroundColor: ok ? Colors.green : Colors.red,
                       ),
                     );
-                    _loadDataForCurrentTab();
+                    if (ok) _loadDataForCurrentTab();
                   } catch (e) {
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Error al eliminar operación pendiente: $e',
+                          'Error al omitir operación pendiente: $e',
                         ),
                         backgroundColor: Colors.red,
                       ),
@@ -1965,13 +2077,10 @@ class _FinancialExpensesScreenState extends State<FinancialExpensesScreen>
   }
 
   void _editPendingOperation(Map<String, dynamic> operation) {
-    // TODO: Implement edit pending operation functionality
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Función de edición en desarrollo'),
-        backgroundColor: Colors.orange,
-      ),
-    );
+    // Una operación pendiente no es una fila propia que se pueda editar: sale
+    // de la venta o del egreso que la originó. "Editarla" es registrarla como
+    // gasto, que es el mismo formulario ya existente.
+    _registerExpenseFromOperation(operation);
   }
 
   void _showAddExpenseDialog() {

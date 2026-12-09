@@ -262,7 +262,7 @@ class _FinancialDashboardScreenState extends State<FinancialDashboardScreen> {
           ...(_alerts.take(3).map((alert) => Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: Text(
-              '• ${alert['message'] ?? 'Alerta financiera'}',
+              '• ${alert['mensaje'] ?? alert['message'] ?? 'Alerta financiera'}',
               style: TextStyle(color: Colors.orange[800]),
             ),
           ))),
@@ -491,7 +491,10 @@ class _FinancialDashboardScreenState extends State<FinancialDashboardScreen> {
                     titleStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                   PieChartSectionData(
-                    value: (_profitAndLoss['total_expenses'] ?? 0.0 - (_profitAndLoss['cost_of_goods_sold'] ?? 0.0)).toDouble(),
+                    value: ((_profitAndLoss['expenses'] ?? 0.0) -
+                            (_profitAndLoss['cost_of_goods_sold'] ?? 0.0))
+                        .toDouble()
+                        .clamp(0, double.infinity),
                     title: 'Gastos\nOperativos',
                     color: Colors.orange[400],
                     radius: 60,
@@ -563,14 +566,19 @@ class _FinancialDashboardScreenState extends State<FinancialDashboardScreen> {
                     ),
                   ),
                   title: Text(
-                    product['product_name'] ?? 'Producto ${index + 1}',
+                    (product['nombre_producto'] ??
+                            product['producto_nombre'] ??
+                            'Producto ${index + 1}')
+                        .toString(),
                     style: const TextStyle(fontWeight: FontWeight.w500),
                   ),
                   subtitle: Text(
-                    'Margen: ${_formatPercentage(product['profit_margin'] ?? 0.0)}',
+                    'Margen: ${_formatPercentage(_toDouble(product['porcentaje_ganancia_cup']))}',
                   ),
                   trailing: Text(
-                    _formatCurrency(product['total_profit'] ?? 0.0),
+                    _formatCurrency(_toDouble(
+                      product['ganancia_cup'] ?? product['ganancia_total'],
+                    )),
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: Colors.green[700],
@@ -593,5 +601,11 @@ class _FinancialDashboardScreenState extends State<FinancialDashboardScreen> {
 
   String _formatPercentage(double percentage) {
     return '${percentage.toStringAsFixed(1)}%';
+  }
+
+  /// La RPC devuelve `numeric` que puede llegar como String.
+  double _toDouble(dynamic valor) {
+    if (valor is num) return valor.toDouble();
+    return double.tryParse('${valor ?? ''}') ?? 0.0;
   }
 }

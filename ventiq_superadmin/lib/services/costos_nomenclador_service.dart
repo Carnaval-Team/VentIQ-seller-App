@@ -101,25 +101,17 @@ class CostosNomencladorService {
     String? descripcion,
     int? id,
   }) async {
-    var nextId = id;
-    if (nextId == null) {
-      final existentes = await listarNaturalezas();
-      var maxId = 0;
-      for (final n in existentes) {
-        final v = n['id'];
-        final asInt = v is int ? v : int.tryParse('$v') ?? 0;
-        if (asInt > maxId) maxId = asInt;
-      }
-      nextId = maxId + 1;
-    }
+    // El id lo pone la secuencia de la tabla. Calcular `max(id)+1` en cliente
+    // producía 23505 cuando se borraba una fila intermedia o al reintentar.
+    final fila = <String, dynamic>{
+      'denominacion': denominacion.trim(),
+      'descripcion': descripcion?.trim(),
+      if (id != null) 'id': id,
+    };
 
     final row = await _supabase
         .from('app_nom_naturaleza_costo')
-        .insert({
-          'id': nextId,
-          'denominacion': denominacion.trim(),
-          'descripcion': descripcion?.trim(),
-        })
+        .insert(fila)
         .select()
         .single();
     return Map<String, dynamic>.from(row);

@@ -19,19 +19,70 @@ pantalla vive en [`INVENTARIO.md`](./INVENTARIO.md).
 
 | Phase | Status |
 |---|---|
-| 0. Contrato anti-mock y preflight de BD | not started |
-| 1. Stitch: sistema y diseños de referencia | not started |
-| 2. Marketing cableado | not started |
-| 3. CRM cableado | not started |
-| 4. Backend financiero (RPC fachada + 2 tablas) | not started |
-| 5. Pantallas financieras y rediseño | not started |
+| 0. Contrato anti-mock y preflight de BD | done |
+| 1. Stitch: sistema y diseños de referencia | done |
+| 2. Marketing cableado | done |
+| 3. CRM cableado | done |
+| 4. Backend financiero (RPC fachada + 2 tablas) | done |
+| 5. Pantallas financieras y rediseño | done |
 | 6. Inventario y almacenes sin fallbacks | not started |
 | 7. Limpieza y duplicados | not started |
 | 8. Cierre: re-auditoría y promoción SQL | not started |
 
-Current phase: 0 · Recommended next: 0
+Current phase: 6 · Recommended next: 6
 > Executing agent: update this table at the end of your run and note any
 > deviation from the plan in one line each, below this block.
+>
+> - 2026-12-08 · fase 0 completada. Allowlist inicial: 13 archivos. `(PRUEBA)` no se prohíbe
+>   porque `wapi_notifications_screen.dart` lo usa en un mensaje legítimo de WhatsApp; se prohíben
+>   `_createTestData(` y `Datos de prueba`. El script SQL incluye una 5.ª sección (tablas del
+>   backend) que no estaba en el plan. Sin otras desviaciones.
+> - 2026-12-08 · fase 1 completada y **aprobada por el usuario**. Los 4 mockups se generaron en
+>   Stitch (proyecto `102087088115154037`). **No se descargan PNG/HTML al repo**: la única vía es
+>   `download_file`, que devuelve los bytes inline y no aporta al implementador más que
+>   `DISENO.md`; los ids quedan en `DISENO.md` para re-descargarlos. Criterio de salida ajustado.
+> - 2026-12-08 · fase 2 dividida en **2a** (backend SQL + cableado de las 5 pantallas + dashboard de
+>   Marketing rediseñado) y **2b** (rediseño del resto de pantallas). Seam real: el usuario revisa
+>   el nuevo lenguaje aplicado en una pantalla antes de propagarlo a cuatro más.
+> - 2026-12-08 · 2a aplicada en `main` (migración `mkt_fix_listados_metricas`): `fn_listar_campanas`
+>   ya no castea `numeric` a `jsonb`, `fn_listar_segmentos` devuelve `total_clientes = NULL` en vez
+>   de `RANDOM()`, `fn_analisis_promociones` usa `p.nombre`. Las tres validan tienda. Rollback en
+>   `rollback/mkt_fix_listados_metricas_20261208.sql`. Hecho además: `marketing_service` sin mocks
+>   ni `?? 1`, dashboard de Marketing rediseñado y Campañas cableada. Pendiente de 2a:
+>   comunicaciones, segmentos y análisis (siguen en la allowlist del contrato).
+> - 2026-12-08 · errores reportados desde la app. Causa raíz: `fn_validar_acceso_tienda` usaba
+>   `app_dat_tienda.activa` (no existe) y solo miraba gerente, así que **toda** RPC de Marketing
+>   lanzaba; los `EXCEPTION WHEN OTHERS` lo convertían en frases genéricas. Corregido el validador
+>   (dueño/gerente/supervisor/almacenero/superadmin) y seis RPC más: comunicaciones (`text` vs
+>   `varchar`), dashboard y métricas (`fecha_evento`, `date - date > interval`), eventos de
+>   fidelización (`puntos`/`tipo_evento`), análisis de clientes (agregado anidado, sin filtro de
+>   tienda). Verificadas con JWT simulado y ROLLBACK sobre una tienda real con gerente.
+> - 2026-12-08 · **fase 2 completada**. Las 5 pantallas leen datos reales y usan `admin_ui`
+>   (dashboard, comunicaciones, segmentos y análisis reescritos; campañas con KPIs y estados
+>   vacíos nuevos). La allowlist del contrato bajó de 13 a 8 archivos. Desviación: la tarjeta de
+>   Campañas conserva `Card` de Material en vez de la tabla densa del mockup; el pulido visual de
+>   esa lista pasa a la fase 7 para no reabrir 2. No se creó ninguna tabla.
+> - 2026-12-08 · **fase 3 completada**. `getCRMMetrics` sin `loyaltyPoints =
+>   clientes×50`, sin `recentInteractions: 45` ni `lead_time 5.0`/`performance 85.0`;
+>   `uniqueProducts` y `relationshipScore` quedan en 0 y ya no se pintan. CRM dashboard, análisis y
+>   relaciones reescritos con datos reales (`get_ultimas_interacciones_tienda`,
+>   `get_estadisticas_tienda_rating`, proveedores). Fuera la pestaña "Oportunidades" (no hay tabla)
+>   y las 4 rutas `/crm-*` corregidas. `store_selector_service` ya no inventa tiendas en debug. La
+>   allowlist del contrato bajó a 6 archivos (Finanzas e Inventario).
+> - 2026-12-08 · **fase 4 completada**. Aplicadas `finanzas_analiticas_v1` (2 tablas con RLS + 8
+>   funciones), `fin_fix_utilidad_productos` (la vista expone nombres, no ids) y dos correcciones de
+>   `fn_fin_flujo_caja` (agregado anidado). Verificado con JWT simulado: las 7 fachadas responden,
+>   una tienda ajena da "Acceso denegado" y la RLS aísla —probado con `set local role authenticated`,
+>   porque el MCP conecta como `postgres` y **bypassa RLS**—. Rollback en
+>   `rollback/finanzas_analiticas_v1_20261208.sql`. Nota de contrato:
+>   `fn_fin_flujo_caja().tendencia.rango` es un objeto `{pesimista, base, optimista}`, no una lista.
+> - 2026-12-09 · **fase 5 completada**. Los dos servicios financieros usan las fachadas; `financial_reports_screen`
+>   reescrita con las 4 pestañas (Rentabilidad / Proyecciones / Presupuesto / Aprobaciones) y el
+>   flujo de caja en tres bloques con chip ESTIMADO. Gastos: editar persiste vía `updateExpense` y
+>   la "eliminación" de pendientes ya no borra de una tabla inexistente (usa
+>   `skipExpenseFromOperation`). `production_costs` sin datos de prueba: estado vacío con reintento.
+>   Desviación: el rediseño visual del dashboard financiero se limita a corregir el mapeo de datos;
+>   su reskin completo pasa a la fase 7 junto al de Campañas.
 
 ## Decisions & context
 
@@ -129,19 +180,20 @@ un preflight que impida escribir en el cluster equivocado.
 
 **Build:**
 - (nuevo) `test/no_mock_data_contract_test.dart` — recorre `lib/**/*.dart`, prohíbe los patrones de
-  arriba, allowlist = lista exacta de archivos ofensores del inventario. Un helper
-  `_allowlistRestante()` hace visible lo que queda.
+  arriba y mantiene una allowlist de 13 archivos con la fase que debe limpiarlos. Falla en tres
+  casos: mock fuera de la allowlist, entrada de la allowlist ya limpia (hay que borrarla) y entrada
+  que apunta a un archivo inexistente.
 - (nuevo) `lib/sql/verificar_rpc_finanzas.sql` — **solo lectura**: existencia/firma de las 15 RPC
-  que invocan los servicios financieros, columnas de `app_mkt_*`, `app_cont_*` y `proacl` de las 7
-  funciones con `EXECUTE` público.
+  que invocan los servicios financieros, de las 10 RPC fuente a reutilizar, columnas de `app_mkt_*`
+  y de los compromisos de caja, `proacl`/`prosecdef` y estado de las 2 tablas nuevas.
 - (nuevo) `docs/planes/vistas-mock/PREFLIGHT_BD.md` — verificación de `cluster_name`, backup y
   ventana antes de DDL; recordar que el MCP `supabase-debug` = `main`.
-- Enlazar `INVENTARIO.md` desde el plan y desde `docs/` si hay índice.
+- Enlazar `INVENTARIO.md` desde el plan y desde `docs/` si hay índice (no hay índice en `docs/`).
 
 **Checklist:**
-- [ ] El test falla si se añade un `_getMock` nuevo y pasa con el estado actual.
-- [ ] El script SQL no contiene DDL.
-- [ ] El preflight documenta comando exacto y resultado esperado.
+- [x] El test falla si se añade un `_getMock` nuevo y pasa con el estado actual.
+- [x] El script SQL no contiene DDL.
+- [x] El preflight documenta comando exacto y resultado esperado.
 
 **Exit criteria:**
 - `flutter test --no-pub test/no_mock_data_contract_test.dart` pasa.
@@ -164,21 +216,26 @@ un diseño decidido y no inventen uno por archivo.
   3. CRM dashboard: 4 KPI, feed de últimas interacciones, accesos a clientes/proveedores.
   4. Dashboard financiero: P&L (ingresos, costo de ventas, gastos, utilidad), alertas y estados
      "sin datos" honestos.
-- Descargar HTML y screenshot de cada pantalla a `docs/planes/vistas-mock/stitch/`.
+- No se descargan los PNG/HTML al repo (ver desviación en el tracker). Se registran en `DISENO.md`
+  el `screen id`, los ids de screenshot/HTML y el enlace al proyecto, para re-descargarlos con
+  `download_file` cuando se implemente cada pantalla.
 - Documentar en `docs/planes/vistas-mock/DISENO.md` qué se acepta, qué se descarta y los widgets
-  Flutter que se reutilizan (`KpiCard`, paneles con separador, tabla densa).
+  Flutter que se crean/reutilizan (`AdminPageHeader`, `PanelSeccion`, `KpiCard`, `EstadoVacio`,
+  `TablaDensa`, `ChipEstado`).
 
 **Checklist:**
-- [ ] 4 pantallas generadas y descargadas.
-- [ ] `DISENO.md` con tokens, estructura por pantalla y componentes.
+- [x] 4 pantallas generadas y referenciadas (Marketing, Campañas, CRM, Finanzas).
+- [x] `DISENO.md` con tokens, estructura por pantalla y componentes.
 - [ ] El usuario aprueba (o pide cambios) antes de la fase 2.
 
 **Exit criteria:**
-- `docs/planes/vistas-mock/stitch/` contiene 4 PNG + 4 HTML.
-- `DISENO.md` no deja ninguna decisión visual abierta para las pantallas de la fase 2.
+- `DISENO.md` lista los 4 `screen id` y no deja ninguna decisión visual abierta para la fase 2.
+- El proyecto de Stitch abre y muestra las 4 pantallas con el design system aplicado.
+- El usuario aprueba el lenguaje visual.
 
-**Open question (blocker de la fase 2):** ¿se implementa el rediseño en las 4 pantallas de una vez o
-solo Marketing? Recomendación: Marketing primero y reutilizar el lenguaje en CRM/Finanzas.
+**Decisión (antes bloqueo):** el rediseño de Marketing se implementa primero (fase 2) y CRM/Finanzas
+reutilizan el mismo lenguaje. No se rediseñan las 4 a la vez: se duplicaría trabajo si la revisión
+cambia el lenguaje.
 
 ## Phase 2 — Marketing cableado
 

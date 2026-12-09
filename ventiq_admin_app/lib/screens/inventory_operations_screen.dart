@@ -39,6 +39,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
   int? _tipoOperacionId;
   List<Map<String, dynamic>> _tiposOperacion = [];
   bool _isLoadingTipos = false;
+  String? _errorTiposOperacion;
   List<Map<String, dynamic>> _estadosOperacion = [];
   int? _estadoOperacionId;
 
@@ -755,31 +756,12 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
       print('❌ Error cargando tipos de operación: $e');
       if (!mounted) return;
       setState(() {
-        // Fallback con IDs reales de app_nom_tipo_operacion
-        _tiposOperacion = [
-          {'id': 1, 'denominacion': 'Recepcion', 'accion': 'entrada'},
-          {'id': 2, 'denominacion': 'Venta', 'accion': 'salida'},
-          {'id': 3, 'denominacion': 'Ajuste Positivo', 'accion': 'entrada'},
-          {'id': 4, 'denominacion': 'Ajuste Negativo', 'accion': 'salida'},
-          {
-            'id': 7,
-            'denominacion': 'Transferencia Salida',
-            'accion': 'transferencia',
-          },
-          {
-            'id': 16,
-            'denominacion': 'Apertura de Caja',
-            'accion': 'apertura_caja',
-          },
-          {'id': 17, 'denominacion': 'Cierre de Caja', 'accion': 'cierre_caja'},
-          {'id': 18, 'denominacion': 'Extracción', 'accion': 'salida'},
-          {
-            'id': 19,
-            'denominacion': 'Transferencia de productos',
-            'accion': 'transferencia',
-          },
-        ];
+        // Sin catálogo no se filtra por un id inventado: se deja vacío y se
+        // muestra el motivo.
+        _tiposOperacion = const [];
         _isLoadingTipos = false;
+        _errorTiposOperacion =
+            'No se pudieron cargar los tipos de operación: $e';
       });
     }
   }
@@ -797,6 +779,21 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
   Future<void> _showOperationTypeDialog() async {
     if (_tiposOperacion.isEmpty && !_isLoadingTipos) {
       await _loadTiposOperacion();
+    }
+
+    if (!mounted) return;
+
+    if (_tiposOperacion.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _errorTiposOperacion ??
+                'No hay tipos de operación disponibles en la tienda',
+          ),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
     }
 
     final List<Map<String, dynamic>> tiposOperacion = [

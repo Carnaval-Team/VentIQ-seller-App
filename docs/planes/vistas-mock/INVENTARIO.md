@@ -22,8 +22,13 @@ Veredictos:
 
 ## 1. Marketing y CRM
 
+> **Fase 2 completada (2026-12-08).** Las cinco pantallas de Marketing ya leen de Supabase, la
+> allowlist del contrato anti-mock se quedó sin ellas y las RPC rotas están corregidas (§6.1). La
+> columna "Veredicto" refleja el estado **inicial** de la auditoría; el estado actual está en el
+> tracker de [`PLAN.md`](./PLAN.md).
+
 Entradas del drawer: `admin_drawer.dart:494-505` (Marketing) y `:588-601` (CRM). Ambas abren un
-dashboard estático. Submódulos vía `widgets/marketing_menu_widget.dart:97-116`.
+dashboard. Submódulos vía `widgets/marketing_menu_widget.dart:97-116`.
 
 | Pantalla | Veredicto | Evidencia clave | Fuente correcta | Esfuerzo |
 |---|---|---|---|---|
@@ -45,6 +50,11 @@ dashboard estático. Submódulos vía `widgets/marketing_menu_widget.dart:97-116
 ---
 
 ## 2. Finanzas
+
+> **Fases 4 y 5 completadas (2026-12-09).** El backend existe (`fn_fin_*` sobre las analíticas
+> previas, más `app_cont_presupuesto` y `app_cont_aprobacion_gastos`), los dos servicios usan las
+> fachadas y `financial_reports_screen` está reescrita. Sin datos de prueba en costos de
+> producción. La columna "Veredicto" refleja el estado **inicial** de la auditoría.
 
 Única entrada de drawer: `admin_drawer.dart:558-570` → `/financial`; submenú
 `financial_menu_widget.dart:128-172`.
@@ -145,17 +155,20 @@ usuario, y 7 de ellas tienen `EXECUTE` para `PUBLIC`/`anon`. Cualquier llamada a
 `main.dart` resuelve ruta desconocida con `SplashScreen` (`:206-213`), así que estos `pushNamed`
 no fallan con error: **devuelven al splash**.
 
+> **Estado 2026-12-08:** las cinco rutas de Marketing/CRM ya están corregidas (fases 2 y 3).
+> Pendiente: `/warehouses` (`location_selector_widget.dart:173` → `/warehouse`).
+
 | Ruta usada | Desde | Ruta real |
 |---|---|---|
-| `/marketing-analytics` | `marketing_dashboard_screen.dart:223` (tarjeta "Análisis") | `/analytics` |
-| `/crm-interactions` | `widgets/crm/crm_menu_widget.dart:131` | `/interacciones-clientes` |
-| `/crm-opportunities` | `crm_menu_widget.dart:134` | no existe |
-| `/crm-reports` | `crm_menu_widget.dart:140` | `/reportes` |
-| `/crm-settings` | `crm_menu_widget.dart:143` | `/settings` |
-| `/warehouses` | `widgets/location_selector_widget.dart:173` | `/warehouse` |
+| `/marketing-analytics` | `marketing_dashboard_screen.dart:223` (tarjeta "Análisis") | `/analytics` — corregida |
+| `/crm-interactions` | `widgets/crm/crm_menu_widget.dart:131` | `/interacciones-clientes` — corregida |
+| `/crm-opportunities` | `crm_menu_widget.dart:134` | eliminada (sin tabla) |
+| `/crm-reports` | `crm_menu_widget.dart:140` | `/reportes` — corregida |
+| `/crm-settings` | `crm_menu_widget.dart:143` | `/settings` — corregida |
+| `/warehouses` | `widgets/location_selector_widget.dart:173` | `/warehouse` — **pendiente** |
 
-Entradas del drawer que abren un dashboard cuyas tarjetas son estáticas: **Marketing**
-(`/marketing-dashboard`) y **CRM Empresarial** (`/crm-dashboard`).
+Entradas del drawer que abren un dashboard: **Marketing** (`/marketing-dashboard`) y **CRM
+Empresarial** (`/crm-dashboard`); ambos ya leen datos reales.
 
 ---
 
@@ -174,6 +187,14 @@ Verificado en el proyecto de **debug**. "No versionada" = existe en remoto pero 
 | `fn_registrar_evento_fidelizacion` | `p_tipo_evento varchar` vs columna `tipo_evento smallint` | revisar al cablear fidelización vieja |
 | `fn_listar_campanas(bigint,boolean)` | firma válida pero sin `metricas`; no sirve a las tarjetas actuales | — |
 
+**Corregidas en la fase 2a** (migraciones `mkt_fix_*` y `fn_validar_acceso_tienda_fix`):
+`fn_validar_acceso_tienda` (usaba `app_dat_tienda.activa`, inexistente → **toda** RPC de
+Marketing fallaba), `fn_listar_campanas` (numeric→jsonb), `fn_listar_segmentos` (`RANDOM()`),
+`fn_analisis_promociones` (`p.denominacion`), `fn_listar_comunicaciones` (`text` vs
+`character varying`), `fn_marketing_dashboard_resumen` y `fn_marketing_metricas_rendimiento`
+(`fecha_evento` inexistente; `date - date > interval`), `fn_listar_eventos_fidelizacion`
+(`puntos`/`tipo_evento`), `fn_analisis_clientes` (agregado anidado y sin filtro de tienda).
+
 ### 6.2 Invocadas y ausentes
 
 - `fn_count_pending_operations_optimized`
@@ -183,8 +204,10 @@ Verificado en el proyecto de **debug**. "No versionada" = existe en remoto pero 
 - `listar_productos_promocion`
 - `app_crm_*` / `fn_crm_*`: **no existe nada** (ni tablas ni RPC) → "Oportunidades" y las series
   CRM no tienen fuente.
-- Tablas ausentes usadas por el cliente: `app_cont_presupuesto`, `app_cont_aprobacion_gastos`,
-  `app_cont_operacion_gasto`, `app_cont_operaciones_pendientes`.
+- Tablas ausentes usadas por el cliente: `app_cont_presupuesto` y `app_cont_aprobacion_gastos`
+  **creadas en la fase 4**; siguen ausentes `app_cont_operacion_gasto` y
+  `app_cont_operaciones_pendientes` (esta última se usa en el borrado de gastos y se corrige en la
+  fase 5).
 
 ### 6.3 Columnas que las pantallas pintan y no existen
 

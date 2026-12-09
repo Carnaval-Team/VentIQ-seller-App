@@ -6,7 +6,6 @@ import '../models/lote_stock.dart';
 import '../models/warehouse.dart';
 import '../models/transfer_order.dart';
 import 'user_preferences_service.dart';
-import 'transfer_service.dart';
 import 'product_service.dart';
 import '../services/consignacion_envio_service.dart';
 import 'consignacion_envio_listado_service.dart';
@@ -4611,92 +4610,31 @@ class InventoryService {
         return map;
       }
     } catch (e) {
-      print(
-        '⚠️ RPC fn_completar_recepcion_operacion no disponible, '
-        'usando completación local: $e',
-      );
-    }
-    return _completeReceptionOperationClientFallback(
-      idOperacion: idOperacion,
-      comentario: comentario,
-      uuid: uuid,
-    );
-  }
-
-  static Future<Map<String, dynamic>>
-  _completeReceptionOperationClientFallback({
-    required int idOperacion,
-    required String comentario,
-    required String uuid,
-  }) async {
-    final contabResult = await contabilizarRecepcionInventario(
-      idOperacion,
-      soloFaltantes: false,
-      atomico: true,
-    );
-    final fallidas = _asInt(contabResult['fallidas']) ?? 0;
-    final totalLineas = _asInt(contabResult['total_lineas']) ?? 0;
-    final exitosas = _asInt(contabResult['exitosas']) ?? 0;
-    final omitidas = _asInt(contabResult['omitidas']) ?? 0;
-
-    if (contabResult['success'] != true ||
-        fallidas > 0 ||
-        (exitosas + omitidas) < totalLineas) {
+      print('❌ RPC fn_completar_recepcion_operacion no disponible: $e');
+      // NO se completa por otra vía: `fn_registrar_cambio_estado_operacion`
+      // cierra la operación pero no actualiza `precio_promedio`, así que la
+      // recepción quedaría "hecha" con el producto sin costo de referencia.
       return {
         'success': false,
         'status': 'error',
-        'error': 'INVENTORY_PARTIAL_FAILURE',
+        'error': 'INVENTORY_COST_NOT_UPDATED',
         'message':
-            contabResult['message']?.toString() ??
-            'No se pudo contabilizar todo el inventario de la recepción. '
-                'La operación NO fue marcada como completada.',
+            'No se pudo completar la recepción: la función que actualiza el '
+            'costo promedio no está disponible. La operación NO fue cerrada. '
+            'Detalle: $e',
         'id_operacion': idOperacion,
-        'detalle_contabilizacion': contabResult['detalle'],
-        'exitosas': exitosas,
-        'omitidas': omitidas,
-        'fallidas': fallidas,
-        'total_lineas': totalLineas,
       };
     }
 
-    final stateResponse = await _supabase.rpc(
-      'fn_registrar_cambio_estado_operacion',
-      params: {
-        'p_id_operacion': idOperacion,
-        'p_nuevo_estado': 2,
-        'p_uuid_usuario': uuid,
-      },
-    );
-
-    if (stateResponse is Map && stateResponse['status'] == 'error') {
-      return {
-        'success': false,
-        'status': 'error',
-        'error': 'STATE_CHANGE_FAILED',
-        'message':
-            stateResponse['message']?.toString() ??
-            'Inventario contabilizado pero falló el cambio de estado.',
-        'id_operacion': idOperacion,
-        'detalle_contabilizacion': contabResult['detalle'],
-        'exitosas': exitosas,
-        'omitidas': omitidas,
-        'fallidas': 0,
-        'total_lineas': totalLineas,
-      };
-    }
-
+    // La RPC devolvió algo que no es un mapa JSON: la operación no se cierra.
     return {
-      'success': true,
-      'status': 'success',
+      'success': false,
+      'status': 'error',
+      'error': 'INVENTORY_RESPONSE_INVALID',
       'message':
-          contabResult['message']?.toString() ??
-          'Recepción completada e inventario contabilizado',
+          'La RPC fn_completar_recepcion_operacion devolvió una respuesta '
+          'inesperada. La operación NO fue cerrada.',
       'id_operacion': idOperacion,
-      'detalle_contabilizacion': contabResult['detalle'],
-      'exitosas': exitosas,
-      'omitidas': omitidas,
-      'fallidas': 0,
-      'total_lineas': totalLineas,
     };
   }
 

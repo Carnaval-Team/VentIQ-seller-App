@@ -28,6 +28,7 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
   bool _isLoading = true;
   String _filtroTexto = '';
   bool _showingTestData = false;
+  String? _errorCarga;
   bool _canViewGanancias = false;
   // ← NUEVAS VARIABLES PARA MONEDAS
   String _selectedCurrency = 'CUP';
@@ -93,10 +94,15 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
       print('✅ Productos elaborados cargados: ${productos.length}');
 
       if (productos.isEmpty) {
-        print('⚠️ No se encontraron productos elaborados en la base de datos');
-        print('💡 Verifica que existan productos con es_elaborado = true');
-        print('💡 Creando datos de prueba temporales...');
-        _createTestData();
+        // Sin platos elaborados la pantalla queda vacía: inventar productos
+        // "PRUEBA" con precios fabricados era peor que no mostrar nada.
+        setState(() {
+          _productos = const [];
+          _showingTestData = false;
+          _errorCarga =
+              'No hay productos elaborados. Marca un producto como Elaborado '
+              'para ver su costo de producción.';
+        });
       } else {
         print('📋 Primeros productos elaborados encontrados:');
         for (
@@ -141,12 +147,14 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
       }
     } catch (e) {
       print('❌ Error cargando productos elaborados: $e');
-      print('💡 Creando datos de prueba debido al error...');
-      _createTestData();
-      // Mostrar error al usuario
       if (mounted) {
+        setState(() {
+          _productos = const [];
+          _showingTestData = false;
+          _errorCarga = 'No se pudieron cargar los productos elaborados: $e';
+        });
         _showErrorSnackBar(
-          'Error cargando productos elaborados: $e. Mostrando datos de prueba.',
+          'Error cargando productos elaborados: $e',
         );
       }
     }
@@ -362,9 +370,50 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
     );
   }
 
+  Widget _estadoVacio() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.restaurant_menu, size: 40, color: Color(0xFF9CA3AF)),
+            const SizedBox(height: 12),
+            const Text(
+              'Sin costos de producción',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _errorCarga ?? 'No hay productos elaborados en la tienda.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () {
+                setState(() {
+                  _isLoading = true;
+                  _errorCarga = null;
+                });
+                _loadProductosElaborados();
+              },
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Reintentar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildResumenTab() {
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_productos.isEmpty && _errorCarga != null) {
+      return _estadoVacio();
     }
 
     return SingleChildScrollView(
@@ -575,6 +624,10 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
   Widget _buildProductoTab() {
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_productos.isEmpty && _errorCarga != null) {
+      return _estadoVacio();
     }
 
     final productosFiltrados =
@@ -1387,6 +1440,10 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
       return const Center(child: CircularProgressIndicator());
     }
 
+    if (_productos.isEmpty && _errorCarga != null) {
+      return _estadoVacio();
+    }
+
     return ProfitGate(
       title: 'Análisis de rentabilidad restringido',
       child: SingleChildScrollView(
@@ -1863,46 +1920,6 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
   void _showErrorSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.red),
-    );
-  }
-
-  void _createTestData() {
-    final testProductos = [
-      {
-        'id': 1,
-        'nombre': 'Pizza Margherita (PRUEBA)',
-        'descripcion': 'Pizza clásica con tomate, mozzarella y albahaca',
-        'precio_venta': 15.99,
-        'es_activo': true,
-        'created_at': DateTime.now(),
-        'recetas': [],
-      },
-      {
-        'id': 2,
-        'nombre': 'Hamburguesa Clásica (PRUEBA)',
-        'descripcion': 'Hamburguesa con carne, lechuga, tomate y queso',
-        'precio_venta': 12.50,
-        'es_activo': true,
-        'created_at': DateTime.now(),
-        'recetas': [],
-      },
-      {
-        'id': 3,
-        'nombre': 'Ensalada César (PRUEBA)',
-        'descripcion': 'Ensalada fresca con pollo, crutones y aderezo césar',
-        'precio_venta': 9.99,
-        'es_activo': true,
-        'created_at': DateTime.now(),
-        'recetas': [],
-      },
-    ];
-
-    setState(() {
-      _productos = testProductos;
-      _showingTestData = true;
-    });
-    print(
-      '✅ Datos de prueba creados: ${testProductos.length} productos elaborados',
     );
   }
 

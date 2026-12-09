@@ -67,16 +67,6 @@ class CRMMenuWidget extends StatelessWidget {
             ],
           ),
         ),
-        const PopupMenuItem(
-          value: 'opportunities',
-          child: Row(
-            children: [
-              Icon(Icons.trending_up, color: AppColors.primary),
-              SizedBox(width: 12),
-              Text('Oportunidades'),
-            ],
-          ),
-        ),
         const PopupMenuDivider(),
         const PopupMenuItem(
           value: 'analytics',
@@ -128,19 +118,17 @@ class CRMMenuWidget extends StatelessWidget {
         NavigationGuard.navigateWithPermission(context, '/relationships');
         break;
       case 'interactions':
-        NavigationGuard.navigateWithPermission(context, '/crm-interactions');
-        break;
-      case 'opportunities':
-        NavigationGuard.navigateWithPermission(context, '/crm-opportunities');
+        // El historial real vive en la pantalla de interacciones de clientes.
+        NavigationGuard.navigateWithPermission(context, '/interacciones-clientes');
         break;
       case 'analytics':
         NavigationGuard.navigateWithPermission(context, '/crm-analytics');
         break;
       case 'reports':
-        NavigationGuard.navigateWithPermission(context, '/crm-reports');
+        NavigationGuard.navigateWithPermission(context, '/reportes');
         break;
       case 'settings':
-        NavigationGuard.navigateWithPermission(context, '/crm-settings');
+        NavigationGuard.navigateWithPermission(context, '/settings');
         break;
       default:
         // Mostrar mensaje de funcionalidad próximamente

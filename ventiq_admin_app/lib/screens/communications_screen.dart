@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../config/app_colors.dart';
+import '../services/marketing_service.dart';
+import '../services/store_selector_service.dart';
+import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 
+/// Comunicaciones a clientes.
+///
+/// Antes era una lista literal de cinco correos inventados con aperturas y
+/// clics que ninguna tabla guarda. Ahora lee `fn_listar_comunicaciones` y crea
+/// de verdad con `fn_insertar_comunicacion`; las métricas que no existen
+/// (aperturas, clics) no se muestran.
 class CommunicationsScreen extends StatefulWidget {
   const CommunicationsScreen({super.key});
 
@@ -12,75 +22,40 @@ class CommunicationsScreen extends StatefulWidget {
 }
 
 class _CommunicationsScreenState extends State<CommunicationsScreen> {
-  // Mock data basado en app_mkt_comunicaciones
-  final List<Map<String, dynamic>> _communications = [
-    {
-      'id': 1,
-      'asunto': 'Oferta especial Black Friday',
-      'mensaje': 'No te pierdas nuestras increíbles ofertas del Black Friday. Descuentos de hasta 70% en productos seleccionados.',
-      'fecha_programada': DateTime(2024, 11, 24, 9, 0),
-      'fecha_enviada': DateTime(2024, 11, 24, 9, 15),
-      'estado': 'enviada',
-      'tipo_comunicacion': 'email',
-      'destinatarios': 12500,
-      'aperturas': 4275,
-      'clicks': 1089,
-      'segmento_objetivo': 'Todos los clientes',
-    },
-    {
-      'id': 2,
-      'asunto': 'Bienvenida nuevos productos',
-      'mensaje': 'Te presentamos nuestra nueva colección de verano. Productos frescos y modernos para esta temporada.',
-      'fecha_programada': DateTime(2024, 12, 1, 10, 0),
-      'fecha_enviada': null,
-      'estado': 'programada',
-      'tipo_comunicacion': 'email',
-      'destinatarios': 8900,
-      'aperturas': 0,
-      'clicks': 0,
-      'segmento_objetivo': 'Clientes activos',
-    },
-    {
-      'id': 3,
-      'asunto': 'Recordatorio carrito abandonado',
-      'mensaje': 'Tienes productos esperándote en tu carrito. Completa tu compra y recibe envío gratis.',
-      'fecha_programada': DateTime(2024, 11, 20, 15, 30),
-      'fecha_enviada': DateTime(2024, 11, 20, 15, 35),
-      'estado': 'enviada',
-      'tipo_comunicacion': 'email',
-      'destinatarios': 2340,
-      'aperturas': 892,
-      'clicks': 234,
-      'segmento_objetivo': 'Carrito abandonado',
-    },
-    {
-      'id': 4,
-      'asunto': 'Felicitaciones navideñas',
-      'mensaje': 'Te deseamos una feliz navidad y un próspero año nuevo. Gracias por ser parte de nuestra familia.',
-      'fecha_programada': DateTime(2024, 12, 24, 8, 0),
-      'fecha_enviada': null,
-      'estado': 'borrador',
-      'tipo_comunicacion': 'email',
-      'destinatarios': 15600,
-      'aperturas': 0,
-      'clicks': 0,
-      'segmento_objetivo': 'Todos los clientes',
-    },
-    {
-      'id': 5,
-      'asunto': 'Promoción flash - 24 horas',
-      'mensaje': 'Solo por 24 horas: 50% de descuento en productos seleccionados. ¡No te lo pierdas!',
-      'fecha_programada': DateTime(2024, 11, 15, 12, 0),
-      'fecha_enviada': DateTime(2024, 11, 15, 12, 5),
-      'estado': 'enviada',
-      'tipo_comunicacion': 'sms',
-      'destinatarios': 5600,
-      'aperturas': 4200,
-      'clicks': 1680,
-      'segmento_objetivo': 'Clientes premium',
-    },
-  ];
+  final MarketingService _marketing = MarketingService();
+  final NumberFormat _numero = NumberFormat.decimalPattern('es');
 
+  List<Map<String, dynamic>> _comunicaciones = const [];
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final filas = await _marketing.listCommunications();
+      if (!mounted) return;
+      setState(() {
+        _comunicaciones = filas;
+        _cargando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _comunicaciones = const [];
+        _cargando = false;
+        _error = 'No se pudieron cargar las comunicaciones: $e';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,514 +69,383 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
           MarketingMenuWidget(),
         ],
       ),
-      body: Column(
-        children: [
-          _buildStatsCards(),
-          Expanded(
-            child: _buildCommunicationsList(),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showCreateCommunicationDialog(),
-        backgroundColor: AppColors.primary,
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
-    );
-  }
-
-  Widget _buildStatsCards() {
-    final totalSent = _communications.where((c) => c['estado'] == 'enviada').length;
-    final totalScheduled = _communications.where((c) => c['estado'] == 'programada').length;
-    final totalRecipients = _communications.fold<int>(0, (sum, c) => sum + (c['destinatarios'] as int));
-    final totalOpens = _communications.fold<int>(0, (sum, c) => sum + (c['aperturas'] as int));
-    final openRate = totalRecipients > 0 ? (totalOpens / totalRecipients * 100).round() : 0;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildStatCard(
-              'Enviadas',
-              totalSent.toString(),
-              Icons.send,
-              Colors.green,
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: AdminContenido(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AdminPageHeader(
+                  title: 'Comunicaciones',
+                  subtitle: 'Mensajes enviados y programados a los clientes',
+                  actions: [
+                    OutlinedButton.icon(
+                      onPressed: _cargando ? null : _cargar,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Actualizar'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _abrirAlta,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Nueva comunicación'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (_error != null) ...[
+                  _BannerError(mensaje: _error!, onReintentar: _cargar),
+                  const SizedBox(height: 16),
+                ],
+                _buildKpis(),
+                const SizedBox(height: 16),
+                PanelSeccion(
+                  title: 'Comunicaciones',
+                  subtitle: '${_comunicaciones.length} en la tienda',
+                  child: _cargando
+                      ? const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      : _comunicaciones.isEmpty
+                          ? const EstadoVacio(
+                              icon: Icons.mark_email_unread_outlined,
+                              title: 'Sin comunicaciones todavía',
+                              message:
+                                  'Crea la primera y aparecerá aquí con su estado y destinatarios.',
+                            )
+                          : Column(
+                              children: [
+                                for (var i = 0;
+                                    i < _comunicaciones.length;
+                                    i++) ...[
+                                  if (i > 0) const Divider(height: 1),
+                                  _FilaComunicacion(
+                                    datos: _comunicaciones[i],
+                                    numero: _numero,
+                                  ),
+                                ],
+                              ],
+                            ),
+                ),
+                const SizedBox(height: 24),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildStatCard(
-              'Programadas',
-              totalScheduled.toString(),
-              Icons.schedule,
-              Colors.orange,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildStatCard(
-              'Destinatarios',
-              NumberFormat('#,###').format(totalRecipients),
-              Icons.people,
-              Colors.blue,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildStatCard(
-              'Tasa Apertura',
-              '$openRate%',
-              Icons.open_in_new,
-              Colors.purple,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatCard(String title, String value, IconData icon, Color color) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            Text(
-              title,
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-            ),
-          ],
         ),
       ),
     );
   }
 
-  Widget _buildCommunicationsList() {
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: _communications.length,
-      itemBuilder: (context, index) {
-        final communication = _communications[index];
-        return _buildCommunicationCard(communication);
+  Widget _buildKpis() {
+    int enviadas = 0;
+    int programadas = 0;
+    int borradores = 0;
+    int destinatarios = 0;
+    for (final c in _comunicaciones) {
+      switch (c['estado']) {
+        case 2:
+          enviadas++;
+        case 3:
+          programadas++;
+        case 1:
+          borradores++;
+      }
+      destinatarios += (c['destinatarios_total'] as num?)?.toInt() ?? 0;
+    }
+
+    final tarjetas = [
+      KpiCard(
+        label: 'Enviadas',
+        value: enviadas.toString(),
+        note: 'Con fecha de envío',
+        accent: AppColors.success,
+        icon: Icons.send_outlined,
+      ),
+      KpiCard(
+        label: 'Programadas',
+        value: programadas.toString(),
+        note: 'Pendientes de envío',
+        accent: AppColors.info,
+        icon: Icons.schedule_outlined,
+      ),
+      KpiCard(
+        label: 'Borradores',
+        value: borradores.toString(),
+        note: 'Sin programar',
+        accent: AppColors.textSecondary,
+        icon: Icons.edit_note_outlined,
+      ),
+      KpiCard(
+        label: 'Destinatarios',
+        value: _numero.format(destinatarios),
+        note: 'Suma de las comunicaciones',
+        accent: AppColors.warning,
+        icon: Icons.people_outline,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columnas = constraints.maxWidth >= 900 ? 4 : 2;
+        final ancho = (constraints.maxWidth - (columnas - 1) * 12) / columnas;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final t in tarjetas) SizedBox(width: ancho, child: t),
+          ],
+        );
       },
     );
   }
 
-  Widget _buildCommunicationCard(Map<String, dynamic> communication) {
-    final estado = communication['estado'] as String;
-    final tipo = communication['tipo_comunicacion'] as String;
-    final fechaProgramada = communication['fecha_programada'] as DateTime;
-    final fechaEnviada = communication['fecha_enviada'] as DateTime?;
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  Future<void> _abrirAlta() async {
+    final asunto = TextEditingController();
+    final contenido = TextEditingController();
+    DateTime? programada;
+    final guardado = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: const Text('Nueva comunicación'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        communication['asunto'],
+                TextField(
+                  controller: asunto,
+                  decoration: const InputDecoration(labelText: 'Asunto'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: contenido,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration: const InputDecoration(labelText: 'Mensaje'),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        programada == null
+                            ? 'Sin programar (borrador)'
+                            : 'Programada: ${DateFormat('dd/MM/yyyy HH:mm').format(programada!)}',
                         style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
+                            fontSize: 12, color: AppColors.textSecondary),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        communication['mensaje'],
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey[600],
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                _buildStatusChip(estado),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _buildInfoChip(
-                  _getTypeIcon(tipo),
-                  tipo.toUpperCase(),
-                  _getTypeColor(tipo),
-                ),
-                const SizedBox(width: 8),
-                _buildInfoChip(
-                  Icons.group,
-                  communication['segmento_objetivo'],
-                  Colors.blue,
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final fecha = await showDatePicker(
+                          context: context,
+                          initialDate: DateTime.now(),
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now()
+                              .add(const Duration(days: 365)),
+                        );
+                        if (fecha != null) {
+                          setDialog(() => programada = fecha);
+                        }
+                      },
+                      child: const Text('Elegir fecha'),
+                    ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Programada: ${DateFormat('dd/MM/yyyy HH:mm').format(fechaProgramada)}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                      if (fechaEnviada != null)
-                        Text(
-                          'Enviada: ${DateFormat('dd/MM/yyyy HH:mm').format(fechaEnviada)}',
-                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                        ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Destinatarios: ${NumberFormat('#,###').format(communication['destinatarios'])}',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-                if (estado == 'enviada')
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        'Aperturas: ${NumberFormat('#,###').format(communication['aperturas'])}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                      Text(
-                        'Clicks: ${NumberFormat('#,###').format(communication['clicks'])}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                      Text(
-                        'CTR: ${communication['destinatarios'] > 0 ? (communication['clicks'] / communication['destinatarios'] * 100).toStringAsFixed(1) : '0'}%',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green),
-                      ),
-                    ],
-                  ),
-              ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
             ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (estado == 'borrador')
-                  TextButton.icon(
-                    onPressed: () => _editCommunication(communication),
-                    icon: const Icon(Icons.edit, size: 16),
-                    label: const Text('Editar'),
-                  ),
-                if (estado == 'programada')
-                  TextButton.icon(
-                    onPressed: () => _cancelCommunication(communication),
-                    icon: const Icon(Icons.cancel, size: 16),
-                    label: const Text('Cancelar'),
-                  ),
-                TextButton.icon(
-                  onPressed: () => _showCommunicationDetails(communication),
-                  icon: const Icon(Icons.visibility, size: 16),
-                  label: const Text('Ver detalles'),
-                ),
-                if (estado == 'enviada')
-                  TextButton.icon(
-                    onPressed: () => _showAnalytics(communication),
-                    icon: const Icon(Icons.analytics, size: 16),
-                    label: const Text('Analíticas'),
-                  ),
-              ],
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Crear'),
             ),
           ],
         ),
       ),
     );
-  }
 
-  Widget _buildStatusChip(String estado) {
-    Color color;
-    String text;
-    IconData icon;
-
-    switch (estado) {
-      case 'enviada':
-        color = Colors.green;
-        text = 'Enviada';
-        icon = Icons.check_circle;
-        break;
-      case 'programada':
-        color = Colors.orange;
-        text = 'Programada';
-        icon = Icons.schedule;
-        break;
-      case 'borrador':
-        color = Colors.grey;
-        text = 'Borrador';
-        icon = Icons.edit;
-        break;
-      default:
-        color = Colors.grey;
-        text = 'Desconocido';
-        icon = Icons.help;
+    if (guardado != true) return;
+    if (asunto.text.trim().isEmpty || contenido.text.trim().isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Asunto y mensaje son obligatorios')),
+      );
+      return;
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(
-            text,
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoChip(IconData icon, String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(
-            text,
-            style: TextStyle(fontSize: 12, color: color),
-          ),
-        ],
-      ),
-    );
-  }
-
-  IconData _getTypeIcon(String type) {
-    switch (type) {
-      case 'email':
-        return Icons.email;
-      case 'sms':
-        return Icons.sms;
-      case 'push':
-        return Icons.notifications;
-      case 'whatsapp':
-        return Icons.chat;
-      default:
-        return Icons.message;
+    try {
+      await _marketing.createCommunication(
+        storeId: _tiendaSeleccionada(),
+        asunto: asunto.text.trim(),
+        contenido: contenido.text.trim(),
+        fechaProgramada: programada,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Comunicación creada')),
+      );
+      await _cargar();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo crear: $e')),
+      );
     }
   }
 
-  Color _getTypeColor(String type) {
-    switch (type) {
-      case 'email':
-        return Colors.blue;
-      case 'sms':
-        return Colors.green;
-      case 'push':
-        return Colors.orange;
-      case 'whatsapp':
-        return Colors.teal;
-      default:
-        return Colors.grey;
+  int _tiendaSeleccionada() {
+    final id = StoreSelectorService().getSelectedStoreId();
+    if (id == null) {
+      throw StateError('No hay tienda seleccionada');
     }
+    return id;
   }
+}
 
-  void _showCreateCommunicationDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Nueva Comunicación'),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Asunto',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Mensaje',
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 4,
-              ),
-              SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Fecha y hora programada',
-                  border: OutlineInputBorder(),
-                  suffixIcon: Icon(Icons.calendar_today),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Comunicación creada exitosamente'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Crear'),
-          ),
-        ],
-      ),
-    );
-  }
+class _FilaComunicacion extends StatelessWidget {
+  const _FilaComunicacion({required this.datos, required this.numero});
 
-  void _showCommunicationDetails(Map<String, dynamic> communication) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(communication['asunto']),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Mensaje:', style: TextStyle(fontWeight: FontWeight.bold)),
-              Text(communication['mensaje']),
-              const SizedBox(height: 12),
-              Text('Tipo: ${communication['tipo_comunicacion'].toString().toUpperCase()}'),
-              const SizedBox(height: 8),
-              Text('Segmento: ${communication['segmento_objetivo']}'),
-              const SizedBox(height: 8),
-              Text('Estado: ${communication['estado']}'),
-              const SizedBox(height: 8),
-              Text('Programada: ${DateFormat('dd/MM/yyyy HH:mm').format(communication['fecha_programada'])}'),
-              if (communication['fecha_enviada'] != null) ...[
-                const SizedBox(height: 8),
-                Text('Enviada: ${DateFormat('dd/MM/yyyy HH:mm').format(communication['fecha_enviada'])}'),
-              ],
-              const SizedBox(height: 8),
-              Text('Destinatarios: ${NumberFormat('#,###').format(communication['destinatarios'])}'),
-              if (communication['estado'] == 'enviada') ...[
-                const SizedBox(height: 8),
-                Text('Aperturas: ${NumberFormat('#,###').format(communication['aperturas'])}'),
-                const SizedBox(height: 8),
-                Text('Clicks: ${NumberFormat('#,###').format(communication['clicks'])}'),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cerrar'),
-          ),
-        ],
-      ),
-    );
-  }
+  final Map<String, dynamic> datos;
+  final NumberFormat numero;
 
-  void _editCommunication(Map<String, dynamic> communication) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Función de edición en desarrollo'),
-        backgroundColor: Colors.orange,
-      ),
-    );
-  }
+  @override
+  Widget build(BuildContext context) {
+    final estado = _estado();
+    final fecha = _fecha();
+    final destinatarios = (datos['destinatarios_total'] as num?)?.toInt() ?? 0;
 
-  void _cancelCommunication(Map<String, dynamic> communication) {
-    setState(() {
-      communication['estado'] = 'borrador';
-    });
-    
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Comunicación cancelada exitosamente'),
-        backgroundColor: Colors.green,
-      ),
-    );
-  }
-
-  void _showAnalytics(Map<String, dynamic> communication) {
-    final openRate = communication['destinatarios'] > 0 
-        ? (communication['aperturas'] / communication['destinatarios'] * 100).toStringAsFixed(1)
-        : '0';
-    final clickRate = communication['destinatarios'] > 0 
-        ? (communication['clicks'] / communication['destinatarios'] * 100).toStringAsFixed(1)
-        : '0';
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Analíticas de Comunicación'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildAnalyticRow('Destinatarios', NumberFormat('#,###').format(communication['destinatarios'])),
-            _buildAnalyticRow('Aperturas', NumberFormat('#,###').format(communication['aperturas'])),
-            _buildAnalyticRow('Tasa de apertura', '$openRate%'),
-            _buildAnalyticRow('Clicks', NumberFormat('#,###').format(communication['clicks'])),
-            _buildAnalyticRow('Tasa de click', '$clickRate%'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cerrar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAnalyticRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: estado.color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(Icons.mail_outline, size: 17, color: estado.color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  (datos['asunto'] ?? 'Sin asunto').toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF1F2937),
+                  ),
+                ),
+                Text(
+                  [
+                    if (fecha != null) fecha,
+                    (datos['tipo_campana'] ?? 'General').toString(),
+                    if (destinatarios > 0)
+                      '${numero.format(destinatarios)} destinatarios',
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 11, color: Color(0xFF6B7280)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: estado.color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              estado.texto,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: estado.color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  ({String texto, Color color}) _estado() {
+    switch (datos['estado']) {
+      case 2:
+        return (texto: 'Enviado', color: const Color(0xFF10B981));
+      case 3:
+        return (texto: 'Programado', color: const Color(0xFF4A90E2));
+      case 4:
+        return (texto: 'Cancelado', color: const Color(0xFFFF6B35));
+      default:
+        return (texto: 'Borrador', color: const Color(0xFF6B7280));
+    }
+  }
+
+  String? _fecha() {
+    final raw =
+        datos['fecha_envio'] ?? datos['fecha_programada'] ?? datos['created_at'];
+    if (raw == null) return null;
+    final fecha = DateTime.tryParse(raw.toString());
+    return fecha == null
+        ? null
+        : DateFormat('dd/MM/yyyy HH:mm').format(fecha.toLocal());
+  }
+}
+
+class _BannerError extends StatelessWidget {
+  const _BannerError({required this.mensaje, required this.onReintentar});
+
+  final String mensaje;
+  final VoidCallback onReintentar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(10),
+        border:
+            Border.all(color: const Color(0xFFFF6B35).withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              size: 18, color: Color(0xFFFF6B35)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              mensaje,
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF7C2D12)),
+            ),
+          ),
+          TextButton(
+            onPressed: onReintentar,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('Reintentar'),
+          ),
         ],
       ),
     );
