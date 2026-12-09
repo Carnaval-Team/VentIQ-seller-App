@@ -103,7 +103,7 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
 
   Future<void> _cargarMoneda() async {
     try {
-      final estado = await PoliticaMonedaStore.leer();
+      final estado = await PoliticaMonedaStore.leerActualizada();
       if (!mounted) return;
       setState(() => _monedaPorProducto = estado.modoActivo);
     } catch (_) {}

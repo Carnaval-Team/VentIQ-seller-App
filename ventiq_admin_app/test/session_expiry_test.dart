@@ -48,19 +48,43 @@ void main() {
     );
   });
 
-  test('no alarga un token que el SDK todavía considera vigente', () {
-    final now = DateTime.now().toUtc();
+  test('no alarga un token cuyo reloj ya coincide con la vida real', () {
+    final deviceNow = DateTime.now();
+    final issuedAt = deviceNow.toUtc();
     final session = Session.fromJson(
       _sessionData(
-        now.add(const Duration(minutes: 30)),
-        issuedAt: now,
+        issuedAt.add(const Duration(minutes: 30)),
+        issuedAt: issuedAt,
       ),
     )!;
     final before = session.expiresAt;
 
     expect(session.isExpired, isFalse);
-    expect(alignFreshSessionClock(session), isFalse);
+    expect(alignFreshSessionClock(session, deviceNow: deviceNow), isFalse);
     expect(session.expiresAt, before);
+  });
+
+  test('35 s locales no cuentan como vencido, pero gotrue igual refrescaría', () {
+    final deviceNow = DateTime.now();
+    final issuedAt = deviceNow.toUtc().subtract(
+      const Duration(minutes: 59, seconds: 25),
+    );
+    final session = Session.fromJson(
+      _sessionData(
+        issuedAt.add(const Duration(hours: 1)),
+        issuedAt: issuedAt,
+      ),
+    )!;
+
+    expect(session.isExpired, isFalse);
+
+    expect(alignFreshSessionClock(session, deviceNow: deviceNow), isTrue);
+
+    expect(session.isExpired, isFalse);
+    expect(
+      session.expiresAt,
+      deviceNow.add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000,
+    );
   });
 
   test('un JWT sin vida útil no se reescribe', () {

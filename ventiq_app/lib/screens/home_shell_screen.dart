@@ -242,7 +242,7 @@ class _HomeShellScreenState extends State<HomeShellScreen>
   Future<void> _cargarMonedaVenta() async {
     try {
       await MonedaVentaService.cargarDesdeTienda();
-      final estado = await PoliticaMonedaStore.leer();
+      final estado = await PoliticaMonedaStore.leerActualizada();
       MonedaVentaService.usarSeleccionPorLinea(estado.modoActivo);
     } catch (e) {
       debugPrint('⚠️ No se pudo cargar la moneda de venta: $e');

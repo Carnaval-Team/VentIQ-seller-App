@@ -12,10 +12,10 @@ import '../services/user_preferences_service.dart';
 
 /// Diálogo "Crear liquidación" del Fondo de Inversión.
 ///
-/// Paso 1: hacia dónde va cada concepto (venta, inversión y ganancia).
-/// Paso 2: a qué cuenta o efectivo va la inversión de cada inversor.
-/// Paso 3: a dónde va la ganancia. Si una parte entra al fondo, ahí se
-/// define el porcentaje y el monto de cada inversor.
+/// Paso 1: cada inversor, su parte, y si extrae inversión o manda ganancia al fondo.
+/// Paso 2: la cuenta del fondo que recibe lo que no se extrae.
+/// Paso 3: cómo se reparte la ganancia de esta liquidación y si cada quien
+/// la extrae o la deposita en su cuenta.
 class FdiLiquidacionDialog extends StatefulWidget {
   final DateTime desde;
   final DateTime hasta;
@@ -62,6 +62,9 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
   final Map<int, bool> _saldarPendiente = {};
   final Map<String, _ConversionFaltante> _conversiones = {};
   final Map<String, TextEditingController> _extraerCtrl = {};
+  final Set<String> _extraerMarcados = {};
+  final Set<String> _extraerMoneda = {};
+  final Set<String> _fondoMarcados = {};
   final Map<String, _ParteFondo> _fondoPartes = {};
   final Map<String, double> _fondoTotal = {};
   late final String _idemKey;
@@ -242,11 +245,16 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
         _inicializarRepartos();
         _aplicarRepartosAMedios();
         _prefijarCuentas();
-        _loading = false;
       });
-      await _cargarCapital(idTienda);
-      await _cargarAportes(idTienda);
-      await _cargarLiquidadas(idTienda);
+      // Capital, aportes y lo ya liquidado también se piden al abrir.
+      // El diálogo sigue en carga hasta que las tres respondan.
+      await Future.wait([
+        _cargarCapital(idTienda),
+        _cargarAportes(idTienda),
+        _cargarLiquidadas(idTienda),
+      ]);
+      if (!mounted) return;
+      setState(() => _loading = false);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1048,6 +1056,17 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final base = Theme.of(context);
+    return Theme(
+      data: base.copyWith(
+        textTheme: base.textTheme.apply(fontSizeDelta: 2),
+        primaryTextTheme: base.primaryTextTheme.apply(fontSizeDelta: 2),
+      ),
+      child: Builder(builder: _buildDialogo),
+    );
+  }
+
+  Widget _buildDialogo(BuildContext context) {
     final periodo =
         '${DateFormat('dd/MM/yyyy').format(widget.desde)} - '
         '${DateFormat('dd/MM/yyyy').format(widget.hasta)}';
@@ -1060,7 +1079,16 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
         child: _loading
             ? const Padding(
                 padding: EdgeInsets.all(40),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 16),
+                      Text('Cargando…'),
+                    ],
+                  ),
+                ),
               )
             : _error != null && _ventas == null
             ? Column(
@@ -1109,109 +1137,67 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
     );
   }
 
-  Widget _destinoDeInversor({
-    required bool inversion,
-  }) {
-    final inversores = <int, String>{};
-    if (inversion) {
-      for (final fila in _capital) {
-        inversores[(fila['id_inversor'] as num).toInt()] =
-            (fila['nombre'] ?? 'Inversor').toString();
-      }
-    } else {
-      for (final fila in _capital) {
-        inversores[(fila['id_inversor'] as num).toInt()] =
-            (fila['nombre'] ?? 'Inversor').toString();
-      }
-      for (final fila in _pendiente) {
-        inversores.putIfAbsent(
-          (fila['id_inversor'] as num).toInt(),
-          () => (fila['inversor'] ?? 'Inversor').toString(),
-        );
-      }
-    }
-    if (inversion && _capital.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    if (!inversion && inversores.isEmpty && _pendiente.isEmpty) {
-      return const SizedBox.shrink();
-    }
+  Widget _destinoGananciaLiquidacion() {
+    if (_inversores.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (inversion) ...[
-          if (_capital.isEmpty)
-            const Text('Estas ventas no devuelven capital de inversores.')
-          else
-            for (final fila in _capital)
-              _importe(
-                '${fila['nombre']} · ${fila['cantidad']} uds',
-                '${fila['monto']} ${fila['moneda']}',
-                color: AppColors.textPrimary,
-              ),
-        ] else
-          for (final fila in _pendiente)
-            _importe(
-              'Pendiente de ${fila['inversor'] ?? 'inversor'}',
-              '${fila['pendiente']} ${fila['moneda']}',
-              destacado: true,
-            ),
-        for (final entry in inversores.entries) ...[
-          const SizedBox(height: 8),
-          Text(entry.value, style: Theme.of(context).textTheme.titleSmall),
-          if (inversion)
-            DropdownButtonFormField<String>(
-              initialValue: _destinoCapital[entry.key] ?? 'efectivo',
-              decoration: const InputDecoration(
-                labelText: 'Inversión',
-                isDense: true,
-              ),
-              items: const [
-                DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
-                DropdownMenuItem(
-                  value: 'cuenta',
-                  child: Text('Abonar a su cuenta'),
-                ),
-              ],
-              onChanged: (v) => setState(
-                () => _destinoCapital[entry.key] = v ?? 'efectivo',
-              ),
-            )
-          else
-            DropdownButtonFormField<String>(
-              initialValue: _destinoGanancia[entry.key] ?? 'efectivo',
-              decoration: const InputDecoration(
-                labelText: 'Ganancia y pendiente',
-                isDense: true,
-              ),
-              items: const [
-                DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
-                DropdownMenuItem(
-                  value: 'cuenta',
-                  child: Text('Abonar a su cuenta'),
-                ),
-              ],
-              onChanged: (v) => setState(() {
-                _destinoGanancia[entry.key] = v ?? 'efectivo';
-                if (v == 'cuenta') _saldarPendiente[entry.key] = true;
-              }),
-            ),
-          if (!inversion &&
-              (_destinoGanancia[entry.key] ?? 'efectivo') == 'cuenta')
-            DropdownButtonFormField<int>(
-              initialValue: _cuentaCapital[entry.key],
-              decoration: const InputDecoration(
-                labelText: 'Cuenta',
-                isDense: true,
-              ),
-              items: [
-                for (final c in _cuentas.where((c) => c.idInversor == entry.key))
-                  DropdownMenuItem(value: c.id, child: Text(c.nombre)),
-              ],
-              onChanged: (v) => setState(() => _cuentaCapital[entry.key] = v),
-            ),
-        ],
+        _titulo('A dónde va su parte'),
+        Text(
+          'Extracción entrega el dinero ahora. '
+          'Depósito al fondo lo deja en la cuenta de ese inversor.',
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 12),
+        for (var i = 0; i < _inversores.length; i++)
+          _filaDestinoGanancia(_inversores[i], i),
       ],
+    );
+  }
+
+  Widget _filaDestinoGanancia(Map<String, dynamic> inv, int index) {
+    final id = (inv['id'] as num).toInt();
+    final nombre = inv['nombre']?.toString() ?? 'Inversor';
+    final destino = _destinoGanancia[id] ?? 'efectivo';
+    final partes = _porMoneda((m) => _montoInversor(m, index));
+    final montos = partes.entries
+        .where((e) => e.value > 0)
+        .map((e) => '${_fmt.format(e.value)} ${e.key}')
+        .join(' · ');
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(nombre, style: theme.textTheme.titleSmall),
+          if (montos.isNotEmpty)
+            Text(
+              montos,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: 'efectivo', label: Text('Extracción')),
+              ButtonSegment(value: 'cuenta', label: Text('Depósito al fondo')),
+            ],
+            selected: {destino},
+            onSelectionChanged: _confirming
+                ? null
+                : (next) => setState(() => _destinoGanancia[id] = next.first),
+          ),
+          if (destino == 'cuenta') ...[
+            const SizedBox(height: 8),
+            _selectorCuentaFondo(id, nombre),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1279,7 +1265,8 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
               style: theme.textTheme.titleLarge?.copyWith(
                 color: color,
                 fontWeight: FontWeight.w700,
-                fontSize: 20,
+                fontSize: 22,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
@@ -1315,55 +1302,6 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
         });
       },
       validator: (_) => null,
-    );
-  }
-
-  Widget _desgloseBajoMonto({
-    required String labelA,
-    required String labelB,
-    required double total,
-    required String moneda,
-    required TextEditingController ctrlA,
-    required TextEditingController ctrlB,
-    required void Function({required bool desdeA}) onEdit,
-    required bool valido,
-  }) {
-    final theme = Theme.of(context);
-    final suma =
-        (_RepartoMoneda.parse(ctrlA.text) ?? 0) +
-        (_RepartoMoneda.parse(ctrlB.text) ?? 0);
-    return Padding(
-      padding: const EdgeInsets.only(left: 12, bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _campoReparto(
-            label: labelA,
-            controller: ctrlA,
-            moneda: moneda,
-            onEdited: () => onEdit(desdeA: true),
-          ),
-          const SizedBox(height: 8),
-          _campoReparto(
-            label: labelB,
-            controller: ctrlB,
-            moneda: moneda,
-            onEdited: () => onEdit(desdeA: false),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            valido
-                ? 'Suma: ${_fmt.format(suma)} $moneda ✓'
-                : 'Suma: ${_fmt.format(suma)} $moneda — debe ser ${_fmt.format(total)}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: valido
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.error,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1414,68 +1352,245 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
     return null;
   }
 
-  Widget _filasInversion(List<_TramoInversion> tramos) {
-    final ids = <int>[];
-    for (final tramo in tramos) {
-      if (!ids.contains(tramo.idInversor)) ids.add(tramo.idInversor);
+  void _marcarExtraer(_TramoInversion tramo, bool on) {
+    final key = '${tramo.idInversor}|${tramo.moneda}';
+    if (on) {
+      _extraerMarcados.add(key);
+    } else {
+      _extraerMarcados.remove(key);
+      _ctrlExtraer(tramo).text = '0.00';
     }
+    _syncDestinoExtraccion(tramo.idInversor);
+    _volcarExtraccion(tramo.moneda);
+  }
+
+  void _marcarExtraccionMoneda(String moneda, bool on) {
+    final r = _repartos[moneda];
+    if (r == null) return;
+    if (on) {
+      _extraerMoneda.add(moneda);
+    } else {
+      _extraerMoneda.remove(moneda);
+      r.inversionLiquidacionCtrl.text = '0.00';
+      r.inversionCuentaCtrl.text = r.inversionTotal.toStringAsFixed(2);
+    }
+    _aplicarRepartosAMedios();
+  }
+
+  void _marcarFondo(String moneda, bool on) {
+    final r = _repartos[moneda];
+    if (r == null) return;
+    if (on) {
+      _fondoMarcados.add(moneda);
+    } else {
+      _fondoMarcados.remove(moneda);
+      r.gananciaFondoCtrl.text = '0.00';
+      r.gananciaLiquidacionCtrl.text = r.gananciaTotal.toStringAsFixed(2);
+    }
+    _aplicarRepartosAMedios();
+  }
+
+  Widget _casillaFinal({
+    required bool value,
+    required String label,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged(!value),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IgnorePointer(
+                child: Checkbox(
+                  value: value,
+                  onChanged: onChanged == null ? null : (_) {},
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+              Text(label),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _filasInversion(List<_TramoInversion> tramos) {
+    final theme = Theme.of(context);
     final error = _errorExtraccion();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final id in ids) ...[
-          const SizedBox(height: 8),
-          Text(
-            tramos.firstWhere((t) => t.idInversor == id).nombre,
-            style: Theme.of(context).textTheme.titleSmall,
+        for (final tramo in tramos)
+          Padding(
+            key: ValueKey('extraer-${tramo.idInversor}-${tramo.moneda}'),
+            padding: const EdgeInsets.only(top: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: Text(
+                  tramo.nombre,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              Text(
+                _pct(
+                  tramo.monto,
+                  tramos
+                      .where((t) => t.moneda == tramo.moneda)
+                      .fold<double>(0, (s, t) => s + t.monto),
+                ),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(
+                '${_fmt.format(tramo.monto)} ${tramo.moneda}',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              _casillaFinal(
+                value: _extraerMarcados.contains(
+                  '${tramo.idInversor}|${tramo.moneda}',
+                ),
+                label: 'Extraer inversión',
+                onChanged: _confirming
+                    ? null
+                    : (v) => setState(() => _marcarExtraer(tramo, v)),
+              ),
+            ],
           ),
-          for (final tramo in tramos.where((t) => t.idInversor == id)) ...[
-            _importe(
-              _pct(
-                tramo.monto,
-                tramos
-                    .where((t) => t.moneda == tramo.moneda)
-                    .fold<double>(0, (s, t) => s + t.monto),
+          if (_extraerMarcados.contains('${tramo.idInversor}|${tramo.moneda}'))
+            Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _campoReparto(
+                    label: 'Cantidad a extraer',
+                    controller: _ctrlExtraer(tramo),
+                    moneda: tramo.moneda,
+                    onEdited: () {
+                      _syncDestinoExtraccion(tramo.idInversor);
+                      _volcarExtraccion(tramo.moneda);
+                    },
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Queda en el fondo: ${_fmt.format(_alFondo(tramo))} ${tramo.moneda}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
-              '${_fmt.format(tramo.monto)} ${tramo.moneda}',
-              destacado: true,
-              color: AppColors.textPrimary,
             ),
-            TextFormField(
-              controller: _ctrlExtraer(tramo),
-              enabled: !_confirming,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
               ],
-              decoration: InputDecoration(
-                labelText: 'A extraer',
-                suffixText: tramo.moneda,
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-              onChanged: (_) => setState(() {
-                _syncDestinoExtraccion(id);
-                _volcarExtraccion(tramo.moneda);
-              }),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Al fondo: ${_fmt.format(_alFondo(tramo))} ${tramo.moneda}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ],
+          ),
         if (error != null) ...[
           const SizedBox(height: 8),
-          Text(
-            error,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
+          Text(error, style: TextStyle(color: theme.colorScheme.error)),
         ],
+      ],
+    );
+  }
+
+  Widget _extraerDeMoneda(_RepartoMoneda r) {
+    final theme = Theme.of(context);
+    final marcado = _extraerMoneda.contains(r.moneda);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _casillaFinal(
+            value: marcado,
+            label: 'Extraer inversión',
+            onChanged: _confirming
+                ? null
+                : (v) => setState(() => _marcarExtraccionMoneda(r.moneda, v)),
+          ),
+        ),
+        if (marcado) ...[
+          const SizedBox(height: 8),
+          _campoReparto(
+            label: 'Cantidad a extraer',
+            controller: r.inversionLiquidacionCtrl,
+            moneda: r.moneda,
+            onEdited: () => r.completarPar(inversion: true, desdeA: false),
+          ),
+          if (!r.inversionValida)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'No puede pasar de ${_fmt.format(r.inversionTotal)} ${r.moneda}.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _gananciaAlFondoDeMoneda(_RepartoMoneda r) {
+    final theme = Theme.of(context);
+    final marcado = _fondoMarcados.contains(r.moneda);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: const Text('Parte al fondo'),
+          subtitle: Text(
+            marcado
+                ? 'Indica cuánto de esta ganancia entra al fondo. El resto se reparte en el último paso.'
+                : 'Toda la ganancia se reparte en el último paso.',
+          ),
+          value: marcado,
+          onChanged: _confirming
+              ? null
+              : (v) => setState(() => _marcarFondo(r.moneda, v == true)),
+        ),
+        if (marcado)
+          _campoReparto(
+            label: 'Monto que entra al fondo',
+            controller: r.gananciaFondoCtrl,
+            moneda: r.moneda,
+            onEdited: () => r.completarPar(inversion: false, desdeA: false),
+          ),
+        if (marcado && !r.gananciaValida)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'No puede pasar de ${_fmt.format(r.gananciaTotal)} ${r.moneda}.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1506,9 +1621,8 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
       children: [
         _titulo('Cuánto puso cada inversor'),
         Text(
-          'El monto es el del inicio de su inversión. '
-          'Puede extraer una parte; lo que quede entra al fondo.',
-          style: Theme.of(context).textTheme.bodySmall,
+          'Cada línea es su parte. Marca Extraer inversión para indicar cuánto saca.',
+          style: Theme.of(context).textTheme.bodyMedium,
         ),
         const SizedBox(height: 8),
         _filasInversion(tramos),
@@ -1685,17 +1799,7 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
                   if (tramo.moneda == t.moneda) tramo,
               ])
             else if (_capital.isEmpty)
-              _desgloseBajoMonto(
-                labelA: 'A cuenta del fondo',
-                labelB: 'A liquidación directa',
-                total: r.inversionTotal,
-                moneda: t.moneda,
-                ctrlA: r.inversionCuentaCtrl,
-                ctrlB: r.inversionLiquidacionCtrl,
-                onEdit: ({required bool desdeA}) =>
-                    r.completarPar(inversion: true, desdeA: desdeA),
-                valido: r.inversionValida,
-              ),
+              _extraerDeMoneda(r),
             _lineaMonto(
               label: 'Ganancia',
               value: t.ganancia,
@@ -1703,25 +1807,7 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
               disponible: t.utilidadCompleta,
               color: AppColors.success,
             ),
-            _desgloseBajoMonto(
-              labelA: 'A liquidación',
-              labelB: 'A fondo de inversión',
-              total: r.gananciaTotal,
-              moneda: t.moneda,
-              ctrlA: r.gananciaLiquidacionCtrl,
-              ctrlB: r.gananciaFondoCtrl,
-              onEdit: ({required bool desdeA}) =>
-                  r.completarPar(inversion: false, desdeA: desdeA),
-              valido: r.gananciaValida,
-            ),
-            if (r.gananciaAFondo > 0.009)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'En el último paso indicas el porcentaje y el monto de cada inversor.',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
+            if (t.utilidadCompleta) _gananciaAlFondoDeMoneda(r),
           ],
         ),
       ),
@@ -1947,7 +2033,7 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
       initialValue: valor,
       isExpanded: true,
       decoration: const InputDecoration(
-        labelText: 'Cuenta que recibe su ganancia',
+        labelText: 'Cuenta del inversor',
         border: OutlineInputBorder(),
         isDense: true,
       ),
@@ -2159,12 +2245,10 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
                 _decisionInversion(),
               ],
               Text(
-                _capital.isEmpty
-                    ? 'Debajo de cada monto va su destino. '
-                          'En cada moneda, los dos importes deben sumar el total.'
-                    : 'La inversión se decide por inversor, con el monto que puso. '
-                          'En la ganancia, los dos importes deben sumar el total.',
-                style: theme.textTheme.bodySmall,
+                'Marca Extraer inversión para sacar una parte. '
+                'Marca Parte al fondo para dejar ganancia en el fondo; '
+                'el resto se reparte en el último paso.',
+                style: theme.textTheme.bodyMedium,
               ),
             ] else if (_paso == 1) ...[
               if (_capital.isNotEmpty) ...[
@@ -2173,10 +2257,10 @@ class _FdiLiquidacionDialogState extends State<FdiLiquidacionDialog> {
               ],
               _cuentasDelFondo(),
             ] else ...[
-              _destinoDeInversor(inversion: false),
+              _repartoInversores(),
               const SizedBox(height: 16),
               _gananciaAlFondo(),
-              _repartoInversores(),
+              _destinoGananciaLiquidacion(),
             ],
           ],
           if (_error != null) ...[

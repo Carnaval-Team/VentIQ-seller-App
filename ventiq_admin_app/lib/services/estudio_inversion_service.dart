@@ -22,19 +22,28 @@ class EstudioInversionService {
       throw StateError('No hay tienda seleccionada');
     }
 
-    final idsUbicacion = await _idsUbicacion(idTienda);
-    final idVenta = await _idTipoVenta();
-    final factores = await _tabla(idProducto);
-    final precios = await _precios(idProducto);
-    final recepciones = await _recepciones(idProducto, idTienda, factores);
-    final ventas = await _ventas(idProducto, idTienda, idVenta, factores, precios);
-    final existencia = await _existencia(idProducto, factores, idsUbicacion);
+    final base = await Future.wait<Object?>([
+      _idsUbicacion(idTienda),
+      _idTipoVenta(),
+      _tabla(idProducto),
+      _precios(idProducto),
+      _precioActual(idProducto),
+    ]);
+    final idsUbicacion = base[0]! as List<int>;
+    final idVenta = base[1] as int?;
+    final factores = base[2]! as TablaPresentaciones;
+    final precios = base[3]! as List<PrecioReferencia>;
+    final precio = base[4]! as ({double? usd, double? cup});
 
-    final precio = await _precioActual(idProducto);
+    final detalle = await Future.wait<Object?>([
+      _recepciones(idProducto, idTienda, factores),
+      _ventas(idProducto, idTienda, idVenta, factores, precios),
+      _existencia(idProducto, factores, idsUbicacion),
+    ]);
     return estudiarInversion(
-      recepciones: recepciones,
-      ventas: ventas,
-      existencia: existencia,
+      recepciones: detalle[0]! as List<RecepcionInversion>,
+      ventas: detalle[1]! as List<VentaInversion>,
+      existencia: detalle[2] as List<ExistenciaProducto>?,
     ).conPrecioActual(usd: precio.usd, cup: precio.cup);
   }
 
@@ -47,15 +56,15 @@ class EstudioInversionService {
     final idsUbicacion = await _idsUbicacion(idTienda);
     if (idsUbicacion.isEmpty) return const [];
 
-    final movimientos = await _porLotes<Map<String, dynamic>>(idsUbicacion, (lote) {
-      return _paginaDonde(
-        () => _supabase
-            .from('app_dat_inventario_productos')
-            .select('id, id_producto, id_ubicacion, id_variante, id_presentacion, cantidad_final, created_at')
-            .inFilter('id_ubicacion', lote)
-            .order('id'),
-      );
-    });
+    final idsSaldo = await _idsConSaldo(idsUbicacion);
+    final List<Map<String, dynamic>> movimientos;
+    if (idsSaldo == null) {
+      movimientos = await _movimientosPorUbicacion(idsUbicacion);
+    } else if (idsSaldo.isEmpty) {
+      return const [];
+    } else {
+      movimientos = await _movimientosDeProductos(idsSaldo);
+    }
 
     final porProducto = <int, List<Map<String, dynamic>>>{};
     for (final movimiento in movimientos) {
@@ -65,22 +74,38 @@ class EstudioInversionService {
     }
     if (porProducto.isEmpty) return const [];
 
-    final ids = porProducto.keys.toList();
-    final factores = await _tablas(ids);
-    final nombres = await _nombres(ids, idTienda);
-    final precios = await _preciosVigentes(ids);
-    final idVenta = await _idTipoVenta();
-    final recepciones = await _recepcionesDe(ids, idTienda, factores);
-    final referencias = await _preciosDe(ids);
-    final ventas = await _ventasDe(ids, idTienda, idVenta, factores, referencias);
+    final idsMovimiento = porProducto.keys.toList();
+    final factores = await _tablas(idsMovimiento);
+    final conStock = <int>[];
+    final stockDe = <int, double>{};
+    for (final id in idsMovimiento) {
+      final stock = _saldoActual(porProducto[id]!, factores[id] ?? const TablaPresentaciones([]));
+      if (stock <= 1e-6) continue;
+      conStock.add(id);
+      stockDe[id] = stock;
+    }
+    if (conStock.isEmpty) return const [];
+
+    final base = await Future.wait<Object?>([
+      _nombres(conStock, idTienda),
+      _preciosVigentes(conStock),
+      _idTipoVenta(),
+      _recepcionesDe(conStock, idTienda, factores),
+      _preciosDe(conStock),
+    ]);
+    final nombres = base[0]! as Map<int, String>;
+    final precios = base[1]! as Map<int, ({double? usd, double? cup})>;
+    final idVenta = base[2] as int?;
+    final recepciones = base[3]! as Map<int, List<RecepcionInversion>>;
+    final referencias = base[4]! as Map<int, List<PrecioReferencia>>;
+    final ventas = await _ventasDe(conStock, idTienda, idVenta, factores, referencias);
 
     final lista = <ProductoConExistencia>[];
-    for (final id in ids) {
+    for (final id in conStock) {
       final nombre = nombres[id];
       if (nombre == null) continue;
       final tabla = factores[id] ?? const TablaPresentaciones([]);
-      final stock = _saldoActual(porProducto[id]!, tabla);
-      if (stock <= 1e-6) continue;
+      final stock = stockDe[id]!;
       final precio = precios[id];
       final estudio = estudiarInversion(
         recepciones: recepciones[id] ?? const [],
@@ -88,6 +113,7 @@ class EstudioInversionService {
         existencia: _serie(porProducto[id]!, tabla),
       );
       final resumen = estudio.resumenDelListado;
+      final conPrecio = estudio.conPrecioActual(usd: precio?.usd, cup: precio?.cup);
       lista.add(
         ProductoConExistencia(
           idProducto: id,
@@ -97,11 +123,77 @@ class EstudioInversionService {
           precioCup: precio?.cup,
           costoUnitarioUsd: resumen?.costoUnitarioUsd,
           cumplimiento: resumen?.cumplimiento,
+          marca: marcaRecuperacionDe(conPrecio),
         ),
       );
     }
     lista.sort((a, b) => a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase()));
     return lista;
+  }
+
+  /// Productos con saldo positivo según el último movimiento de cada clave.
+  /// Null si la RPC no responde: el llamador vuelve a leer el inventario.
+  Future<List<int>?> _idsConSaldo(List<int> idsUbicacion) async {
+    try {
+      final ids = <int>{};
+      const concurrencia = 4;
+      for (var i = 0; i < idsUbicacion.length; i += concurrencia) {
+        final fin = i + concurrencia > idsUbicacion.length ? idsUbicacion.length : i + concurrencia;
+        final partes = await Future.wait(idsUbicacion.sublist(i, fin).map(_idsEnUbicacion));
+        for (final parte in partes) {
+          ids.addAll(parte);
+        }
+      }
+      return ids.toList();
+    } catch (error) {
+      final texto = error.toString();
+      final falta = texto.contains('PGRST202') ||
+          texto.contains('42883') ||
+          texto.contains('does not exist') ||
+          texto.contains('Could not find the function');
+      if (falta) return null;
+      rethrow;
+    }
+  }
+
+  Future<List<int>> _idsEnUbicacion(int idUbicacion) async {
+    final respuesta = await _supabase.rpc(
+      'fn_inventario_saldo_por_clave',
+      params: {'p_id_ubicacion': idUbicacion, 'p_id_producto': null},
+    );
+    final ids = <int>[];
+    for (final fila in respuesta as List) {
+      final mapa = Map<String, dynamic>.from(fila as Map);
+      final cantidad = _numero(mapa['cantidad_final']) ?? 0;
+      if (cantidad <= 1e-6) continue;
+      final id = (mapa['id_producto'] as num?)?.toInt();
+      if (id != null) ids.add(id);
+    }
+    return ids;
+  }
+
+  Future<List<Map<String, dynamic>>> _movimientosPorUbicacion(List<int> idsUbicacion) {
+    return _porLotes<Map<String, dynamic>>(idsUbicacion, (lote) {
+      return _paginaDonde(
+        () => _supabase
+            .from('app_dat_inventario_productos')
+            .select('id, id_producto, id_ubicacion, id_variante, id_presentacion, cantidad_final, created_at')
+            .inFilter('id_ubicacion', lote)
+            .order('id'),
+      );
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> _movimientosDeProductos(List<int> ids) {
+    return _porLotes<Map<String, dynamic>>(ids, (lote) {
+      return _paginaDonde(
+        () => _supabase
+            .from('app_dat_inventario_productos')
+            .select('id, id_producto, id_ubicacion, id_variante, id_presentacion, cantidad_final, created_at')
+            .inFilter('id_producto', lote)
+            .order('id'),
+      );
+    });
   }
 
   Future<List<int>> _idsUbicacion(int idTienda) async {
@@ -215,7 +307,7 @@ class EstudioInversionService {
               'id_producto, id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
             )
             .inFilter('id_producto', lote)
-            .order('created_at'),
+            .order('id'),
       );
     });
     final completadas = await _operacionesCompletadas(
@@ -278,7 +370,7 @@ class EstudioInversionService {
               'id_producto, id_operacion, id_presentacion, id_variante, cantidad, precio_unitario, importe, moneda_venta, precio_unitario_neto_nativo, created_at',
             )
             .inFilter('id_producto', lote)
-            .order('created_at'),
+            .order('id'),
       );
     });
     final completadas = await _operacionesCompletadas(
@@ -403,7 +495,7 @@ class EstudioInversionService {
             'id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
           )
           .eq('id_producto', idProducto)
-          .order('created_at'),
+          .order('id'),
     );
     final completadas = await _operacionesCompletadas(
       lineas.map((linea) => (linea['id_operacion'] as num?)?.toInt()).whereType<int>(),
@@ -455,7 +547,7 @@ class EstudioInversionService {
             'id_operacion, id_presentacion, id_variante, cantidad, precio_unitario, importe, moneda_venta, precio_unitario_neto_nativo, created_at',
           )
           .eq('id_producto', idProducto)
-          .order('created_at'),
+          .order('id'),
     );
     final ids = lineas.map((linea) => (linea['id_operacion'] as num?)?.toInt()).whereType<int>();
     final completadas = await _operacionesCompletadas(ids, idTienda, idTipo: idVenta);
@@ -512,17 +604,18 @@ class EstudioInversionService {
   ) async {
     if (idsUbicacion.isEmpty) return null;
 
-    final movimientos = await _porLotes(
-      idsUbicacion,
-      (lote) => _paginaDonde(
-        () => _supabase
-            .from('app_dat_inventario_productos')
-            .select('id, id_ubicacion, id_variante, id_presentacion, cantidad_final, created_at')
-            .eq('id_producto', idProducto)
-            .inFilter('id_ubicacion', lote)
-            .order('created_at'),
-      ),
+    final permitidas = idsUbicacion.toSet();
+    final movimientos = await _paginaDonde(
+      () => _supabase
+          .from('app_dat_inventario_productos')
+          .select('id, id_ubicacion, id_variante, id_presentacion, cantidad_final, created_at')
+          .eq('id_producto', idProducto)
+          .order('id'),
     );
+    movimientos.removeWhere((movimiento) {
+      final ubicacion = (movimiento['id_ubicacion'] as num?)?.toInt();
+      return ubicacion == null || !permitidas.contains(ubicacion);
+    });
     if (movimientos.isEmpty) return null;
 
     movimientos.sort((a, b) {
@@ -615,9 +708,20 @@ class EstudioInversionService {
     Future<List<T>> Function(List<int> lote) cargar,
   ) async {
     final acumulado = <T>[];
-    for (var i = 0; i < ids.length; i += _lote) {
-      final fin = i + _lote > ids.length ? ids.length : i + _lote;
-      acumulado.addAll(await cargar(ids.sublist(i, fin)));
+    const concurrencia = 4;
+    final paso = _lote * concurrencia;
+    for (var i = 0; i < ids.length; i += paso) {
+      final tareas = <Future<List<T>>>[];
+      for (var c = 0; c < concurrencia; c++) {
+        final inicio = i + c * _lote;
+        if (inicio >= ids.length) break;
+        final fin = inicio + _lote > ids.length ? ids.length : inicio + _lote;
+        tareas.add(cargar(ids.sublist(inicio, fin)));
+      }
+      final partes = await Future.wait(tareas);
+      for (final parte in partes) {
+        acumulado.addAll(parte);
+      }
     }
     return acumulado;
   }
@@ -646,6 +750,7 @@ class ProductoConExistencia {
   /// Recaudado / meta del tramo que resume el listado. Null si falta la tasa
   /// o no hay costo.
   final double? cumplimiento;
+  final MarcaRecuperacion? marca;
 
   const ProductoConExistencia({
     required this.idProducto,
@@ -655,5 +760,6 @@ class ProductoConExistencia {
     this.precioCup,
     this.costoUnitarioUsd,
     this.cumplimiento,
+    this.marca,
   });
 }

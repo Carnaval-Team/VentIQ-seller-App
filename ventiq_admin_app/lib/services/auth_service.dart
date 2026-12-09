@@ -136,8 +136,10 @@ class AuthService {
     _sessionSubscription ??= Supabase.instance.client.auth.onAuthStateChange
         .listen((state) async {
           final session = state.session;
-          // Antes de cualquier await: si el reloj va adelantado, el JWT nuevo
-          // parece vencido y gotrue vuelve a pedir /token en el tick siguiente.
+          // Antes de cualquier await. Un JWT nuevo se ancla a la vida real
+          // (exp − iat) en el reloj del equipo. Si no, con el reloj adelantado
+          // gotrue lo ve dentro de los 40 s y pide /token en cada tick de 10 s
+          // hasta el 429, que cierra la sesión.
           if (session != null &&
               (state.event == AuthChangeEvent.signedIn ||
                   state.event == AuthChangeEvent.tokenRefreshed)) {

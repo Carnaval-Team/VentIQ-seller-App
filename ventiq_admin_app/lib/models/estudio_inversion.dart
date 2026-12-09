@@ -358,6 +358,78 @@ PrediccionInversion predecirInversion({
   );
 }
 
+/// Marca de la línea de stock: lo recaudado, el costo a recuperar y el
+/// valor de todas las unidades del tramo al precio de venta.
+class MarcaRecuperacion {
+  final double recaudado;
+  final double limite;
+  final double? totalVenta;
+  final bool incompleto;
+
+  const MarcaRecuperacion({
+    required this.recaudado,
+    required this.limite,
+    required this.totalVenta,
+    required this.incompleto,
+  });
+
+  /// El extremo de la línea es el valor de venta. Si todavía no hay precio,
+  /// la escala llega hasta el mayor entre lo recaudado y el límite.
+  double get escala {
+    final venta = totalVenta;
+    if (venta != null && venta > 0) return venta;
+    final mayor = recaudado > limite ? recaudado : limite;
+    return mayor > 0 ? mayor : 1;
+  }
+
+  double fraccion(double valor) {
+    final ratio = valor / escala;
+    if (ratio < 0) return 0;
+    if (ratio > 1) return 1;
+    return ratio;
+  }
+
+  double get fraccionActual => fraccion(recaudado);
+
+  double get fraccionLimite => fraccion(limite);
+
+  /// Naranja mientras no llega al costo. Azul cuando lo alcanza o lo pasa.
+  bool get superoLimite => !incompleto && limite > 0 && recaudado + 0.005 >= limite;
+}
+
+MarcaRecuperacion marcaDeTramo(
+  TramoInversion tramo, {
+  double existenciasBase = 0,
+  double? precioUsd,
+}) {
+  final stock = existenciasBase > 0 ? existenciasBase : 0.0;
+  final unidades = tramo.unidadesVendidas + stock;
+  final total = precioUsd != null && precioUsd > 0 ? unidades * precioUsd : null;
+  return MarcaRecuperacion(
+    recaudado: tramo.recaudado,
+    limite: tramo.meta,
+    totalVenta: total,
+    incompleto: tramo.incompleto,
+  );
+}
+
+MarcaRecuperacion? marcaRecuperacionDe(EstudioInversion estudio) {
+  if (estudio.tramos.isEmpty) return null;
+  TramoInversion? abierto;
+  for (final tramo in estudio.tramos.reversed) {
+    if (tramo.enCurso) {
+      abierto = tramo;
+      break;
+    }
+  }
+  final tramo = abierto ?? estudio.tramos.last;
+  return marcaDeTramo(
+    tramo,
+    existenciasBase: estudio.existenciasDe(tramo),
+    precioUsd: estudio.precioActualUsd,
+  );
+}
+
 class ResumenListaInversion {
   final double? costoUnitarioUsd;
   final double? cumplimiento;

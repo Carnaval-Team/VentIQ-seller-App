@@ -64,6 +64,23 @@ void main() {
     );
   });
 
+  test('los ids que la web guarda como double siguen encendiendo el modo', () {
+    final cache = lista();
+    cache['id_tienda'] = 4.0;
+    (cache['revision'] as Map)['id'] = 9.0;
+    (cache['revision'] as Map)['id_tienda'] = 4.0;
+    (cache['constancia'] as Map)['id_tienda'] = 4.0;
+    (cache['constancia'] as Map)['id_revision'] = 9.0;
+    expect(
+      PoliticaMonedaEstado.interpretar(
+        cache: cache,
+        tiendaSesion: 4,
+        usuario: 'usuario-1',
+      ).modoActivo,
+      isTrue,
+    );
+  });
+
   test('uuid_sujeto se compara como texto (login offline sin Auth)', () {
     final cache = lista();
     // JSON/RPC a veces entrega el uuid tipado distinto; toString debe bastar.

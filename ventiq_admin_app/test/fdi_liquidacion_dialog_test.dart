@@ -240,10 +240,10 @@ void main() {
     expect(find.text('Ganancia'), findsWidgets);
     expect(find.text('1,500.00 CUP'), findsOneWidget);
     expect(find.text('25.00 USD'), findsOneWidget);
-    expect(find.text('A cuenta del fondo'), findsWidgets);
-    expect(find.text('A liquidación directa'), findsWidgets);
-    expect(find.text('A liquidación'), findsWidgets);
-    expect(find.text('A fondo de inversión'), findsWidgets);
+    expect(find.text('Extraer inversión'), findsWidgets);
+    expect(find.text('Parte al fondo'), findsWidgets);
+    expect(find.text('A cuenta del fondo'), findsNothing);
+    expect(find.text('A liquidación directa'), findsNothing);
     expect(find.text('A fondo de caja'), findsNothing);
     expect(find.text('Ya liquidado en este período'), findsOneWidget);
     expect(find.text('01/11/2026 – 03/11/2026 · 1 orden'), findsOneWidget);
@@ -282,12 +282,12 @@ void main() {
 
   testWidgets('reparto mixto de inversión valida la suma', (tester) async {
     await abrir(tester, totales: totalesCup);
-    // Primer TextFormField = inversión → cuenta del fondo.
-    final fields = find.byType(TextFormField);
-    expect(fields, findsWidgets);
-    await tester.enterText(fields.at(0), '40');
+    await desplazar(tester, find.text('Extraer inversión'));
+    await tester.tap(find.text('Extraer inversión'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('debe ser'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Cantidad a extraer'), '60');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No puede pasar'), findsNothing);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
@@ -309,11 +309,14 @@ void main() {
     tester,
   ) async {
     await abrir(tester, totales: totalesCup);
-    final fields = find.byType(TextFormField);
-    // Campos: inv cuenta, inv liquidación, gan liquidación, gan fondo.
-    await tester.enterText(fields.at(2), '30'); // ganancia a liquidación
+    await desplazar(tester, find.text('Parte al fondo'));
+    await tester.tap(find.text('Parte al fondo'));
     await tester.pumpAndSettle();
-    // CompletarPar deja 70 en el fondo. Esa parte no entra al depósito único.
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Monto que entra al fondo'),
+      '70',
+    );
+    await tester.pumpAndSettle();
 
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
@@ -392,13 +395,20 @@ void main() {
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('40%'), findsOneWidget);
     expect(find.text('60.00 USD'), findsOneWidget);
-    expect(find.text('Al fondo: 60.00 USD'), findsOneWidget);
-    expect(find.text('Al fondo: 40.00 USD'), findsOneWidget);
-    expect(find.text('A extraer'), findsWidgets);
+    expect(find.text('Extraer inversión'), findsWidgets);
     expect(find.text('A cuenta del fondo'), findsNothing);
-    await tester.enterText(find.byType(TextFormField).at(2), '25');
+    final fila = find.byKey(const ValueKey('extraer-1-USD'));
+    await desplazar(tester, fila);
+    await tester.tap(
+      find.descendant(of: fila, matching: find.text('Extraer inversión')),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('Al fondo: 35.00 USD'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(of: fila, matching: find.byType(TextFormField)),
+      '25',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Queda en el fondo: 35.00 USD'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
     expect(find.text('Inversión por inversor'), findsOneWidget);
@@ -468,7 +478,7 @@ void main() {
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('40%'), findsOneWidget);
     expect(find.text('60.00 CUP'), findsOneWidget);
-    expect(find.text('Al fondo: 40.00 CUP'), findsOneWidget);
+    expect(find.text('Extraer inversión'), findsWidgets);
     expect(find.text('A cuenta del fondo'), findsNothing);
     expect(tester.takeException(), isNull);
   });

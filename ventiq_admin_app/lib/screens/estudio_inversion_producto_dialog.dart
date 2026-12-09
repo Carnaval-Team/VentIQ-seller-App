@@ -1,4 +1,3 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -6,36 +5,67 @@ import '../config/app_colors.dart';
 import '../models/estudio_inversion.dart';
 import '../services/currency_service.dart';
 import '../services/estudio_inversion_service.dart';
+import '../services/product_service.dart';
+import '../widgets/linea_recuperacion_inversion.dart';
 
 /// Abre el estudio histórico de inversión del producto.
-Future<void> showEstudioInversionProducto(
+///
+/// Devuelve true si durante el diálogo se guardó un precio de venta. Quien
+/// lo abrió refresca su listado al cerrar, sea con el botón o tocando fuera.
+Future<bool> showEstudioInversionProducto(
   BuildContext context, {
   required int idProducto,
   required String nombreProducto,
-}) {
-  return showDialog<void>(
+}) async {
+  var cambio = false;
+  await showDialog<void>(
     context: context,
     builder: (context) => EstudioInversionProductoDialog(
       idProducto: idProducto,
       nombreProducto: nombreProducto,
+      alCambiarPrecio: () => cambio = true,
     ),
   );
+  return cambio;
 }
 
-class EstudioInversionProductoDialog extends StatelessWidget {
+class EstudioInversionProductoDialog extends StatefulWidget {
   final int idProducto;
   final String nombreProducto;
+  final VoidCallback alCambiarPrecio;
 
   const EstudioInversionProductoDialog({
     super.key,
     required this.idProducto,
     required this.nombreProducto,
+    required this.alCambiarPrecio,
   });
+
+  @override
+  State<EstudioInversionProductoDialog> createState() => _EstudioInversionProductoDialogState();
+}
+
+class _EstudioInversionProductoDialogState extends State<EstudioInversionProductoDialog> {
+  late Future<EstudioInversion> _futuro;
+  String? _aviso;
+
+  @override
+  void initState() {
+    super.initState();
+    _futuro = EstudioInversionService().cargar(widget.idProducto);
+  }
+
+  void _recargarTrasPrecio() {
+    widget.alCambiarPrecio();
+    setState(() {
+      _aviso = 'Precio de venta actualizado';
+      _futuro = EstudioInversionService().cargar(widget.idProducto);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final futuro = EstudioInversionService().cargar(idProducto);
     return Dialog(
       insetPadding: const EdgeInsets.all(12),
       child: SizedBox(
@@ -54,7 +84,7 @@ class EstudioInversionProductoDialog extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          nombreProducto,
+                          widget.nombreProducto,
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                         ),
                         const Text(
@@ -74,7 +104,7 @@ class EstudioInversionProductoDialog extends StatelessWidget {
             const Divider(height: 1),
             Expanded(
               child: FutureBuilder<EstudioInversion>(
-                future: futuro,
+                future: _futuro,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) {
                     return const Center(child: CircularProgressIndicator());
@@ -90,7 +120,14 @@ class EstudioInversionProductoDialog extends StatelessWidget {
                       ),
                     );
                   }
-                  return _Cuerpo(estudio: snapshot.data!);
+                  return _Cuerpo(
+                    key: ValueKey(snapshot.data),
+                    estudio: snapshot.data!,
+                    idProducto: widget.idProducto,
+                    nombreProducto: widget.nombreProducto,
+                    aviso: _aviso,
+                    alPrecioGuardado: _recargarTrasPrecio,
+                  );
                 },
               ),
             ),
@@ -103,8 +140,19 @@ class EstudioInversionProductoDialog extends StatelessWidget {
 
 class _Cuerpo extends StatefulWidget {
   final EstudioInversion estudio;
+  final int idProducto;
+  final String nombreProducto;
+  final String? aviso;
+  final VoidCallback alPrecioGuardado;
 
-  const _Cuerpo({required this.estudio});
+  const _Cuerpo({
+    super.key,
+    required this.estudio,
+    required this.idProducto,
+    required this.nombreProducto,
+    required this.aviso,
+    required this.alPrecioGuardado,
+  });
 
   @override
   State<_Cuerpo> createState() => _CuerpoState();
@@ -113,13 +161,80 @@ class _Cuerpo extends StatefulWidget {
 class _CuerpoState extends State<_Cuerpo> {
   double? _tasa;
   double? _precioUsd;
+  double? _precioCup;
+  double? _guardadoUsd;
+  double? _guardadoCup;
   bool _precioListo = false;
   bool _tasaLista = false;
+  bool _guardando = false;
+  String? _mensaje;
 
   @override
   void initState() {
     super.initState();
+    _guardadoUsd = widget.estudio.precioActualUsd;
+    _guardadoCup = widget.estudio.precioActualCup;
     _cargarTasa();
+  }
+
+  Future<void> _establecerPrecio() async {
+    final cup = _precioCup;
+    final usd = _precioUsd;
+    if (cup == null || cup <= 0 || usd == null || usd <= 0 || _guardando) return;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Establecer precio de venta'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Producto', style: TextStyle(color: AppColors.textSecondary)),
+            const SizedBox(height: 2),
+            Text(widget.nombreProducto, style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 14),
+            const Text('Precio nuevo', style: TextStyle(color: AppColors.textSecondary)),
+            const SizedBox(height: 4),
+            Text(_moneda(cup, 'CUP'), style: _estiloMonto),
+            Text(_moneda(usd, 'USD'), style: _estiloMonto),
+            const SizedBox(height: 12),
+            const Text(
+              'Este precio sustituye al de venta vigente del producto.',
+              style: TextStyle(color: AppColors.textSecondary, height: 1.3),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Establecer'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+    setState(() {
+      _guardando = true;
+      _mensaje = null;
+    });
+    final guardo = await ProductService.updateBasePriceVenta(
+      productId: widget.idProducto,
+      newPrice: cup,
+      newPriceUsd: usd,
+    );
+    if (!mounted) return;
+    if (!guardo) {
+      setState(() {
+        _guardando = false;
+        _mensaje = 'No se pudo establecer el precio. Hace falta permiso de dueño o gerente.';
+      });
+      return;
+    }
+    widget.alPrecioGuardado();
   }
 
   Future<void> _cargarTasa() async {
@@ -155,11 +270,18 @@ class _CuerpoState extends State<_Cuerpo> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (widget.aviso != null)
+          _Aviso(widget.aviso!, fondo: AppColors.success),
         if (estudio.datosIncompletos)
           const _Aviso(
             'Hay recepciones sin factor de presentación. No entran en la meta y el corte por agotado puede quedar incompleto.',
           ),
-        for (final tramo in tramos) _Resumen(tramo: tramo),
+        for (final tramo in tramos)
+          _Resumen(
+            tramo: tramo,
+            existencias: estudio.existenciasDe(tramo),
+            precioUsd: precio,
+          ),
         if (proyeccion != null)
           _VentaInventario(
             tramo: proyeccion,
@@ -169,11 +291,19 @@ class _CuerpoState extends State<_Cuerpo> {
             cargandoTasa: !_tasaLista,
             precioInicialUsd: estudio.precioActualUsd,
             precioInicialCup: estudio.precioActualCup,
+            precioGuardadoUsd: _guardadoUsd,
+            precioGuardadoCup: _guardadoCup,
+            precioEstudioCup: _precioListo ? _precioCup : estudio.precioActualCup,
             mostrarTramo: tramos.length > 1,
-            onChanged: (usd) => setState(() {
+            guardando: _guardando,
+            mensaje: _mensaje,
+            onChanged: (usd, cup) => setState(() {
               _precioUsd = usd;
+              _precioCup = cup;
               _precioListo = true;
+              _mensaje = null;
             }),
+            onEstablecer: _establecerPrecio,
           ),
       ],
     );
@@ -182,8 +312,14 @@ class _CuerpoState extends State<_Cuerpo> {
 
 class _Resumen extends StatelessWidget {
   final TramoInversion tramo;
+  final double existencias;
+  final double? precioUsd;
 
-  const _Resumen({required this.tramo});
+  const _Resumen({
+    required this.tramo,
+    required this.existencias,
+    required this.precioUsd,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -210,10 +346,31 @@ class _Resumen extends StatelessWidget {
               style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
             const SizedBox(height: 12),
-            _Pastel(tramo: tramo),
+            BarraRecuperacion(
+              marca: marcaDeTramo(
+                tramo,
+                existenciasBase: existencias,
+                precioUsd: precioUsd,
+              ),
+            ),
             const SizedBox(height: 12),
-            _par('Meta', _usd(tramo.meta)),
-            _par('Recaudado', _usd(tramo.recaudado)),
+            _RejillaMontos(
+              children: [
+                _Monto(
+                  titulo: 'Meta',
+                  valor: _usd(tramo.meta),
+                  detalle: 'Lo que costó esta entrada de producto.',
+                ),
+                _Monto(
+                  titulo: 'Recaudado',
+                  valor: _usd(tramo.recaudado),
+                  detalle: 'Lo que ya se vendió de esta misma entrada.',
+                  color: tramo.recaudado + 0.005 >= tramo.meta && tramo.meta > 0
+                      ? AppColors.primary
+                      : AppColors.warning,
+                ),
+              ],
+            ),
             if (tramo.incompleto)
               const Padding(
                 padding: EdgeInsets.only(top: 8),
@@ -237,8 +394,14 @@ class _VentaInventario extends StatelessWidget {
   final bool cargandoTasa;
   final double? precioInicialUsd;
   final double? precioInicialCup;
+  final double? precioGuardadoUsd;
+  final double? precioGuardadoCup;
+  final double? precioEstudioCup;
   final bool mostrarTramo;
-  final ValueChanged<double?> onChanged;
+  final bool guardando;
+  final String? mensaje;
+  final void Function(double? usd, double? cup) onChanged;
+  final VoidCallback onEstablecer;
 
   const _VentaInventario({
     required this.tramo,
@@ -248,8 +411,14 @@ class _VentaInventario extends StatelessWidget {
     required this.cargandoTasa,
     required this.precioInicialUsd,
     required this.precioInicialCup,
+    required this.precioGuardadoUsd,
+    required this.precioGuardadoCup,
+    required this.precioEstudioCup,
     required this.mostrarTramo,
+    required this.guardando,
+    required this.mensaje,
     required this.onChanged,
+    required this.onEstablecer,
   });
 
   @override
@@ -262,6 +431,21 @@ class _VentaInventario extends StatelessWidget {
       existenciasBase: existenciasBase,
       precioActualUsd: precioUsd,
     );
+    final guardado = predecirInversion(
+      meta: tramo.meta,
+      recaudado: tramo.recaudado,
+      incompleto: tramo.incompleto,
+      existenciasBase: existenciasBase,
+      precioActualUsd: precioGuardadoUsd,
+    );
+    final puedeEstablecer = !guardando &&
+        precioUsd != null &&
+        precioUsd! > 0 &&
+        precioEstudioCup != null &&
+        precioEstudioCup! > 0;
+    final mostrarGuardado = _distinto(precioUsd, precioGuardadoUsd) &&
+        !guardado.incompleta &&
+        !guardado.sinPrecio;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 0,
@@ -275,7 +459,7 @@ class _VentaInventario extends StatelessWidget {
           children: [
             const Align(
               alignment: Alignment.centerLeft,
-              child: Text('Si se vende el inventario', style: TextStyle(fontWeight: FontWeight.w600)),
+              child: Text('Si se vende lo que queda', style: TextStyle(fontWeight: FontWeight.w600)),
             ),
             if (mostrarTramo)
               Padding(
@@ -286,7 +470,13 @@ class _VentaInventario extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 8),
-            _par('En inventario', '${_cantidad(existenciasBase)} u.'),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${_cantidad(existenciasBase)} u. todavía en inventario',
+                style: const TextStyle(color: AppColors.textSecondary),
+              ),
+            ),
             const SizedBox(height: 12),
             _PrecioTeorico(
               tasa: tasa,
@@ -296,6 +486,33 @@ class _VentaInventario extends StatelessWidget {
               onChanged: onChanged,
             ),
             const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: puedeEstablecer ? onEstablecer : null,
+                icon: guardando
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sell_outlined),
+                label: Text(guardando ? 'Guardando…' : 'Establecer precio'),
+              ),
+            ),
+            if (mensaje != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  mensaje!,
+                  style: TextStyle(
+                    color: mensaje == 'Precio de venta actualizado'
+                        ? AppColors.success
+                        : AppColors.error,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 16),
             if (prediccion.incompleta)
               const Align(
                 alignment: Alignment.centerLeft,
@@ -313,13 +530,48 @@ class _VentaInventario extends StatelessWidget {
                 ),
               )
             else ...[
-              _par('Valor del inventario', _usd(prediccion.valorExistenciasUsd!)),
-              _par('Recaudado + inventario', _usd(prediccion.proyectadoUsd!)),
-              _par(
-                prediccion.esGanancia ? 'Ganancia' : 'Resultado',
-                _usd(prediccion.gananciaUsd!),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Estos números usan el precio del estudio, el de las casillas.',
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                ),
               ),
-              _par('Sobre la inversión', _porciento(prediccion.porcentajeGanancia!)),
+              const SizedBox(height: 8),
+              _RejillaMontos(
+                children: [
+                  _Monto(
+                    titulo: 'Inventario a este precio',
+                    valor: _usd(prediccion.valorExistenciasUsd!),
+                    detalle: 'Las unidades que quedan, multiplicadas por el precio del estudio.',
+                  ),
+                  _Monto(
+                    titulo: 'Recaudado ya + inventario',
+                    valor: _usd(prediccion.proyectadoUsd!),
+                    detalle: 'Lo ya vendido de esta entrada, más lo que queda a ese mismo precio.',
+                  ),
+                  _Monto(
+                    titulo: 'Ganancia a este precio',
+                    valor: _usd(prediccion.gananciaUsd!),
+                    detalle: 'El total de arriba menos la meta. Si sale negativo, todavía no cubre la inversión.',
+                    color: _colorResultado(prediccion.gananciaUsd!),
+                  ),
+                  _Monto(
+                    titulo: 'Porciento sobre la inversión',
+                    valor: _porciento(prediccion.porcentajeGanancia!),
+                    detalle: 'Esa ganancia dividida entre la meta de esta entrada.',
+                    color: _colorResultado(prediccion.gananciaUsd!),
+                  ),
+                ],
+              ),
+            ],
+            if (mostrarGuardado) ...[
+              const SizedBox(height: 12),
+              _ComparacionPrecio(
+                precioUsd: precioGuardadoUsd,
+                precioCup: precioGuardadoCup,
+                prediccion: guardado,
+              ),
             ],
           ],
         ),
@@ -333,7 +585,7 @@ class _PrecioTeorico extends StatefulWidget {
   final bool cargando;
   final double? precioUsd;
   final double? precioCup;
-  final ValueChanged<double?> onChanged;
+  final void Function(double? usd, double? cup) onChanged;
 
   const _PrecioTeorico({
     required this.tasa,
@@ -399,7 +651,10 @@ class _PrecioTeoricoState extends State<_PrecioTeorico> {
     final notificar = usd;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      widget.onChanged(notificar != null && notificar > 0 ? notificar : null);
+      widget.onChanged(
+        notificar != null && notificar > 0 ? notificar : null,
+        cup != null && cup > 0 ? cup : null,
+      );
     });
   }
 
@@ -416,7 +671,10 @@ class _PrecioTeoricoState extends State<_PrecioTeorico> {
       usd = parsearPrecioTeorico(_usd.text);
     }
     _origen = null;
-    widget.onChanged(usd != null && usd > 0 ? usd : null);
+    widget.onChanged(
+      usd != null && usd > 0 ? usd : null,
+      cup != null && cup > 0 ? cup : null,
+    );
   }
 
   void _cambiarUsd(String texto) {
@@ -429,7 +687,11 @@ class _PrecioTeoricoState extends State<_PrecioTeorico> {
       _cup.text = cup == null ? '' : _texto(cup);
     }
     _origen = null;
-    widget.onChanged(usd != null && usd > 0 ? usd : null);
+    final cup = parsearPrecioTeorico(_cup.text);
+    widget.onChanged(
+      usd != null && usd > 0 ? usd : null,
+      cup != null && cup > 0 ? cup : null,
+    );
   }
 
   String _texto(double valor) {
@@ -448,8 +710,8 @@ class _PrecioTeoricoState extends State<_PrecioTeorico> {
           tasa == null
               ? (widget.cargando
                   ? 'Cargando la tasa vigente de la tienda…'
-                  : 'No hay tasa vigente de la tienda.')
-              : 'Precio de venta actual. 1 USD = ${_texto(tasa)} CUP.',
+                  : 'No hay tasa vigente. Escribe CUP y USD para poder guardar el precio.')
+              : 'Precio del estudio. 1 USD = ${_texto(tasa)} CUP. Guardarlo no ocurre hasta pulsar Establecer precio.',
           style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
         const SizedBox(height: 12),
@@ -484,62 +746,11 @@ class _PrecioTeoricoState extends State<_PrecioTeorico> {
   }
 }
 
-class _Pastel extends StatelessWidget {
-  final TramoInversion tramo;
-
-  const _Pastel({required this.tramo});
-
-  @override
-  Widget build(BuildContext context) {
-    final texto = _porcentaje(tramo);
-    final ratio = tramo.cumplimiento;
-    if (ratio == null) {
-      return SizedBox(height: 120, child: Center(child: Text(texto)));
-    }
-    final cubierto = ratio.clamp(0, 1).toDouble();
-    final pendiente = (1 - cubierto).clamp(0, 1).toDouble();
-    return SizedBox(
-      height: 180,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          PieChart(
-            PieChartData(
-              startDegreeOffset: -90,
-              sectionsSpace: 0,
-              centerSpaceRadius: 52,
-              sections: [
-                PieChartSectionData(
-                  value: cubierto == 0 ? 0.0001 : cubierto,
-                  color: AppColors.primary,
-                  radius: 28,
-                  showTitle: false,
-                ),
-                if (pendiente > 0)
-                  PieChartSectionData(
-                    value: pendiente,
-                    color: AppColors.border,
-                    radius: 28,
-                    showTitle: false,
-                  ),
-              ],
-            ),
-          ),
-          Text(
-            texto,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Aviso extends StatelessWidget {
   final String texto;
+  final Color fondo;
 
-  const _Aviso(this.texto);
+  const _Aviso(this.texto, {this.fondo = AppColors.warning});
 
   @override
   Widget build(BuildContext context) {
@@ -548,7 +759,7 @@ class _Aviso extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.warning.withValues(alpha: 0.12),
+        color: fondo.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(texto),
@@ -556,24 +767,188 @@ class _Aviso extends StatelessWidget {
   }
 }
 
-Widget _par(String etiqueta, String valor) {
-  return Padding(
-    padding: const EdgeInsets.symmetric(vertical: 2),
-    child: Row(
-      children: [
-        Expanded(child: Text(etiqueta)),
-        Text(valor, style: const TextStyle(fontWeight: FontWeight.w600)),
-      ],
-    ),
-  );
+/// Una columna en pantallas estrechas, dos desde 640 px y hasta cuatro
+/// desde 1100 px. Si hay menos tarjetas que columnas, se reparte el ancho.
+class _RejillaMontos extends StatelessWidget {
+  final List<Widget> children;
+
+  const _RejillaMontos({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final ancho = constraints.maxWidth;
+        final cupo = ancho >= 1100 ? 4 : (ancho >= 640 ? 2 : 1);
+        final columnas = children.length < cupo ? children.length : cupo;
+        if (columnas <= 1) {
+          return Column(
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                children[i],
+              ],
+            ],
+          );
+        }
+        final filas = <Widget>[];
+        for (var i = 0; i < children.length; i += columnas) {
+          final fila = children.skip(i).take(columnas).toList();
+          filas.add(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var j = 0; j < columnas; j++) ...[
+                  if (j > 0) const SizedBox(width: 8),
+                  Expanded(child: j < fila.length ? fila[j] : const SizedBox.shrink()),
+                ],
+              ],
+            ),
+          );
+        }
+        return Column(
+          children: [
+            for (var i = 0; i < filas.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              filas[i],
+            ],
+          ],
+        );
+      },
+    );
+  }
 }
 
-String _porcentaje(TramoInversion tramo) {
-  if (tramo.meta <= 0) return 'Sin costo';
-  if (tramo.incompleto) {
-    return 'Recaudado incompleto: hay ventas sin tasa de ese día';
+const _estiloMonto = TextStyle(
+  fontSize: 17,
+  fontWeight: FontWeight.w700,
+  fontFeatures: [FontFeature.tabularFigures()],
+);
+
+class _Monto extends StatelessWidget {
+  final String titulo;
+  final String valor;
+  final String detalle;
+  final Color color;
+
+  const _Monto({
+    required this.titulo,
+    required this.valor,
+    required this.detalle,
+    this.color = AppColors.textPrimary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(titulo, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Text(valor, style: _estiloMonto.copyWith(color: color)),
+            const SizedBox(height: 4),
+            Text(
+              detalle,
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3),
+            ),
+          ],
+        ),
+      ),
+    );
   }
-  return '${(tramo.cumplimiento! * 100).toStringAsFixed(1)} %';
+}
+
+class _ComparacionPrecio extends StatelessWidget {
+  final double? precioUsd;
+  final double? precioCup;
+  final PrediccionInversion prediccion;
+
+  const _ComparacionPrecio({
+    required this.precioUsd,
+    required this.precioCup,
+    required this.prediccion,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final partes = <String>[
+      if (precioCup != null && precioCup! > 0) _moneda(precioCup!, 'CUP'),
+      if (precioUsd != null && precioUsd! > 0) _moneda(precioUsd!, 'USD'),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Con el precio de venta guardado',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              partes.isEmpty
+                  ? 'El producto no tiene un precio de venta guardado.'
+                  : '${partes.join(' · ')}. Sirve para comparar con el precio del estudio.',
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3),
+            ),
+            const SizedBox(height: 8),
+            _RejillaMontos(
+              children: [
+                _Monto(
+                  titulo: 'Inventario a este precio',
+                  valor: _usd(prediccion.valorExistenciasUsd!),
+                  detalle: 'Las unidades que quedan, al precio que el producto tiene hoy.',
+                ),
+                _Monto(
+                  titulo: 'Recaudado ya + inventario',
+                  valor: _usd(prediccion.proyectadoUsd!),
+                  detalle: 'Lo ya vendido más lo que queda, al precio guardado.',
+                ),
+                _Monto(
+                  titulo: 'Ganancia a este precio',
+                  valor: _usd(prediccion.gananciaUsd!),
+                  detalle: 'Ese total menos la meta, con el precio guardado.',
+                  color: _colorResultado(prediccion.gananciaUsd!),
+                ),
+                _Monto(
+                  titulo: 'Porciento sobre la inversión',
+                  valor: _porciento(prediccion.porcentajeGanancia!),
+                  detalle: 'Esa ganancia dividida entre la meta, con el precio guardado.',
+                  color: _colorResultado(prediccion.gananciaUsd!),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Color _colorResultado(double valor) {
+  if (valor > 0.005) return AppColors.success;
+  if (valor < -0.005) return AppColors.warning;
+  return AppColors.textPrimary;
+}
+
+bool _distinto(double? a, double? b) {
+  if (a == null && b == null) return false;
+  if (a == null || b == null) return true;
+  return (a - b).abs() > 0.0001;
 }
 
 String _usd(double valor) => _moneda(valor, 'USD');
