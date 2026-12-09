@@ -1,13 +1,24 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../config/app_colors.dart';
 import '../models/puntos.dart';
+import '../services/marketing_service.dart';
 import '../services/puntos_admin_service.dart';
-import '../services/user_preferences_service.dart';
 import '../services/store_selector_service.dart';
+import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 
+/// Análisis de marketing.
+///
+/// Antes: cuatro mapas literales (`total_promociones: 45`,
+/// `tasa_apertura: 34.2`, ...) y un gráfico "pendiente". Ahora usa
+/// `fn_marketing_metricas_rendimiento`, `fn_analisis_promociones`,
+/// `fn_analisis_clientes` y el pasivo real de puntos. Lo que no devuelve una
+/// fuente no se pinta: no hay tasa de apertura ni ROI inventados.
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
 
@@ -18,18 +29,23 @@ class AnalyticsScreen extends StatefulWidget {
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
   final StoreSelectorService _storeService = StoreSelectorService();
   int? _idTiendaCargada;
-  String _selectedPeriod = '30d';
+  int _cargaActual = 0;
+  final MarketingService _marketing = MarketingService();
+  final NumberFormat _numero = NumberFormat.decimalPattern('es');
 
-  /// Pasivo real del programa de puntos (`pts.fn_pasivo`). Esta tarjeta
-  /// enseñaba cifras inventadas; ahora enseña las del libro.
-  PuntosPasivo? _pasivoPuntos;
-  bool _cargandoPasivo = true;
+  String _periodo = '30d';
+  Map<String, dynamic> _metricas = const {};
+  Map<String, dynamic> _promociones = const {};
+  Map<String, dynamic> _clientes = const {};
+  PuntosPasivo? _pasivo;
+  bool _cargando = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _storeService.addListener(_alCambiarTienda);
-    _cargarPasivoPuntos();
+    _cargar();
   }
 
   @override
@@ -40,74 +56,105 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
   void _alCambiarTienda() {
     final id = _storeService.selectedStore?.id;
-    if (!mounted || id == null || id == _idTiendaCargada) return;
-    _cargarPasivoPuntos();
+    if (!mounted || id == _idTiendaCargada) return;
+    _cargar();
   }
 
-  Future<void> _cargarPasivoPuntos() async {
+  ({DateTime desde, DateTime hasta}) get _rango {
+    final hasta = DateTime.now();
+    final dias = switch (_periodo) {
+      '7d' => 7,
+      '90d' => 90,
+      '1y' => 365,
+      _ => 30,
+    };
+    return (desde: hasta.subtract(Duration(days: dias)), hasta: hasta);
+  }
+
+  Future<void> _cargar() async {
+    final carga = ++_cargaActual;
+    setState(() {
+      _cargando = true;
+      _error = null;
+      _metricas = const {};
+      _promociones = const {};
+      _clientes = const {};
+      _pasivo = null;
+    });
+
+    int? idTienda;
     try {
-      final idTienda = await UserPreferencesService().getIdTienda();
-      _idTiendaCargada = idTienda;
-      if (idTienda == null) {
-        if (mounted) setState(() => _cargandoPasivo = false);
-        return;
-      }
-
-      final pasivo = await PuntosAdminService().pasivo(idTienda);
-      if (!mounted) return;
-      setState(() {
-        _pasivoPuntos = pasivo.ok ? pasivo : null;
-        _cargandoPasivo = false;
-      });
+      idTienda = await _storeService.resolveSelectedStoreId();
+      if (idTienda == null) throw StateError('No hay tienda seleccionada');
     } catch (_) {
-      // Sin programa instalado o sin permiso: la tarjeta queda vacía, la
-      // pantalla sigue sirviendo para el resto de métricas.
-      if (!mounted) return;
-      setState(() => _cargandoPasivo = false);
+      if (!mounted || carga != _cargaActual) return;
+      setState(() {
+        _cargando = false;
+        _error = 'No se pudo resolver la tienda seleccionada.';
+      });
+      return;
     }
+    if (!mounted || carga != _cargaActual) return;
+    _idTiendaCargada = idTienda;
+
+    final rango = _rango;
+    final fallos = <String>[];
+    var metricas = <String, dynamic>{};
+    var promociones = <String, dynamic>{};
+    var clientes = <String, dynamic>{};
+
+    try {
+      metricas = await _marketing.getPerformanceMetrics(
+        storeId: idTienda,
+        fechaDesde: rango.desde,
+        fechaHasta: rango.hasta,
+      );
+    } catch (_) {
+      fallos.add('métricas del periodo');
+    }
+    try {
+      promociones = await _marketing.getPromotionAnalysis(
+        storeId: idTienda,
+        fechaDesde: rango.desde,
+        fechaHasta: rango.hasta,
+      );
+    } catch (_) {
+      fallos.add('análisis de promociones');
+    }
+    try {
+      clientes = await _marketing.getClientAnalysis(storeId: idTienda);
+    } catch (_) {
+      fallos.add('análisis de clientes');
+    }
+
+    PuntosPasivo? pasivo;
+    try {
+      final resultado = await PuntosAdminService().pasivo(idTienda);
+      if (resultado.ok) pasivo = resultado;
+    } catch (_) {
+      // Sin programa de puntos instalado: la tarjeta queda vacía.
+    }
+
+    if (!mounted ||
+        carga != _cargaActual ||
+        _storeService.selectedStore?.id != idTienda) {
+      return;
+    }
+    setState(() {
+      _metricas = metricas;
+      _promociones = promociones;
+      _clientes = clientes;
+      _pasivo = pasivo;
+      _cargando = false;
+      _error = fallos.isEmpty ? null : 'No se pudo cargar: ${fallos.join(', ')}.';
+    });
   }
-  
-  // Mock data basado en el esquema de base de datos
-  final Map<String, dynamic> _promotionStats = {
-    'total_promociones': 45,
-    'promociones_activas': 12,
-    'promociones_vencidas': 8,
-    'total_usos': 1247,
-    'descuento_total_aplicado': 125430.50,
-    'roi_promociones': 3.2,
-    'conversion_rate': 18.5,
-  };
-
-  final Map<String, dynamic> _campaignStats = {
-    'total_campanas': 8,
-    'campanas_activas': 3,
-    'presupuesto_total': 450000.0,
-    'presupuesto_usado': 287500.0,
-    'alcance_total': 15420,
-    'engagement_rate': 12.3,
-  };
-
-  final Map<String, dynamic> _communicationStats = {
-    'total_comunicaciones': 156,
-    'comunicaciones_enviadas': 142,
-    'tasa_apertura': 34.2,
-    'tasa_click': 8.7,
-    'comunicaciones_programadas': 14,
-  };
-
-  final Map<String, dynamic> _segmentStats = {
-    'total_segmentos': 12,
-    'segmentos_activos': 9,
-    'clientes_segmentados': 3420,
-    'segmento_mas_activo': 'Clientes Premium',
-    'conversion_promedio': 22.1,
-  };
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Análisis y Métricas'),
+        title: const Text('Análisis'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: const [
@@ -115,412 +162,341 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           MarketingMenuWidget(),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildPeriodSelector(),
-            const SizedBox(height: 20),
-            _buildPromotionAnalytics(),
-            const SizedBox(height: 20),
-            _buildCampaignAnalytics(),
-            const SizedBox(height: 20),
-            _buildCommunicationAnalytics(),
-            const SizedBox(height: 20),
-            _buildSegmentAnalytics(),
-            const SizedBox(height: 20),
-            _buildLoyaltyAnalytics(),
-            const SizedBox(height: 20),
-            _buildPerformanceChart(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPeriodSelector() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            const Icon(Icons.date_range, color: AppColors.primary),
-            const SizedBox(width: 8),
-            const Text('Período:', style: TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(width: 16),
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                value: _selectedPeriod,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: AdminContenido(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AdminPageHeader(
+                  title: 'Análisis',
+                  subtitle: 'Rendimiento de promociones, campañas y clientes',
+                  actions: [
+                    DropdownButton<String>(
+                      value: _periodo,
+                      underline: const SizedBox.shrink(),
+                      items: const [
+                        DropdownMenuItem(value: '7d', child: Text('Últimos 7 días')),
+                        DropdownMenuItem(value: '30d', child: Text('Últimos 30 días')),
+                        DropdownMenuItem(value: '90d', child: Text('Últimos 90 días')),
+                        DropdownMenuItem(value: '1y', child: Text('Último año')),
+                      ],
+                      onChanged: (valor) {
+                        if (valor == null) return;
+                        setState(() => _periodo = valor);
+                        _cargar();
+                      },
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _cargando ? null : _cargar,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Actualizar'),
+                    ),
+                  ],
                 ),
-                items: const [
-                  DropdownMenuItem(value: '7d', child: Text('Últimos 7 días')),
-                  DropdownMenuItem(value: '30d', child: Text('Últimos 30 días')),
-                  DropdownMenuItem(value: '90d', child: Text('Últimos 90 días')),
-                  DropdownMenuItem(value: '1y', child: Text('Último año')),
+                const SizedBox(height: 16),
+                if (_error != null) ...[
+                  _BannerError(mensaje: _error!, onReintentar: _cargar),
+                  const SizedBox(height: 16),
                 ],
-                onChanged: (value) {
-                  setState(() {
-                    _selectedPeriod = value!;
-                  });
-                },
-              ),
+                _buildKpis(),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final dosColumnas = constraints.maxWidth >= 900;
+                    final izquierda = _panelPromociones();
+                    final derecha = _panelClientes();
+                    if (!dosColumnas) {
+                      return Column(
+                        children: [
+                          izquierda,
+                          const SizedBox(height: 16),
+                          derecha,
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: izquierda),
+                        const SizedBox(width: 16),
+                        Expanded(child: derecha),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+                _panelPeriodo(),
+                const SizedBox(height: 24),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildPromotionAnalytics() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.local_offer, color: Colors.orange),
-                const SizedBox(width: 8),
-                const Text('Análisis de Promociones', 
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Total', _promotionStats['total_promociones'].toString(), Icons.campaign, Colors.blue)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Activas', _promotionStats['promociones_activas'].toString(), Icons.check_circle, Colors.green)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Vencidas', _promotionStats['promociones_vencidas'].toString(), Icons.schedule, Colors.grey)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Usos', NumberFormat('#,###').format(_promotionStats['total_usos']), Icons.trending_up, Colors.purple)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Descuento', '\$${NumberFormat('#,###').format(_promotionStats['descuento_total_aplicado'])}', Icons.money_off, Colors.red)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('ROI', '${_promotionStats['roi_promociones']}x', Icons.analytics, Colors.indigo)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Conversión', '${_promotionStats['conversion_rate']}%', Icons.trending_up, Colors.teal)),
-              ],
-            ),
-          ],
-        ),
+  Widget _buildKpis() {
+    final tarjetas = [
+      KpiCard(
+        label: 'Pasivo de puntos',
+        value: _pasivo == null ? '—' : _numero.format(_pasivo!.saldoVivo),
+        note: _pasivo == null ? 'Sin programa de puntos' : 'Puntos vivos',
+        accent: AppColors.primary,
+        icon: Icons.stars_outlined,
       ),
+      KpiCard(
+        label: 'Valor del pasivo',
+        value: _pasivo == null
+            ? '—'
+            : '\$${_pasivo!.valorUsdVivo.toStringAsFixed(2)}',
+        note: _pasivo == null ? 'Sin programa de puntos' : 'En USD',
+        accent: AppColors.success,
+        icon: Icons.payments_outlined,
+      ),
+      KpiCard(
+        label: 'Promociones creadas',
+        value: _valor(_metricas['promociones_creadas']),
+        note: 'En el periodo',
+        accent: AppColors.warning,
+        icon: Icons.local_offer_outlined,
+      ),
+      KpiCard(
+        label: 'Comunicaciones enviadas',
+        value: _valor(_metricas['comunicaciones_enviadas']),
+        note: 'En el periodo',
+        accent: AppColors.info,
+        icon: Icons.send_outlined,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columnas = constraints.maxWidth >= 900 ? 4 : 2;
+        final ancho = (constraints.maxWidth - (columnas - 1) * 12) / columnas;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final t in tarjetas) SizedBox(width: ancho, child: t),
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildCampaignAnalytics() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  Widget _panelPromociones() {
+    final usadas = _lista(_promociones['promociones_mas_usadas']);
+    return PanelSeccion(
+      title: 'Promociones más usadas',
+      subtitle: 'Por número de canjes en el periodo',
+      child: usadas.isEmpty
+          ? const EstadoVacio(
+              compact: true,
+              icon: Icons.local_offer_outlined,
+              title: 'Sin canjes en el periodo',
+              message:
+                  'Cuando una promoción se use aparecerá aquí con sus usos y descuento.',
+            )
+          : Column(
               children: [
-                const Icon(Icons.campaign, color: Colors.purple),
-                const SizedBox(width: 8),
-                const Text('Análisis de Campañas', 
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                for (var i = 0; i < usadas.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  _FilaSimple(
+                    titulo: (usadas[i]['promocion'] ?? 'Promoción').toString(),
+                    detalle:
+                        '${_valor(usadas[i]['usos'])} usos · \$${_numero.format((usadas[i]['descuento_total'] as num?) ?? 0)}',
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Total', _campaignStats['total_campanas'].toString(), Icons.campaign, Colors.purple)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Activas', _campaignStats['campanas_activas'].toString(), Icons.play_circle, Colors.green)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Presupuesto', '\$${NumberFormat('#,###').format(_campaignStats['presupuesto_total'])}', Icons.attach_money, Colors.blue)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Usado', '\$${NumberFormat('#,###').format(_campaignStats['presupuesto_usado'])}', Icons.money_off, Colors.orange)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Alcance', NumberFormat('#,###').format(_campaignStats['alcance_total']), Icons.people, Colors.indigo)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Engagement', '${_campaignStats['engagement_rate']}%', Icons.favorite, Colors.red)),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 
-  Widget _buildCommunicationAnalytics() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  Widget _panelClientes() {
+    final niveles = _lista(_clientes['distribucion_por_nivel']);
+    return PanelSeccion(
+      title: 'Clientes por nivel',
+      subtitle:
+          '${_valor(_clientes['total_clientes'])} clientes · ${_valor(_clientes['clientes_activos'])} activos',
+      child: niveles.isEmpty
+          ? const EstadoVacio(
+              compact: true,
+              icon: Icons.people_outline,
+              title: 'Sin clientes clasificados',
+              message:
+                  'Los niveles de fidelidad aparecerán cuando haya clientes con compras.',
+            )
+          : Column(
               children: [
-                const Icon(Icons.email, color: Colors.blue),
-                const SizedBox(width: 8),
-                const Text('Análisis de Comunicaciones', 
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                for (var i = 0; i < niveles.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  _FilaSimple(
+                    titulo: (niveles[i]['nivel'] ?? 'Sin nivel').toString(),
+                    detalle: '${_valor(niveles[i]['cantidad'])} clientes',
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Total', _communicationStats['total_comunicaciones'].toString(), Icons.email, Colors.blue)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Enviadas', _communicationStats['comunicaciones_enviadas'].toString(), Icons.send, Colors.green)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Programadas', _communicationStats['comunicaciones_programadas'].toString(), Icons.schedule, Colors.orange)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Apertura', '${_communicationStats['tasa_apertura']}%', Icons.open_in_new, Colors.purple)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Click', '${_communicationStats['tasa_click']}%', Icons.touch_app, Colors.teal)),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 
-  Widget _buildSegmentAnalytics() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.group, color: Colors.teal),
-                const SizedBox(width: 8),
-                const Text('Análisis de Segmentos', 
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Segmentos', _segmentStats['total_segmentos'].toString(), Icons.group, Colors.teal)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Activos', _segmentStats['segmentos_activos'].toString(), Icons.check_circle, Colors.green)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildStatCard('Clientes', NumberFormat('#,###').format(_segmentStats['clientes_segmentados']), Icons.people, Colors.blue)),
-                const SizedBox(width: 8),
-                Expanded(child: _buildStatCard('Conversión', '${_segmentStats['conversion_promedio']}%', Icons.trending_up, Colors.purple)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.teal.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.teal.withOpacity(0.3)),
-              ),
-              child: Row(
+  Widget _panelPeriodo() {
+    final filas = <({String etiqueta, String valor})>[
+      (
+        etiqueta: 'Campañas ejecutadas',
+        valor: _valor(_metricas['campanas_ejecutadas'])
+      ),
+      (
+        etiqueta: 'Comunicaciones enviadas',
+        valor: _valor(_metricas['comunicaciones_enviadas'])
+      ),
+      (
+        etiqueta: 'Eventos de fidelización',
+        valor: _valor(_metricas['eventos_fidelizacion'])
+      ),
+      (
+        etiqueta: 'Clientes nuevos este mes',
+        valor: _valor(_clientes['nuevos_clientes_mes'])
+      ),
+    ];
+
+    return PanelSeccion(
+      title: 'Resumen del periodo',
+      subtitle: _periodo == '7d'
+          ? 'Últimos 7 días'
+          : _periodo == '90d'
+              ? 'Últimos 90 días'
+              : _periodo == '1y'
+                  ? 'Último año'
+                  : 'Últimos 30 días',
+      child: Wrap(
+        spacing: 24,
+        runSpacing: 12,
+        children: [
+          for (final fila in filas)
+            SizedBox(
+              width: 200,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.star, color: Colors.teal),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text('Segmento más activo: ${_segmentStats['segmento_mas_activo']}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                      overflow: TextOverflow.ellipsis),
+                  Text(
+                    fila.etiqueta.toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    fila.valor,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1F2937),
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildLoyaltyAnalytics() {
-    final pasivo = _pasivoPuntos;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.loyalty, color: Colors.amber),
-                const SizedBox(width: 8),
-                const Text('Análisis de Fidelización',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (_cargandoPasivo)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: LinearProgressIndicator(),
-              )
-            else if (pasivo == null)
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceVariant,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  'El programa de puntos no está disponible para esta tienda.',
-                  style: TextStyle(color: AppColors.textSecondary),
-                ),
-              )
-            else ...[
-              Row(
-                children: [
-                  Expanded(child: _buildStatCard('Puntos emitidos',
-                      NumberFormat('#,###').format(pasivo.emitidos),
-                      Icons.add_circle, Colors.green)),
-                  const SizedBox(width: 8),
-                  Expanded(child: _buildStatCard('Puntos canjeados',
-                      NumberFormat('#,###').format(pasivo.canjeados),
-                      Icons.remove_circle, Colors.red)),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: _buildStatCard('Saldo vivo',
-                      NumberFormat('#,###').format(pasivo.saldoVivo),
-                      Icons.savings_outlined, Colors.indigo)),
-                  const SizedBox(width: 8),
-                  Expanded(child: _buildStatCard('Valor en USD',
-                      '\$${NumberFormat('#,##0.00').format(pasivo.valorUsdVivo)}',
-                      Icons.attach_money, Colors.amber)),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.people_outline, color: Colors.amber),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${pasivo.usuariosConSaldo} clientes con saldo · '
-                        '1 punto = ${NumberFormat('#,##0.00').format(pasivo.valorPuntoUsd)} USD',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
+  String _valor(dynamic valor) {
+    if (valor == null) return '—';
+    if (valor is num) return _numero.format(valor);
+    final parseado = num.tryParse(valor.toString());
+    return parseado == null ? valor.toString() : _numero.format(parseado);
   }
 
-  Widget _buildPerformanceChart() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.show_chart, color: AppColors.primary),
-                const SizedBox(width: 8),
-                const Text('Rendimiento General', 
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Container(
-              height: 200,
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.grey[300]!),
-              ),
-              child: const Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.bar_chart, size: 48, color: Colors.grey),
-                    SizedBox(height: 8),
-                    Text('Gráfico de rendimiento',
-                      style: TextStyle(color: Colors.grey, fontSize: 16)),
-                    Text('(Implementación pendiente)',
-                      style: TextStyle(color: Colors.grey, fontSize: 12)),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  List<Map<String, dynamic>> _lista(dynamic valor) {
+    if (valor is List) {
+      return valor
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList(growable: false);
+    }
+    return const [];
   }
+}
 
-  Widget _buildStatCard(String title, String value, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Column(
+class _FilaSimple extends StatelessWidget {
+  const _FilaSimple({required this.titulo, required this.detalle});
+
+  final String titulo;
+  final String detalle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
         children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: color,
+          Expanded(
+            child: Text(
+              titulo,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF1F2937),
+              ),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
-            title,
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey[600],
+            detalle,
+            style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BannerError extends StatelessWidget {
+  const _BannerError({required this.mensaje, required this.onReintentar});
+
+  final String mensaje;
+  final VoidCallback onReintentar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(10),
+        border:
+            Border.all(color: const Color(0xFFFF6B35).withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              size: 18, color: Color(0xFFFF6B35)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              mensaje,
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF7C2D12)),
             ),
-            textAlign: TextAlign.center,
+          ),
+          TextButton(
+            onPressed: onReintentar,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('Reintentar'),
           ),
         ],
       ),

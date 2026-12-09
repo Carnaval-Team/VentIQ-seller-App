@@ -1,388 +1,242 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../services/user_preferences_service.dart';
 
+/// Reportes financieros del admin.
+///
+/// Desde la fase 4 del plan `docs/planes/vistas-mock/PLAN.md` usa las fachadas
+/// `fn_fin_*`, que reutilizan las analíticas existentes. Se eliminaron los
+/// bloques de datos falsos comentados y las ramas "no disponible" que devolvían
+/// estructuras vacías sin decir por qué.
 class FinancialReportsService {
-  static final FinancialReportsService _instance = FinancialReportsService._internal();
+  static final FinancialReportsService _instance =
+      FinancialReportsService._internal();
   factory FinancialReportsService() => _instance;
   FinancialReportsService._internal();
 
   final SupabaseClient _supabase = Supabase.instance.client;
 
-  // ==================== REPORTES AVANZADOS DE RENTABILIDAD ====================
+  // ==================== RENTABILIDAD ====================
 
-  /// Genera reporte completo de rentabilidad por producto
+  /// Informe de rentabilidad del periodo (resumen + productos).
   Future<Map<String, dynamic>> generateProfitabilityReport({
     required int storeId,
     required String startDate,
     required String endDate,
-    String? categoryId,
-    String sortBy = 'profit_margin', // 'profit_margin', 'total_profit', 'revenue', 'units_sold'
-    bool includeDetails = true,
   }) async {
     try {
-      print('⚠️ generateProfitabilityReport temporalmente deshabilitado - función RPC no existe');
-      return {
-        'data': [],
-        'summary': {},
-        'disponible': false,
-        'motivo': 'fn_profitability_report no disponible en este entorno',
-      };
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      final response = await _supabase.rpc('fn_profitability_report', params: {
-        'store_id': storeId,
-        'start_date': startDate,
-        'end_date': endDate,
-        'category_id': categoryId,
-        'sort_by': sortBy,
-        'include_details': includeDetails,
+      final response = await _supabase.rpc('fn_fin_reporte_rentabilidad', params: {
+        'p_id_tienda': storeId,
+        'p_desde': startDate,
+        'p_hasta': endDate,
       });
-
-      return response ?? _getMockProfitabilityReport(storeId, startDate, endDate);
-      */
+      final mapa = _mapa(response);
+      if (mapa.isEmpty) {
+        return {
+          'disponible': false,
+          'motivo': 'Sin movimientos de venta o gasto en el periodo',
+        };
+      }
+      return {'disponible': true, ...mapa};
     } catch (e) {
-      print('Error generating profitability report: $e');
-      return {
-        'data': [],
-        'summary': {},
-        'disponible': false,
-        'motivo': '$e',
-      };
+      print('❌ Error generando informe de rentabilidad: $e');
+      return {'disponible': false, 'motivo': '$e'};
     }
   }
 
-  /// Análisis de rentabilidad por categoría
+  /// Rentabilidad por categoría del periodo.
   Future<List<Map<String, dynamic>>> getCategoryProfitabilityAnalysis({
     required int storeId,
     required String period,
-    bool includeSubcategories = false,
   }) async {
     try {
-      print('⚠️ getCategoryProfitabilityAnalysis temporalmente deshabilitado - función RPC no existe');
-      return [];
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      final response = await _supabase.rpc('fn_category_profitability_analysis', params: {
-        'store_id': storeId,
-        'period': period,
-        'include_subcategories': includeSubcategories,
+      final fechas = _rangoDePeriodo(period);
+      final response = await _supabase.rpc('fn_fin_rentabilidad_productos', params: {
+        'p_id_tienda': storeId,
+        'p_desde': fechas['start'],
+        'p_hasta': fechas['end'],
+        'p_limit': 500,
       });
+      final productos = _lista(_mapa(response)['productos']);
 
-      return List<Map<String, dynamic>>.from(response ?? _getMockCategoryAnalysis());
-      */
+      final porCategoria = <String, Map<String, dynamic>>{};
+      for (final p in productos) {
+        final categoria = (p['categoria'] ?? 'Sin categoría').toString();
+        final actual = porCategoria.putIfAbsent(
+          categoria,
+          () => {
+            'categoria': categoria,
+            'ganancia': 0.0,
+            'ingresos': 0.0,
+            'productos': 0,
+          },
+        );
+        actual['ganancia'] = _num(actual['ganancia']) + _num(p['ganancia_cup']);
+        actual['ingresos'] =
+            _num(actual['ingresos']) + _num(p['precio_venta_cup']);
+        actual['productos'] = (actual['productos'] as int) + 1;
+      }
+
+      final lista = porCategoria.values.toList()
+        ..sort((a, b) => _num(b['ganancia']).compareTo(_num(a['ganancia'])));
+      return lista;
     } catch (e) {
-      print('Error getting category profitability: $e');
+      print('❌ Error obteniendo rentabilidad por categoría: $e');
       return [];
     }
   }
 
-  /// Identifica productos con baja rentabilidad
+  /// Productos con margen bajo (utilidad negativa en la vista de utilidad).
   Future<List<Map<String, dynamic>>> getLowProfitabilityProducts({
     required int storeId,
-    double marginThreshold = 15.0, // Productos con margen menor al 15%
-    int limit = 50,
+    double threshold = 10.0,
+    int limit = 20,
   }) async {
     try {
-      print('⚠️ getLowProfitabilityProducts temporalmente deshabilitado - función RPC no existe');
-      return [];
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      final response = await _supabase.rpc('fn_low_profitability_products', params: {
-        'store_id': storeId,
-        'margin_threshold': marginThreshold,
-        'limit_results': limit,
+      final response = await _supabase.rpc('fn_fin_rentabilidad_productos', params: {
+        'p_id_tienda': storeId,
+        'p_desde': null,
+        'p_hasta': null,
+        'p_limit': limit,
       });
-
-      return List<Map<String, dynamic>>.from(response ?? []);
-      */
+      final productos = _lista(_mapa(response)['utilidad_negativa']);
+      final conMargen = _lista(_mapa(response)['productos'])
+          .where((p) => _num(p['porcentaje_ganancia_cup']) < threshold);
+      return [...productos, ...conMargen];
     } catch (e) {
-      print('Error getting low profitability products: $e');
+      print('❌ Error obteniendo productos de baja rentabilidad: $e');
       return [];
     }
   }
 
-  // ==================== PROYECCIONES DE FLUJO DE EFECTIVO ====================
+  // ==================== FLUJO DE EFECTIVO ====================
 
-  /// Genera proyecciones de flujo de efectivo
+  /// Flujo de caja en tres bloques: `disponible` y `compromisos` son dato;
+  /// `tendencia` es estimación y viaja marcada con `es_estimacion: true`.
   Future<Map<String, dynamic>> generateCashFlowProjections({
     required int storeId,
     int monthsAhead = 6,
     bool includeSeasonality = true,
   }) async {
     try {
-      // Obtener datos históricos para proyección
-      final historicalData = await _getHistoricalCashFlowData(storeId, 12);
-
-      // Sin historial no hay proyección: la fuente (fn_historical_cash_flow)
-      // no existe en este entorno, así que se declara no disponible en vez
-      // de fabricar meses proyectados sobre un promedio vacío.
-      if (historicalData.isEmpty) {
+      final response = await _supabase.rpc('fn_fin_flujo_caja', params: {
+        'p_id_tienda': storeId,
+        'p_dias': monthsAhead * 30,
+        'p_meses_atras': 3,
+      });
+      final mapa = _mapa(response);
+      if (mapa.isEmpty) {
         return {
-          'data': [],
-          'summary': {},
-          'projections': <Map<String, dynamic>>[],
           'disponible': false,
-          'motivo': 'fn_historical_cash_flow no disponible en este entorno',
+          'motivo': 'La tienda no tiene caja ni compromisos registrados',
+          'compromisos': <Map<String, dynamic>>[],
         };
       }
-
-      // Calcular tendencias y estacionalidad
-      final projections = _calculateCashFlowProjections(
-        historicalData, 
-        monthsAhead, 
-        includeSeasonality
-      );
-
-      return {
-        'store_id': storeId,
-        'projection_months': monthsAhead,
-        'include_seasonality': includeSeasonality,
-        'projections': projections,
-        'confidence_level': _calculateConfidenceLevel(historicalData),
-        'generated_at': DateTime.now().toIso8601String(),
-      };
+      return {'disponible': true, ...mapa};
     } catch (e) {
-      print('Error generating cash flow projections: $e');
-      return {
-        'data': [],
-        'summary': {},
-        'projections': <Map<String, dynamic>>[],
-        'disponible': false,
-        'motivo': '$e',
-      };
+      print('❌ Error generando flujo de caja: $e');
+      return {'disponible': false, 'motivo': '$e', 'compromisos': <Map<String, dynamic>>[]};
     }
   }
 
-  Future<List<Map<String, dynamic>>> _getHistoricalCashFlowData(int storeId, int monthsBack) async {
-    try {
-      print('⚠️ _getHistoricalCashFlowData temporalmente deshabilitado - función RPC no existe');
-      return [];
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      final endDate = DateTime.now();
-      final startDate = DateTime(endDate.year, endDate.month - monthsBack, 1);
+  // ==================== COMPARATIVAS ====================
 
-      final response = await _supabase.rpc('fn_historical_cash_flow', params: {
-        'store_id': storeId,
-        'start_date': startDate.toIso8601String().split('T')[0],
-        'end_date': endDate.toIso8601String().split('T')[0],
-      });
-
-      return List<Map<String, dynamic>>.from(response ?? []);
-      */
-    } catch (e) {
-      print('Error getting historical cash flow data: $e');
-      return [];
-    }
-  }
-
-  List<Map<String, dynamic>> _calculateCashFlowProjections(
-    List<Map<String, dynamic>> historicalData,
-    int monthsAhead,
-    bool includeSeasonality,
-  ) {
-    final projections = <Map<String, dynamic>>[];
-    final now = DateTime.now();
-
-    // Calcular promedios y tendencias
-    double avgRevenue = 0.0;
-    double avgExpenses = 0.0;
-    double trendFactor = 1.0;
-
-    if (historicalData.isNotEmpty) {
-      avgRevenue = historicalData
-          .map((d) => (d['revenue'] ?? 0.0).toDouble())
-          .reduce((a, b) => a + b) / historicalData.length;
-      
-      avgExpenses = historicalData
-          .map((d) => (d['expenses'] ?? 0.0).toDouble())
-          .reduce((a, b) => a + b) / historicalData.length;
-
-      // Calcular tendencia simple (últimos 3 meses vs anteriores)
-      if (historicalData.length >= 6) {
-        final recent = historicalData.take(3).toList();
-        final previous = historicalData.skip(3).take(3).toList();
-        
-        final recentAvg = recent.map((d) => (d['revenue'] ?? 0.0).toDouble()).reduce((a, b) => a + b) / 3;
-        final previousAvg = previous.map((d) => (d['revenue'] ?? 0.0).toDouble()).reduce((a, b) => a + b) / 3;
-        
-        trendFactor = previousAvg > 0 ? recentAvg / previousAvg : 1.0;
-      }
-    }
-
-    for (int i = 1; i <= monthsAhead; i++) {
-      final projectionDate = DateTime(now.year, now.month + i, 1);
-      
-      // Aplicar factor estacional si está habilitado
-      double seasonalFactor = 1.0;
-      if (includeSeasonality) {
-        seasonalFactor = _getSeasonalFactor(projectionDate.month);
-      }
-
-      // Aplicar tendencia gradual
-      final monthlyTrendFactor = 1.0 + ((trendFactor - 1.0) * i / monthsAhead);
-
-      final projectedRevenue = avgRevenue * seasonalFactor * monthlyTrendFactor;
-      final projectedExpenses = avgExpenses * seasonalFactor * monthlyTrendFactor * 0.95; // Ligera optimización de gastos
-      final projectedCashFlow = projectedRevenue - projectedExpenses;
-
-      projections.add({
-        'month': projectionDate.toIso8601String().split('T')[0].substring(0, 7),
-        'projected_revenue': projectedRevenue,
-        'projected_expenses': projectedExpenses,
-        'projected_cash_flow': projectedCashFlow,
-        'seasonal_factor': seasonalFactor,
-        'trend_factor': monthlyTrendFactor,
-      });
-    }
-
-    return projections;
-  }
-
-  double _getSeasonalFactor(int month) {
-    // Factores estacionales típicos para retail (ajustables por negocio)
-    const seasonalFactors = {
-      1: 0.85,  // Enero - post navidad
-      2: 0.90,  // Febrero
-      3: 0.95,  // Marzo
-      4: 1.00,  // Abril
-      5: 1.05,  // Mayo - día de la madre
-      6: 1.00,  // Junio
-      7: 0.95,  // Julio
-      8: 0.90,  // Agosto
-      9: 1.05,  // Septiembre - regreso a clases
-      10: 1.10, // Octubre
-      11: 1.15, // Noviembre - pre navidad
-      12: 1.25, // Diciembre - navidad
-    };
-    
-    return seasonalFactors[month] ?? 1.0;
-  }
-
-  double _calculateConfidenceLevel(List<Map<String, dynamic>> historicalData) {
-    if (historicalData.length < 3) return 0.5;
-    if (historicalData.length < 6) return 0.7;
-    if (historicalData.length < 12) return 0.8;
-    return 0.9;
-  }
-
-  // ==================== COMPARATIVAS HISTÓRICAS ====================
-
-  /// Genera comparativas históricas por período
+  /// Comparación del periodo actual con el anterior.
   Future<Map<String, dynamic>> generateHistoricalComparison({
     required int storeId,
     required String currentPeriodStart,
     required String currentPeriodEnd,
-    String comparisonType = 'previous_period', // 'previous_period', 'same_period_last_year'
+    String comparisonType = 'previous_period',
   }) async {
     try {
-      print('⚠️ generateHistoricalComparison temporalmente deshabilitado - función RPC no existe');
-      return {
-        'data': [],
-        'summary': {},
-        'disponible': false,
-        'motivo': 'fn_historical_comparison no disponible en este entorno',
-      };
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      final response = await _supabase.rpc('fn_historical_comparison', params: {
-        'store_id': storeId,
-        'current_start': currentPeriodStart,
-        'current_end': currentPeriodEnd,
-        'comparison_type': comparisonType,
+      final response = await _supabase.rpc('fn_fin_tendencias', params: {
+        'p_id_tienda': storeId,
+        'p_meses': 6,
       });
-
-      return response ?? _getMockHistoricalComparison(storeId);
-      */
+      final mapa = _mapa(response);
+      if (mapa.isEmpty) {
+        return {'disponible': false, 'motivo': 'Sin historial en la tienda'};
+      }
+      return {'disponible': true, ...mapa};
     } catch (e) {
-      print('Error generating historical comparison: $e');
-      return {'data': [], 'summary': {}, 'disponible': false, 'motivo': '$e'};
+      print('❌ Error generando comparativa histórica: $e');
+      return {'disponible': false, 'motivo': '$e'};
     }
   }
 
-  /// Análisis de tendencias por KPI
+  /// Serie de tendencia de la tienda (ventas, gastos, utilidad por mes).
   Future<Map<String, dynamic>> getTrendAnalysis({
     required int storeId,
-    required String kpi, // 'revenue', 'profit', 'margin', 'inventory_turnover'
+    required String kpi,
     int monthsBack = 12,
   }) async {
     try {
-      print('⚠️ getTrendAnalysis temporalmente deshabilitado - función RPC no existe');
-      return {
-        'data': [],
-        'summary': {},
-        'disponible': false,
-        'motivo': 'fn_trend_analysis no disponible en este entorno',
-      };
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      final response = await _supabase.rpc('fn_trend_analysis', params: {
-        'store_id': storeId,
-        'kpi': kpi,
-        'months_back': monthsBack,
+      final response = await _supabase.rpc('fn_fin_tendencias', params: {
+        'p_id_tienda': storeId,
+        'p_meses': monthsBack,
       });
-
-      return response ?? _getMockTrendAnalysis(kpi);
-      */
+      return _mapa(response);
     } catch (e) {
-      print('Error getting trend analysis: $e');
-      return {'data': [], 'summary': {}, 'disponible': false, 'motivo': '$e'};
+      print('❌ Error obteniendo tendencias: $e');
+      return {};
     }
   }
 
-  // ==================== CONTROL PRESUPUESTARIO ====================
+  // ==================== PRESUPUESTO ====================
 
-  /// Crea presupuesto por centro de costo
+  /// Crea una línea de presupuesto para un centro o tipo de costo.
+  ///
+  /// La tabla `app_cont_presupuesto` tiene una fila por (periodo, centro,
+  /// tipo), no un JSON de categorías como asumía la versión anterior.
   Future<void> createBudget({
     required int storeId,
-    required String period, // 'YYYY-MM' formato
-    required Map<String, double> categoryBudgets, // categoria_id -> monto
-    String? description,
+    required String period,
+    required double monto,
+    int? idCentroCosto,
+    int? idTipoCosto,
+    String moneda = 'CUP',
   }) async {
-    try {
-      await _supabase.from('app_cont_presupuesto').insert({
+    final periodo = '${period.trim()}-01'.substring(0, 10);
+    await _supabase.from('app_cont_presupuesto').upsert(
+      {
         'id_tienda': storeId,
-        'periodo': period,
-        'presupuesto_categorias': categoryBudgets,
-        'descripcion': description ?? 'Presupuesto generado automáticamente',
-        'fecha_creacion': DateTime.now().toIso8601String(),
-        'activo': true,
-      });
-    } catch (e) {
-      print('Error creating budget: $e');
-      rethrow;
-    }
+        'periodo': periodo,
+        'id_centro_costo': idCentroCosto,
+        'id_tipo_costo': idTipoCosto,
+        'monto': monto,
+        'moneda': moneda,
+        'uuid_usuario': _supabase.auth.currentUser?.id,
+      },
+      onConflict: 'id_tienda,periodo,id_centro_costo,id_tipo_costo',
+    );
   }
 
-  /// Obtiene análisis de variaciones presupuestarias
+  /// Presupuesto del periodo frente al gasto real.
   Future<Map<String, dynamic>> getBudgetVarianceAnalysis({
     required int storeId,
     required String period,
   }) async {
     try {
-      print('⚠️ getBudgetVarianceAnalysis temporalmente deshabilitado - función RPC no existe');
-      return {
-        'data': [],
-        'summary': {},
-        'disponible': false,
-        'motivo': 'fn_budget_variance_analysis no disponible en este entorno',
-      };
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      final response = await _supabase.rpc('fn_budget_variance_analysis', params: {
-        'store_id': storeId,
-        'period': period,
+      final response = await _supabase.rpc('fn_fin_presupuesto_vs_real', params: {
+        'p_id_tienda': storeId,
+        'p_periodo': '${period.trim()}-01',
       });
-
-      return response ?? _getMockBudgetVariance(storeId, period);
-      */
+      final mapa = _mapa(response);
+      if (mapa.isEmpty) {
+        return {
+          'disponible': false,
+          'motivo': 'La tienda no tiene presupuesto definido para el periodo',
+          'filas': <Map<String, dynamic>>[],
+        };
+      }
+      return {'disponible': true, ...mapa};
     } catch (e) {
-      print('Error getting budget variance: $e');
-      return {'data': [], 'summary': {}, 'disponible': false, 'motivo': '$e'};
+      print('❌ Error obteniendo variación presupuestaria: $e');
+      return {'disponible': false, 'motivo': '$e', 'filas': <Map<String, dynamic>>[]};
     }
   }
 
-  /// Sistema de aprobaciones de gastos excepcionales (TEMPORALMENTE DESHABILITADO)
+  // ==================== APROBACIONES ====================
+
+  /// Solicita aprobación para un gasto excepcional.
   Future<void> requestExpenseApproval({
     required int storeId,
     required double amount,
@@ -391,73 +245,92 @@ class FinancialReportsService {
     required String justification,
     String? attachments,
   }) async {
-    try {
-      print('⚠️ requestExpenseApproval temporalmente deshabilitado - tabla no existe');
-      return;
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      await _supabase.from('app_cont_aprobacion_gastos').insert({
-        'id_tienda': storeId,
-        'monto': amount,
-        'id_categoria': categoryId,
-        'descripcion': description,
-        'justificacion': justification,
-        'adjuntos': attachments,
-        'estado': 'pendiente',
-        'fecha_solicitud': DateTime.now().toIso8601String(),
-        'solicitado_por': _supabase.auth.currentUser?.id,
-      });
-      */
-    } catch (e) {
-      print('Error requesting expense approval: $e');
-    }
+    await _supabase.from('app_cont_aprobacion_gastos').insert({
+      'id_tienda': storeId,
+      'monto': amount,
+      'descripcion': description,
+      'motivo': justification,
+      'estado': 1,
+      'solicitado_por': _supabase.auth.currentUser?.id,
+    });
   }
 
-  /// Obtiene gastos pendientes de aprobación (TEMPORALMENTE DESHABILITADO)
+  /// Aprobaciones pendientes (estado 1).
   Future<List<Map<String, dynamic>>> getPendingApprovals({
     required int storeId,
   }) async {
     try {
-      print('⚠️ getPendingApprovals temporalmente deshabilitado - tabla no existe');
-      return [];
-      
-      /* CÓDIGO ORIGINAL COMENTADO:
-      final response = await _supabase
-          .from('app_cont_aprobacion_gastos')
-          .select('*')
-          .eq('id_tienda', storeId)
-          .eq('estado', 'pendiente')
-          .order('fecha_solicitud', ascending: false);
-
-      return List<Map<String, dynamic>>.from(response ?? []);
-      */
+      final response = await _supabase.rpc('fn_fin_listar_aprobaciones', params: {
+        'p_id_tienda': storeId,
+        'p_estado': 1,
+      });
+      return _lista(response);
     } catch (e) {
-      print('Error getting pending approvals: $e');
+      print('❌ Error obteniendo aprobaciones pendientes: $e');
       return [];
     }
   }
 
-  // ==================== UTILIDADES PRIVADAS ====================
-
-  Future<int> _getStoreId() async {
-    try {
-      final userPrefs = UserPreferencesService();
-      final storeId = await userPrefs.getIdTienda();
-      return storeId ?? 1;
-    } catch (e) {
-      print('❌ Error obteniendo store ID: $e');
-      return 1;
-    }
+  /// Resuelve una aprobación. `p_estado`: 2 aprobado, 3 rechazado.
+  Future<bool> resolveApproval({
+    required int approvalId,
+    required int estado,
+    String? motivo,
+  }) async {
+    final response = await _supabase.rpc('fn_fin_resolver_aprobacion', params: {
+      'p_id_aprobacion': approvalId,
+      'p_estado': estado,
+      'p_motivo': motivo,
+    });
+    return response == true;
   }
 
-  Future<String> _getUserId() async {
-    try {
-      final userPrefs = UserPreferencesService();
-      final userId = await userPrefs.getUserId();
-      return userId ?? 'default-user';
-    } catch (e) {
-      print('❌ Error obteniendo user ID: $e');
-      return 'default-user';
+  // ==================== UTILIDADES ====================
+
+  Map<String, String> _rangoDePeriodo(String period) {
+    final ahora = DateTime.now();
+    late DateTime inicio;
+    switch (period) {
+      case 'today':
+        inicio = DateTime(ahora.year, ahora.month, ahora.day);
+        break;
+      case 'week':
+        inicio = ahora.subtract(Duration(days: ahora.weekday - 1));
+        break;
+      case 'quarter':
+        inicio = DateTime(ahora.year, ((ahora.month - 1) ~/ 3) * 3 + 1, 1);
+        break;
+      case 'year':
+        inicio = DateTime(ahora.year, 1, 1);
+        break;
+      case 'month':
+      default:
+        inicio = DateTime(ahora.year, ahora.month, 1);
     }
+    return {
+      'start': inicio.toIso8601String().split('T')[0],
+      'end': ahora.toIso8601String().split('T')[0],
+    };
+  }
+
+  Map<String, dynamic> _mapa(dynamic valor) {
+    if (valor is Map<String, dynamic>) return valor;
+    if (valor is Map) return Map<String, dynamic>.from(valor);
+    return const {};
+  }
+
+  List<Map<String, dynamic>> _lista(dynamic valor) {
+    if (valor is List) {
+      return valor
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList(growable: false);
+    }
+    return const [];
+  }
+
+  num _num(dynamic valor) {
+    if (valor is num) return valor;
+    return num.tryParse('${valor ?? ''}') ?? 0;
   }
 }

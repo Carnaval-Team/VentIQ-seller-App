@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import '../models/analytics/inventory_metrics.dart';
 import '../models/crm/crm_metrics.dart';
 import 'customer_service.dart';
+import 'interacciones_service.dart';
 import 'analytics_service.dart';
 import 'supplier_service.dart';
 import 'auth_service.dart';
@@ -418,112 +419,55 @@ class DashboardService {
 
   /// Obtener métricas CRM integradas (clientes + proveedores)
   static Future<CRMMetrics> getCRMMetrics({int? storeId}) async {
-    try {
-      // Obtener storeId si no se proporciona
-      final currentStoreId = storeId ?? await _prefsService.getIdTienda();
-      if (currentStoreId == null) {
-        print('⚠️ No se pudo obtener storeId, usando métricas vacías');
-        return const CRMMetrics();
-      }
-
-      // Obtener métricas reales de clientes
-      final customerMetrics = await CustomerService.getCustomerMetrics();
-      final totalCustomers = customerMetrics['total_customers'] ?? 0;
-      final activeCustomers = customerMetrics['active_customers'] ?? 0;
-      final vipCustomers = customerMetrics['vip_customers'] ?? 0;
-
-      // Obtener métricas reales de proveedores
-      Map<String, dynamic> supplierMetrics;
-      try {
-        final suppliers = await SupplierService.getAllSuppliers();
-        supplierMetrics = {
-          'total_proveedores': suppliers.length,
-          'proveedores_activos': suppliers.where((s) => s.isActive).length,
-          'lead_time_promedio': 5.0,
-          'valor_compras_mes': 0.0,
-          'performance_promedio': 85.0,
-        };
-      } catch (e) {
-        print('❌ Error obteniendo proveedores: $e');
-        supplierMetrics = {
-          'total_proveedores': 0,
-          'proveedores_activos': 0,
-          'lead_time_promedio': 0.0,
-          'valor_compras_mes': 0.0,
-          'performance_promedio': 0.0,
-        };
-      }
-      // Calcular score de relaciones
-      final relationshipScore = _calculateRelationshipScore(
-        supplierMetrics,
-        totalCustomers,
-        activeCustomers,
-      );
-      final totalContacts =
-          totalCustomers + (supplierMetrics['total_proveedores'] ?? 0);
-      return CRMMetrics(
-        // Datos de clientes
-        // Datos reales de clientes
-        totalCustomers: totalCustomers,
-        activeCustomers: activeCustomers,
-        vipCustomers: vipCustomers,
-        averageCustomerValue: customerMetrics['average_order_value'] ?? 0.0,
-        loyaltyPoints: (totalCustomers * 50).toDouble(),
-        // Datos de proveedores (del método existente)
-        totalSuppliers: supplierMetrics['total_proveedores'] ?? 0,
-        activeSuppliers: supplierMetrics['proveedores_activos'] ?? 0,
-        averageLeadTime: supplierMetrics['lead_time_promedio'] ?? 0.0,
-        totalPurchaseValue: supplierMetrics['valor_compras_mes'] ?? 0.0,
-        uniqueProducts: 0, // Se puede calcular desde inventario
-        // Métricas integradas
-        relationshipScore: relationshipScore,
-        totalContacts: totalContacts,
-        recentInteractions: 45,
-      );
-    } catch (e) {
-      print('❌ Error obteniendo métricas CRM: $e');
-      return const CRMMetrics(); // Retorna métricas vacías como fallback
+    final currentStoreId = storeId ?? await _prefsService.getIdTienda();
+    if (currentStoreId == null) {
+      return const CRMMetrics();
     }
-  }
 
-  /// Obtener métricas de proveedores de la tienda
-  static Future<Map<String, dynamic>> _getSupplierMetricsForStore(
-    int storeId,
-  ) async {
+    final customerMetrics = await CustomerService.getCustomerMetrics();
+    final totalCustomers = customerMetrics['total_customers'] ?? 0;
+    final activeCustomers = customerMetrics['active_customers'] ?? 0;
+    final vipCustomers = customerMetrics['vip_customers'] ?? 0;
+
+    // Proveedores: solo lo que la tabla puede responder (total y activos).
+    var totalSuppliers = 0;
+    var activeSuppliers = 0;
     try {
-      // Obtener todos los proveedores de la tienda
       final suppliers = await SupplierService.getAllSuppliers();
-
-      return {
-        'total_proveedores': suppliers.length,
-        'proveedores_activos': suppliers.where((s) => s.isActive).length,
-        'lead_time_promedio': 5.0, // Valor por defecto
-        'valor_compras_mes': 0.0, // Se puede calcular desde compras
-        'performance_promedio': 85.0, // Valor por defecto
-      };
+      totalSuppliers = suppliers.length;
+      activeSuppliers = suppliers.where((s) => s.isActive).length;
     } catch (e) {
-      print('❌ Error obteniendo métricas de proveedores: $e');
-      return {
-        'total_proveedores': 0,
-        'proveedores_activos': 0,
-        'lead_time_promedio': 0.0,
-        'valor_compras_mes': 0.0,
-        'performance_promedio': 0.0,
-      };
+      print('❌ Error obteniendo proveedores: $e');
     }
-  }
 
-  /// Calcular score de relaciones comerciales
-  static double _calculateRelationshipScore(
-    Map<String, dynamic> supplierMetrics,
-    int totalCustomers,
-    int activeCustomers,
-  ) {
-    final supplierScore = supplierMetrics['performance_score'] ?? 0.0;
-    final customerScore =
-        totalCustomers > 0 ? (activeCustomers / totalCustomers) * 100 : 0.0;
+    // Interacciones reales de la tienda (últimas registradas).
+    var interacciones = 0;
+    try {
+      final filas = await InteraccionesService()
+          .getUltimasInteraccionesTienda(currentStoreId);
+      interacciones = filas.length;
+    } catch (e) {
+      print('❌ Error obteniendo interacciones: $e');
+    }
 
-    return ((supplierScore + customerScore) / 2).clamp(0.0, 100.0);
+    return CRMMetrics(
+      totalCustomers: totalCustomers,
+      activeCustomers: activeCustomers,
+      vipCustomers: vipCustomers,
+      averageCustomerValue: customerMetrics['average_order_value'] ?? 0.0,
+      // El pasivo real de puntos vive en el schema pts (PuntosAdminService);
+      // aquí no se duplica ni se inventa.
+      loyaltyPoints: 0,
+      totalSuppliers: totalSuppliers,
+      activeSuppliers: activeSuppliers,
+      // Sin fuente en el esquema: se dejan en 0 y no se pintan.
+      averageLeadTime: 0,
+      totalPurchaseValue: 0,
+      uniqueProducts: 0,
+      relationshipScore: 0,
+      totalContacts: totalCustomers + totalSuppliers,
+      recentInteractions: interacciones,
+    );
   }
 
   /// Obtener top proveedores por período

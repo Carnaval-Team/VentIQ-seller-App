@@ -10,36 +10,28 @@ class MarketingService {
   // =====================================================
 
   /// Obtiene resumen general de marketing
-  Future<Map<String, dynamic>> getDashboardSummary({int? storeId}) async {
-    try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId();
-      if (selectedStoreId == null) {
-        print('⚠️ No hay tienda seleccionada, usando tienda por defecto (ID: 1)');
-        // Usar tienda por defecto si no hay selección
-        final defaultStoreId = 1;
-        
-        final response = await _supabase.rpc(
-          'fn_marketing_dashboard_resumen',
-          params: {'p_id_tienda': defaultStoreId},
-        );
-
-        print('✅ Respuesta dashboard (tienda por defecto): $response');
-        return response ?? _getMockDashboardData();
-      }
-
-      print('📊 Obteniendo resumen de marketing para tienda: $selectedStoreId');
-
-      final response = await _supabase.rpc(
-        'fn_marketing_dashboard_resumen',
-        params: {'p_id_tienda': selectedStoreId},
-      );
-
-      print('✅ Respuesta dashboard: $response');
-      return response ?? _getMockDashboardData();
-    } catch (e) {
-      print('❌ Error obteniendo resumen dashboard: $e');
-      return _getMockDashboardData();
+  /// Tienda obligatoria: sin tienda no se consulta. Antes se caía a la tienda 1,
+  /// que podía leer o escribir datos de otro comercio sin avisar.
+  Future<int> _requireStoreId(int? storeId) async {
+    final selected = storeId ?? await _storeSelectorService.resolveSelectedStoreId();
+    if (selected == null) {
+      throw StateError('No hay tienda seleccionada');
     }
+    return selected;
+  }
+
+  Future<Map<String, dynamic>> getDashboardSummary({int? storeId}) async {
+    final selectedStoreId = await _requireStoreId(storeId);
+
+    print('📊 Obteniendo resumen de marketing para tienda: $selectedStoreId');
+
+    final response = await _supabase.rpc(
+      'fn_marketing_dashboard_resumen',
+      params: {'p_id_tienda': selectedStoreId},
+    );
+
+    // Sin datos = mapa vacío; el error se propaga para que la pantalla lo muestre.
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
   }
 
   /// Obtiene métricas de rendimiento
@@ -48,26 +40,20 @@ class MarketingService {
     DateTime? fechaDesde,
     DateTime? fechaHasta,
   }) async {
-    try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
+    final selectedStoreId = await _requireStoreId(storeId);
 
-      print('📈 Obteniendo métricas de rendimiento para tienda: $selectedStoreId');
+    print('📈 Obteniendo métricas de rendimiento para tienda: $selectedStoreId');
 
-      final response = await _supabase.rpc(
-        'fn_marketing_metricas_rendimiento',
-        params: {
-          'p_id_tienda': selectedStoreId,
-          'p_fecha_desde': fechaDesde?.toIso8601String().split('T')[0],
-          'p_fecha_hasta': fechaHasta?.toIso8601String().split('T')[0],
-        },
-      );
+    final response = await _supabase.rpc(
+      'fn_marketing_metricas_rendimiento',
+      params: {
+        'p_id_tienda': selectedStoreId,
+        'p_fecha_desde': fechaDesde?.toIso8601String().split('T')[0],
+        'p_fecha_hasta': fechaHasta?.toIso8601String().split('T')[0],
+      },
+    );
 
-      print('✅ Respuesta métricas: $response');
-      return response ?? _getMockMetricsData();
-    } catch (e) {
-      print('❌ Error obteniendo métricas: $e');
-      return _getMockMetricsData();
-    }
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
   }
 
   // =====================================================
@@ -81,7 +67,7 @@ class MarketingService {
     int offset = 0,
   }) async {
     try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
+      final selectedStoreId = await _requireStoreId(storeId);
 
       print('📋 Listando campañas para tienda: $selectedStoreId');
 
@@ -197,7 +183,7 @@ class MarketingService {
   /// Lista comunicaciones
   Future<List<Map<String, dynamic>>> listCommunications({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
+      final selectedStoreId = await _requireStoreId(storeId);
 
       print('📧 Listando comunicaciones para tienda: $selectedStoreId');
 
@@ -285,7 +271,7 @@ class MarketingService {
   /// Lista segmentos de clientes
   Future<List<Map<String, dynamic>>> listSegments({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
+      final selectedStoreId = await _requireStoreId(storeId);
 
       print('👥 Listando segmentos para tienda: $selectedStoreId');
 
@@ -416,7 +402,7 @@ class MarketingService {
   @Deprecated('Legado. La billetera de puntos es PuntosAdminService (schema pts).')
   Future<Map<String, dynamic>> getLoyaltySummary({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
+      final selectedStoreId = await _requireStoreId(storeId);
 
       print('⭐ Obteniendo resumen de fidelización para tienda: $selectedStoreId');
 
@@ -442,7 +428,7 @@ class MarketingService {
     int limit = 50,
   }) async {
     try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
+      final selectedStoreId = await _requireStoreId(storeId);
 
       print('⭐ Listando eventos de fidelización para tienda: $selectedStoreId');
 
@@ -509,7 +495,7 @@ class MarketingService {
     DateTime? fechaHasta,
   }) async {
     try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
+      final selectedStoreId = await _requireStoreId(storeId);
 
       print('📊 Obteniendo análisis de promociones para tienda: $selectedStoreId');
 
@@ -523,17 +509,17 @@ class MarketingService {
       );
 
       print('✅ Respuesta análisis promociones: $response');
-      return response ?? _getMockPromotionAnalysis();
+      return response is Map<String, dynamic> ? response : <String, dynamic>{};
     } catch (e) {
       print('❌ Error obteniendo análisis promociones: $e');
-      return _getMockPromotionAnalysis();
+      rethrow;
     }
   }
 
   /// Obtiene análisis de clientes
   Future<Map<String, dynamic>> getClientAnalysis({int? storeId}) async {
     try {
-      final selectedStoreId = storeId ?? await _storeSelectorService.resolveSelectedStoreId() ?? 1;
+      final selectedStoreId = await _requireStoreId(storeId);
 
       print('👥 Obteniendo análisis de clientes para tienda: $selectedStoreId');
 
@@ -543,10 +529,10 @@ class MarketingService {
       );
 
       print('✅ Respuesta análisis clientes: $response');
-      return response ?? _getMockClientAnalysis();
+      return response is Map<String, dynamic> ? response : <String, dynamic>{};
     } catch (e) {
       print('❌ Error obteniendo análisis clientes: $e');
-      return _getMockClientAnalysis();
+      rethrow;
     }
   }
 
@@ -582,54 +568,5 @@ class MarketingService {
       print('❌ Error obteniendo criterios segmentación: $e');
       return [];
     }
-  }
-
-  // =====================================================
-  // MOCK DATA FOR FALLBACK
-  // =====================================================
-
-  Map<String, dynamic> _getMockDashboardData() {
-    return {
-      'total_promociones': 8,
-      'promociones_activas': 3,
-      'total_campanas': 5,
-      'campanas_activas': 2,
-      'total_segmentos': 4,
-      'comunicaciones_enviadas': 12,
-      'eventos_fidelizacion': 45,
-    };
-  }
-
-  Map<String, dynamic> _getMockMetricsData() {
-    return {
-      'periodo': {
-        'desde': DateTime.now().subtract(const Duration(days: 30)).toIso8601String(),
-        'hasta': DateTime.now().toIso8601String(),
-      },
-      'promociones_creadas': 3,
-      'campanas_ejecutadas': 2,
-      'comunicaciones_enviadas': 8,
-      'eventos_fidelizacion': 25,
-    };
-  }
-
-  Map<String, dynamic> _getMockPromotionAnalysis() {
-    return {
-      'total_promociones': 8,
-      'promociones_utilizadas': 6,
-      'descuento_total_aplicado': 125000.0,
-      'roi_promociones': 2.8,
-      'conversion_rate': 15.2,
-    };
-  }
-
-  Map<String, dynamic> _getMockClientAnalysis() {
-    return {
-      'total_clientes': 150,
-      'clientes_activos': 89,
-      'clientes_nuevos_mes': 12,
-      'ticket_promedio': 45000.0,
-      'frecuencia_compra': 2.3,
-    };
   }
 }

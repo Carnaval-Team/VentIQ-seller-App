@@ -1,0 +1,121 @@
+-- ============================================================================
+-- BORRADOR — RLS del schema carnavalapp
+-- ============================================================================
+--  *** NO EJECUTAR TAL CUAL ***
+--
+-- Este archivo NO corrige el bug del trigger. El bug se corrigió pasando la
+-- función a SECURITY DEFINER. Aquí solo se documenta la deuda de seguridad
+-- que apareció al auditar, para que se decida aparte.
+--
+-- ----------------------------------------------------------------------------
+-- Lo que hay hoy en producción (verificado el 2026-12-04)
+-- ----------------------------------------------------------------------------
+--   carnavalapp."Orders"        RLS ON   policy "todo en orders" FOR ALL
+--                                        USING (true) WITH CHECK (true)
+--   carnavalapp."OrderDetails"  RLS OFF  sin policies
+--   carnavalapp."Usuarios"      RLS OFF  sin policies
+--   carnavalapp."Productos"     RLS OFF  sin policies
+--   carnavalapp."Carrito"       RLS ON   policies por usuario (correctas)
+--
+-- ----------------------------------------------------------------------------
+-- Por qué es un problema
+-- ----------------------------------------------------------------------------
+-- La app Carnaval escribe con el JWT del comprador (rol authenticated) y usa
+-- el schema carnavalapp por PostgREST. Con RLS desactivado en OrderDetails,
+-- Usuarios y Productos, y una policy permisiva en Orders, cualquier sesión
+-- autenticada de la app puede:
+--
+--   * leer y modificar líneas de pedidos de otros clientes (incluido precio);
+--   * leer datos personales de todos los usuarios (email, teléfono);
+--   * modificar el stock de Carnaval (Productos.stock), que el trigger usa
+--     como fuente de verdad para decidir qué se vende;
+--   * cambiar el status de una orden ajena.
+--
+-- NO era la causa del fallo del trigger: el trigger leía public.app_dat_tienda,
+-- no estas tablas.
+--
+-- ----------------------------------------------------------------------------
+-- Cuidado al activar RLS
+-- ----------------------------------------------------------------------------
+-- Activar RLS sin policies deja la app sin acceso: el checkout deja de poder
+-- insertar en Orders/OrderDetails y la app se rompe en producción.
+-- Hay que desplegar policies y cliente en el mismo pase, y probar:
+--   - crear orden (RPC fn_crear_orden_carnaval, INVOKER -> la policy debe
+--     permitir INSERT a authenticated sobre la orden propia);
+--   - leer historial de órdenes;
+--   - insertar/actualizar/borrar carrito;
+--   - detalle de producto y stock.
+--
+-- ----------------------------------------------------------------------------
+-- Propuesta mínima (revisar antes de ejecutar; SIN PROBAR)
+-- ----------------------------------------------------------------------------
+-- BEGIN;
+--
+-- -- Orders: cada cliente ve y crea solo lo suyo; el repartidor asignado lo ve.
+-- ALTER TABLE carnavalapp."Orders" ENABLE ROW LEVEL SECURITY;
+-- DROP POLICY "todo en orders" ON carnavalapp."Orders";
+--
+-- CREATE POLICY orders_select ON carnavalapp."Orders"
+--     FOR SELECT TO authenticated
+--     USING (
+--         user_id = (SELECT id FROM carnavalapp."Usuarios"
+--                     WHERE uuid = auth.uid() LIMIT 1)
+--         OR repartidor = (SELECT id FROM carnavalapp.repartidores
+--                           WHERE uuid = auth.uid() LIMIT 1)
+--     );
+--
+-- CREATE POLICY orders_insert ON carnavalapp."Orders"
+--     FOR INSERT TO authenticated
+--     WITH CHECK (
+--         user_id = (SELECT id FROM carnavalapp."Usuarios"
+--                     WHERE uuid = auth.uid() LIMIT 1)
+--     );
+--
+-- CREATE POLICY orders_update ON carnavalapp."Orders"
+--     FOR UPDATE TO authenticated
+--     USING (
+--         user_id = (SELECT id FROM carnavalapp."Usuarios"
+--                     WHERE uuid = auth.uid() LIMIT 1)
+--         OR repartidor = (SELECT id FROM carnavalapp.repartidores
+--                           WHERE uuid = auth.uid() LIMIT 1)
+--     )
+--     WITH CHECK (true);
+--
+-- -- OrderDetails: se hereda del dueño de la orden.
+-- ALTER TABLE carnavalapp."OrderDetails" ENABLE ROW LEVEL SECURITY;
+--
+-- CREATE POLICY orderdetails_select ON carnavalapp."OrderDetails"
+--     FOR SELECT TO authenticated
+--     USING (EXISTS (SELECT 1 FROM carnavalapp."Orders" o
+--                    WHERE o.id = order_id));
+--
+-- CREATE POLICY orderdetails_insert ON carnavalapp."OrderDetails"
+--     FOR INSERT TO authenticated
+--     WITH CHECK (EXISTS (SELECT 1 FROM carnavalapp."Orders" o
+--                         WHERE o.id = order_id));
+--
+-- -- Usuarios: cada uno ve y actualiza su fila.
+-- ALTER TABLE carnavalapp."Usuarios" ENABLE ROW LEVEL SECURITY;
+--
+-- CREATE POLICY usuarios_propio ON carnavalapp."Usuarios"
+--     FOR ALL TO authenticated
+--     USING (uuid = auth.uid())
+--     WITH CHECK (uuid = auth.uid());
+--
+-- -- Productos: lectura pública (catálogo), escritura solo por RPC/service_role.
+-- ALTER TABLE carnavalapp."Productos" ENABLE ROW LEVEL SECURITY;
+--
+-- CREATE POLICY productos_select ON carnavalapp."Productos"
+--     FOR SELECT TO authenticated, anon USING (true);
+--
+-- COMMIT;
+--
+-- ----------------------------------------------------------------------------
+-- OJO con el trigger
+-- ----------------------------------------------------------------------------
+-- fn_crear_orden_carnaval (la RPC del checkout) es SECURITY INVOKER y hace
+-- INSERT en Orders y OrderDetails con el JWT del cliente. Las policies de
+-- arriba lo permiten porque el pedido es del propio user_id.
+-- Si se cambia esa RPC a SECURITY DEFINER, estas policies dejan de aplicar y
+-- hay que revisar el reparto de responsabilidades.
+-- ============================================================================

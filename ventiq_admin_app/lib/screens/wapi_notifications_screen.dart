@@ -15,13 +15,19 @@ import '../models/wapi_session.dart';
 import '../services/user_preferences_service.dart';
 import '../services/wapi_licencia_service.dart';
 import '../services/wapi_notification_service.dart';
+import '../services/wapi_tutorial_store.dart';
+import '../utils/wapi_carga.dart';
+import '../utils/wapi_errores.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/tutorial_guiado.dart';
 import '../widgets/wapi_add_bot_sheet.dart';
+import '../widgets/wapi_centro_control.dart';
 import '../widgets/wapi_destinatario_picker.dart';
 import '../widgets/wapi_envio_tanda_card.dart';
 import '../widgets/wapi_qr_dialog.dart';
 import '../widgets/wapi_session_card.dart';
-import '../utils/wapi_errores.dart';
+import '../widgets/wapi_tutorial_pasos.dart';
+import '../widgets/wapi_ui.dart';
 import 'wapi_agotado_config_screen.dart';
 import 'wapi_product_selector_screen.dart';
 import 'wapi_schedule_config_screen.dart';
@@ -67,6 +73,27 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
 
   /// Evita lanzar dos autorrecuperaciones a la vez (una por cada refresco).
   bool _autoRecuperando = false;
+
+  // ── Carga tolerante ────────────────────────────────────────────────────
+  // Cada sección se lee por separado: si una falla, se conserva lo que ya
+  // había y se pinta su propio aviso. Antes un fallo en el historial tumbaba
+  // también las sesiones y la programación y la pantalla quedaba en blanco.
+  final _fallos = WapiFallosCarga();
+
+  /// Fallo al leer la licencia. NO es lo mismo que "no tiene licencia": si hay
+  /// error hay que reintentar, no vender.
+  WapiFalloCarga? _errorLicencia;
+
+  // ── Tutorial guiado ────────────────────────────────────────────────────
+  // El motor mide el widget real, así que necesita GlobalKey (no ValueKey).
+  final _kBots = GlobalKey();
+  final _kEnvio = GlobalKey();
+  final _kProgramacion = GlobalKey();
+  final _kAgotado = GlobalKey();
+  final _kHistorial = GlobalKey();
+
+  WapiTutorialStore? _tutorialStore;
+  bool _tutorialAutoIntentado = false;
 
   @override
   void initState() {
@@ -174,6 +201,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _errorLicencia = null;
     });
     try {
       final idTienda = await UserPreferencesService().getIdTienda();
@@ -181,53 +209,158 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
         throw Exception('No hay tienda seleccionada');
       }
       _idTienda = idTienda;
+      _tutorialStore = await WapiTutorialStore.paraTienda(idTienda);
 
       // Refrescar licencia ignorando caché para reflejar acreditaciones
       // recientes hechas en backend.
       _licService.invalidate(idTienda);
-      final results = await Future.wait([
-        _licService.getLicenciaActual(idTienda),
-        _licService.getPlanVigente(),
-      ]);
-      _licencia = results[0] as WapiLicencia?;
-      _planVigente = results[1] as WapiLicenciaPlan?;
 
-      // Solo cargamos sesiones/programación/logs cuando hay licencia activa.
-      if (_licencia?.isActive == true) {
+      // Lecturas que distinguen "no hay licencia" de "no se pudo leer". Un
+      // timeout de red ya no se convierte en la pantalla de venta para alguien
+      // que sí tiene la licencia pagada.
+      final licCarga = await _licService.leerLicenciaActual(idTienda);
+      final planCarga = await _licService.leerPlanVigente();
+      if (!mounted) return;
+
+      _licencia = licCarga.valor;
+      _planVigente = planCarga.valor;
+      _errorLicencia = licCarga.fallo ? licCarga.error : null;
+
+      // Si no pudimos LEER la licencia no decidimos nada más: la UI ofrece
+      // reintentar en vez de vender.
+      if (_errorLicencia == null && _licencia?.isActive == true) {
         await _reloadData();
       }
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _reloadData() async {
-    if (_idTienda == null) return;
+  /// Carga las cuatro secciones de la pantalla **por separado**.
+  ///
+  /// Antes era un `Future.wait`: un fallo en las etiquetas de destinatarios
+  /// tumbaba también las sesiones y la programación, y la pantalla entera caía
+  /// al estado de error con el texto crudo de la excepción. Ahora cada sección
+  /// que falla deja su hueco, conserva lo último bueno que había y se puede
+  /// reintentar sola.
+  Future<void> _reloadData({bool avisarFallo = false}) async {
+    final idTienda = _idTienda;
+    if (idTienda == null) return;
+
+    _fallos.empezar(4);
+
     // Traemos bastantes logs: una sola tanda puede tener cientos de filas
     // (productos × destinos), así que con 10 no se veía ni un envío completo.
-    final results = await Future.wait([
-      _service.listSessions(_idTienda!),
-      _service.getProgramacion(_idTienda!),
-      _service.getRecentLogs(_idTienda!, limit: 400),
-      _service.getEtiquetasDestinatarios(_idTienda!),
-    ]);
+    final sesionesC = await cargarSeccion<List<WapiSession>>(
+      WapiSeccion.bots,
+      () => _service.listSessions(idTienda),
+    );
+    final progC = await cargarSeccion<WapiProgramacion?>(
+      WapiSeccion.programacion,
+      () => _service.getProgramacion(idTienda),
+    );
+    final logsC = await cargarSeccion<List<WapiEnvioLog>>(
+      WapiSeccion.historial,
+      () => _service.getRecentLogs(idTienda, limit: 400),
+    );
+    final etiquetasC = await cargarSeccion<Map<String, String>>(
+      WapiSeccion.destinos,
+      () => _service.getEtiquetasDestinatarios(idTienda),
+    );
+
+    _fallos
+      ..agregarCarga(sesionesC)
+      ..agregarCarga(progC)
+      ..agregarCarga(logsC)
+      ..agregarCarga(etiquetasC);
+
     if (!mounted) return;
-    final logs = results[2] as List<WapiEnvioLog>;
-    final tandas = WapiEnvioTanda.agrupar(logs);
-    await _cargarNombresProducto(tandas);
-    if (!mounted) return;
+
+    // Lo que falló conserva el valor anterior: un dato de hace un minuto es
+    // mejor que una pantalla vacía.
+    final sesiones = sesionesC.valorOSiFalla(_sesiones) ?? _sesiones;
+    final prog = progC.valorOSiFalla(_programacion);
+    final etiquetas = etiquetasC.valorOSiFalla(_etiquetasChat) ?? _etiquetasChat;
+
+    var tandas = _tandas;
+    final logs = logsC.valor;
+    if (logs != null) {
+      tandas = WapiEnvioTanda.agrupar(logs);
+      await _cargarNombresProducto(tandas);
+      if (!mounted) return;
+    }
+
     setState(() {
-      _sesiones = results[0] as List<WapiSession>;
-      _programacion = results[1] as WapiProgramacion?;
+      _sesiones = sesiones;
+      _programacion = prog;
       _tandas = tandas;
-      _etiquetasChat = results[3] as Map<String, String>;
+      _etiquetasChat = etiquetas;
     });
+
     _sincronizarAutoRefresh();
     _autoRecuperarSiHaceFalta();
     // Best-effort y aislado: si faltan las tablas de agotado sólo se avisa.
     _cargarAgotado();
+    _avisarTutorialUnaVez();
+
+    if (avisarFallo && _fallos.hayFallos && mounted) {
+      final f = _fallos.principal!;
+      _aviso('No se pudo actualizar todo. ${f.explicacion}', color: AppColors.warning);
+    }
+  }
+
+  // ── Tutorial guiado ─────────────────────────────────────────────────────
+
+  /// Abre el recorrido de coach marks sobre la pantalla real.
+  ///
+  /// Los pasos se construyen aquí, no en el widget, porque dependen del estado
+  /// ya cargado (¿hay bot?, ¿hay programación?). Un paso cuya sección no está
+  /// montada lo salta el motor.
+  Future<void> _abrirTutorial() async {
+    if (!mounted) return;
+    final pasos = pasosTutorialWapi(
+      kBots: _kBots,
+      kEnvio: _kEnvio,
+      kProgramacion: _kProgramacion,
+      kAgotado: _kAgotado,
+      kHistorial: _kHistorial,
+      haySesiones: _sesiones.isNotEmpty,
+      hayProgramacion: _programacion != null,
+      hayAgotadoDisponible: !_agotadoNoDisponible,
+    );
+    final completado = await mostrarTutorialGuiado(context, pasos: pasos);
+    if (!mounted) return;
+    // Se marca visto también al saltarlo: si no, reaparece en cada apertura y
+    // se convierte en un estorbo en vez de una ayuda.
+    await _tutorialStore?.marcarVisto();
+    if (!mounted) return;
+    if (completado) {
+      _aviso(
+        'Eso es todo. Puedes repetir el tutorial con el icono de la gorra.',
+        color: AppColors.success,
+      );
+    }
+  }
+
+  /// La primera vez que hay datos en pantalla, se enseña el recorrido solo.
+  ///
+  /// No se abre mientras carga ni cuando la licencia está en error: el tutorial
+  /// mide widgets que todavía no existen y el paso se saltaría en silencio.
+  void _avisarTutorialUnaVez() {
+    if (_tutorialAutoIntentado || _loading) return;
+    if (_errorLicencia != null || _licencia?.isActive != true) return;
+    if (_sesiones.isEmpty && _tandas.isEmpty) return;
+    _tutorialAutoIntentado = true;
+
+    final store = _tutorialStore;
+    if (store == null || store.yaVisto) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await _abrirTutorial();
+    });
   }
 
   /// Si hay un bot **ya vinculado** que quedó caído, lo levantamos nosotros.
@@ -388,10 +521,17 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
               color: AppColors.warning);
           break;
         case 'delete':
+          // El aviso dice QUÉ se lleva por delante: la difusión programada cae
+          // por la FK `ON DELETE CASCADE`, y los mensajes pendientes ya no se
+          // pueden reanudar porque la tanda queda sin sesión.
           final ok = await _confirm(
-              'Eliminar bot',
-              '¿Eliminar el bot "${s.nombre}"? '
-              'Esta acción no se puede deshacer.');
+            'Eliminar bot',
+            '¿Eliminar el bot "${s.nombre}"?\n\n'
+                'Se borrará también su difusión diaria programada. El historial '
+                'de envíos se conserva, pero los mensajes pendientes ya no se '
+                'podrán reanudar.\n\n'
+                'Esta acción no se puede deshacer.',
+          );
           if (ok != true) return;
           await _service.sessionAction(s.id, 'delete');
           _aviso('Bot eliminado');
@@ -921,6 +1061,99 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
         ),
       );
 
+  /// Confirmación con el conteo real antes de encolar la difusión.
+  ///
+  /// Devuelve `true` sólo si el usuario acepta. Antes se abría un spinner y el
+  /// envío salía sin que nadie supiera si eran 3 mensajes o 400: el total se
+  /// conocía después, cuando ya estaba en cola.
+  Future<bool?> _confirmarEnvio({
+    required int productos,
+    required int destinos,
+    required WapiSession sesion,
+    required bool soloDisponibles,
+  }) {
+    final total = productos * destinos;
+    // El backend espacia los mensajes 5–10 s para no disparar el anti-spam.
+    final segundosMin = total * 5;
+    final duracion = segundosMin >= 60
+        ? '~${(segundosMin / 60).ceil()} min'
+        : '~$segundosMin s';
+    final alto = total > 100;
+    final telefono =
+        (sesion.phoneNumber == null || sesion.phoneNumber!.isEmpty)
+            ? ''
+            : ' (${sesion.phoneNumber})';
+
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirmar difusión'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$productos producto(s) × $destinos destino(s)',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Se van a enviar $total mensaje(s) desde '
+              '${sesion.nombre}$telefono. Tiempo estimado: $duracion.',
+            ),
+            if (soloDisponibles) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Sólo se envían productos con stock: los agotados se omiten.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ],
+            if (alto) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        size: 18, color: AppColors.warning),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Son muchos mensajes seguidos. WhatsApp puede pedir una '
+                        'pausa o limitar el envío; lo que falte se reanuda desde '
+                        'el historial.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            const Text(
+              'Si hay que reanudar, los mensajes ya entregados no se reenvían.',
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Enviar $total'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _onSendNow() async {
     if (!_ensureActive()) return;
 
@@ -977,7 +1210,17 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
     );
     if (picker == null || picker.destinatarios.isEmpty) return;
 
-    // 3. Enviar
+    // 3. Confirmar con el conteo real antes de disparar.
+    if (!mounted) return;
+    final confirmado = await _confirmarEnvio(
+      productos: productIds.length,
+      destinos: picker.destinatarios.length,
+      sesion: sesion,
+      soloDisponibles: seleccion.soloDisponibles,
+    );
+    if (confirmado != true) return;
+
+    // 4. Enviar
     if (!mounted) return;
     showDialog(
       context: context,
@@ -1303,12 +1546,36 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
     try {
       final res = await _service.forceDispatch(idProgramacion);
       if (!mounted) return;
+
+      // El backend puede negarse a propósito: ya hay un envío en curso, la
+      // programación está apagada o el cron la va a despachar en el próximo
+      // minuto. Eso no es un error, pero tampoco es un envío: antes se pintaba
+      // en verde con "request_id=null" y el usuario creía que había salido.
+      if (res['success'] != true || res['omitido'] == true) {
+        final mensaje = (res['message'] as String?) ??
+            switch (res['motivo']) {
+              'ya_en_curso' => 'Ya hay un envío de esta programación en marcha.',
+              'programacion_inactiva' =>
+                'La difusión está apagada. Actívala para probarla.',
+              'cron_pendiente' =>
+                'El envío automático sale solo en el próximo minuto.',
+              _ => 'No se disparó el envío.',
+            };
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: AppColors.warning,
+          duration: const Duration(seconds: 6),
+          content: Text(mensaje),
+        ));
+        return;
+      }
+
+      final ref = res['request_id'];
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         backgroundColor: AppColors.success,
         duration: const Duration(seconds: 6),
         content: Text(
-          '🚀 Dispatch forzado. request_id=${res['request_id']}. '
-          'Espera 5-10s y refresca el debug para ver la respuesta HTTP y los logs.',
+          'Envío de prueba disparado${ref == null ? '' : ' (ref. $ref)'}. '
+          'Espera unos segundos y refresca para ver el resultado.',
         ),
       ));
     } catch (e) {
@@ -1354,6 +1621,11 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
+            tooltip: 'Tutorial de esta pantalla',
+            icon: const Icon(Icons.school_outlined),
+            onPressed: _abrirTutorial,
+          ),
+          IconButton(
             tooltip: 'Refrescar',
             icon: const Icon(Icons.refresh),
             onPressed: _loading ? null : _bootstrap,
@@ -1362,6 +1634,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: ElevatedButton.icon(
+                key: _kEnvio,
                 icon: const Icon(Icons.send),
                 label: const Text('Enviar productos ahora'),
                 onPressed: _onSendNow,
@@ -1377,6 +1650,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
       endDrawer: const AdminDrawer(),
       floatingActionButton: (!isWeb && showSendButton)
           ? FloatingActionButton.extended(
+              key: _kEnvio,
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
               icon: const Icon(Icons.send),
@@ -1393,6 +1667,18 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
   }
 
   Widget _buildBody(bool isWeb) {
+    // 0) No pudimos LEER la licencia (red o servidor caído). Eso NO significa
+    //    "esta tienda no tiene el módulo": se ofrece reintentar, y jamás se le
+    //    enseña la pantalla de venta a alguien que ya pagó.
+    final errorLic = _errorLicencia;
+    if (errorLic != null && _licencia == null) {
+      return _ErrorState(
+        error: '${errorLic.titulo}.\n${errorLic.explicacion}'
+            '${errorLic.queHacer == null ? '' : '\n\n${errorLic.queHacer}'}',
+        onRetry: _bootstrap,
+      );
+    }
+
     // 1) Sin licencia o estados terminales → oferta
     final lic = _licencia;
     if (lic == null ||
@@ -1417,16 +1703,18 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
 
     // 3) Activa → UI completa
     return RefreshIndicator(
-      onRefresh: _reloadData,
+      // `avisarFallo` para que un refresco fallido no se quede mudo: antes el
+      // spinner se apagaba, la lista seguía vieja y no pasaba nada visible.
+      onRefresh: () => _reloadData(avisarFallo: true),
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _LicenseBadge(licencia: lic),
-          const SizedBox(height: 14),
-          // Banner de atención: si el bot no puede enviar, esto es lo primero
-          // que ve el usuario, con el botón que lo arregla. Antes había que
-          // deducirlo del color de un punto en la tarjeta del bot.
+          // Fase 5 · portado de Stitch: el veredicto primero (bot conectado +
+          // totales del día), y sólo después la licencia y las secciones.
+          _buildCentroControl(isWeb),
+          const SizedBox(height: 12),
           _buildBannerAtencion(),
+          _LicenseBadge(licencia: lic),
           _SectionHeader(
             icon: Icons.smart_toy,
             title: 'Bots activos',
@@ -1438,7 +1726,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          _buildSesionesGrid(isWeb),
+          KeyedSubtree(key: _kBots, child: _buildSesionesGrid(isWeb)),
           const SizedBox(height: 22),
           _SectionHeader(
             icon: Icons.schedule,
@@ -1461,7 +1749,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          _buildProgramacionCard(),
+          KeyedSubtree(key: _kProgramacion, child: _buildProgramacionCard()),
           const SizedBox(height: 22),
           _SectionHeader(
             icon: Icons.notifications_active_outlined,
@@ -1480,7 +1768,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
                   ),
           ),
           const SizedBox(height: 8),
-          _buildAgotadoCard(),
+          KeyedSubtree(key: _kAgotado, child: _buildAgotadoCard()),
           const SizedBox(height: 22),
           _SectionHeader(
             icon: _hayEnvioActivo ? Icons.podcasts : Icons.history,
@@ -1498,10 +1786,58 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
                   ),
           ),
           const SizedBox(height: 8),
-          _buildLogsList(),
+          KeyedSubtree(key: _kHistorial, child: _buildLogsList()),
           const SizedBox(height: 100),
         ],
       ),
+    );
+  }
+
+  /// Hero del bot + KPIs del día (diseño "Centro de control" de Stitch).
+  ///
+  /// Si falló alguna sección al cargar, se avisa AQUÍ, encima de los datos que
+  /// sí llegaron, en vez de sustituir toda la pantalla por un error: el usuario
+  /// conserva los bots y la programación que ya tenía.
+  Widget _buildCentroControl(bool isWeb) {
+    final principal = _sesiones.isEmpty
+        ? null
+        : _sesiones.firstWhere(
+            (s) => s.status == WapiStatus.connected,
+            orElse: () => _sesiones.first,
+          );
+    final fallo = _fallos.hayFallos ? _fallos.principal : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (principal != null) ...[
+          WapiHeroBot(
+            nombre: principal.nombre,
+            telefono: principal.phoneNumber,
+            estadoLabel: principal.status.label,
+            estadoColor: principal.status.color,
+            ultimaSenal: principal.lastStatusAt,
+            vinculado: principal.estaVinculado,
+            onSalud: () => _showHealth(principal),
+          ),
+          const SizedBox(height: 10),
+        ],
+        WapiKpiGrid(
+          resumen: WapiResumenHoy.desdeTandas(_tandas),
+          columnas: isWeb ? 4 : 2,
+        ),
+        if (fallo != null) ...[
+          const SizedBox(height: 10),
+          WapiTiraFallo(
+            titulo: fallo.titulo,
+            cuerpo: fallo.explicacion,
+            detalle: fallo.detalle,
+            onReintentar: fallo.reintentable
+                ? () => _reloadData(avisarFallo: true)
+                : null,
+          ),
+        ],
+      ],
     );
   }
 
@@ -1707,8 +2043,21 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
             activeColor: AppColors.success,
             onChanged: (v) async {
               if (!_ensureActive()) return;
-              await _service.setProgramacionActiva(p.id, v);
-              await _reloadData();
+              // Escritura que puede fallar. Sin este try, el Switch volvía a su
+              // posición y el usuario se quedaba creyendo que había apagado la
+              // difusión cuando en realidad seguía programada.
+              try {
+                await _service.setProgramacionActiva(p.id, v);
+              } catch (e) {
+                if (!mounted) return;
+                _aviso(
+                  'No se pudo ${v ? 'activar' : 'desactivar'} la difusión '
+                  'automática. Comprueba la conexión e inténtalo otra vez.',
+                  color: AppColors.error,
+                );
+                return;
+              }
+              await _reloadData(avisarFallo: true);
             },
           ),
         ],
@@ -2664,11 +3013,28 @@ class _DispatchDebugDialogState extends State<_DispatchDebugDialog> {
       await widget.onForce!();
       // Tras forzar, refrescamos con un pequeño delay para alcanzar el response
       await Future.delayed(const Duration(seconds: 4));
+      // El usuario puede haber cerrado el diálogo en esos 4 s: sin esta guarda,
+      // `_refresh` hacía `setState` sobre un State muerto.
+      if (!mounted) return;
       await _refresh();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// Convierte a Map sin romper. El RPC devuelve jsonb y no hay garantía de que
+  /// `cron_job`/`programacion` vengan como objeto: un cast directo en `build`
+  /// lanzaba una excepción de tipo y dejaba el diálogo en rojo.
+  static Map<String, dynamic>? _mapa(dynamic v) =>
+      v is Map ? Map<String, dynamic>.from(v) : null;
+
+  /// Igual, para listas de objetos (se descartan las entradas que no sean Map).
+  static List<Map<String, dynamic>> _listaMapas(dynamic v) => v is List
+      ? v
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList(growable: false)
+      : const [];
 
   void _copyJson() {
     final pretty = const JsonEncoder.withIndent('  ').convert(_snap);
@@ -2683,10 +3049,10 @@ class _DispatchDebugDialogState extends State<_DispatchDebugDialog> {
   Widget build(BuildContext context) {
     final vaultUrl = _snap['vault_url_present'] == true;
     final vaultTok = _snap['vault_token_present'] == true;
-    final cronJob = _snap['cron_job'] as Map?;
-    final prog = _snap['programacion'] as Map?;
-    final http = (_snap['last_http_responses'] as List?) ?? const [];
-    final runs = (_snap['last_cron_runs'] as List?) ?? const [];
+    final cronJob = _mapa(_snap['cron_job']);
+    final prog = _mapa(_snap['programacion']);
+    final http = _listaMapas(_snap['last_http_responses']);
+    final runs = _listaMapas(_snap['last_cron_runs']);
     final dbNow = _snap['db_now']?.toString() ?? '—';
 
     return Dialog(

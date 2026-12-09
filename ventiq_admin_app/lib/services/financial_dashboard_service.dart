@@ -1,8 +1,15 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../services/user_preferences_service.dart';
 
+/// Servicio del dashboard financiero.
+///
+/// Desde la fase 4 del plan `docs/planes/vistas-mock/PLAN.md` habla con las
+/// fachadas `fn_fin_*`, que a su vez reutilizan las analíticas existentes
+/// (`fn_analisis_ventas_filtrado`, `fn_reporte_ventas_gananciasv5`, ...).
+/// Ninguna cifra se fabrica: si una fuente falla se devuelve
+/// `disponible: false` con el motivo.
 class FinancialDashboardService {
-  static final FinancialDashboardService _instance = FinancialDashboardService._internal();
+  static final FinancialDashboardService _instance =
+      FinancialDashboardService._internal();
   factory FinancialDashboardService() => _instance;
   FinancialDashboardService._internal();
 
@@ -10,7 +17,7 @@ class FinancialDashboardService {
 
   // ==================== P&L CONSOLIDADO ====================
 
-  /// Obtiene el estado de resultados (P&L) consolidado por tienda
+  /// Estado de resultados del periodo. Misma forma que `fn_fin_resumen`.
   Future<Map<String, dynamic>> getProfitAndLoss({
     required int storeId,
     required String startDate,
@@ -18,285 +25,268 @@ class FinancialDashboardService {
     bool includeComparison = true,
   }) async {
     try {
-      final response = await _supabase.rpc('fn_profit_and_loss', params: {
+      final response = await _supabase.rpc('fn_fin_resumen', params: {
+        'p_id_tienda': storeId,
+        'p_desde': startDate,
+        'p_hasta': endDate,
+      });
+
+      final resumen = _mapa(response);
+      if (resumen.isEmpty) {
+        return {
+          'disponible': false,
+          'motivo': 'La tienda no tiene movimientos en el periodo',
+        };
+      }
+
+      return {
+        'disponible': true,
         'store_id': storeId,
         'start_date': startDate,
         'end_date': endDate,
-        'include_comparison': includeComparison,
-      });
-
-      // `fn_profit_and_loss` no existe en este entorno: se declara no
-      // disponible, nunca un estado de resultados fabricado.
-      return response ??
-          {
-            'disponible': false,
-            'motivo': 'fn_profit_and_loss no disponible en este entorno',
-          };
+        'revenue': resumen['ingresos'] ?? 0,
+        'cost_of_goods_sold': resumen['costo_ventas'] ?? 0,
+        'expenses': resumen['gastos'] ?? 0,
+        'gross_profit': resumen['utilidad_bruta'] ?? 0,
+        'net_profit': resumen['utilidad_neta'] ?? 0,
+        'gross_margin': resumen['margen_pct'] ?? 0,
+        'net_margin': resumen['margen_pct'] ?? 0,
+        'resumen': resumen,
+      };
     } catch (e) {
-      print('Error getting P&L: $e');
+      print('❌ Error obteniendo P&L: $e');
       return {'disponible': false, 'motivo': '$e'};
     }
   }
 
-  /// Obtiene métricas clave del dashboard
+  /// KPIs del dashboard. `period` acepta today/week/month/quarter/year.
   Future<Map<String, dynamic>> getKeyMetrics({
     required int storeId,
-    required String period, // 'today', 'week', 'month', 'quarter', 'year'
+    required String period,
   }) async {
     try {
       final dates = _getPeriodDates(period);
-      
-      // Obtener ventas totales
-      final salesData = await _getSalesMetrics(storeId, dates['start']!, dates['end']!);
-      
-      // Obtener gastos totales
-      final expensesData = await _getExpensesMetrics(storeId, dates['start']!, dates['end']!);
-      
-      // Obtener métricas de inventario
-      final inventoryData = await _getInventoryMetrics(storeId);
 
-      // Si una fuente no está disponible, sus ceros no son dato: el KPI que
-      // los derivaría sería fabricado. Se declara el bloque no disponible.
-      if (salesData['disponible'] == false ||
-          expensesData['disponible'] == false ||
-          inventoryData['disponible'] == false) {
-        return {
-          'period': period,
-          'store_id': storeId,
-          'disponible': false,
-          'motivo': 'fuentes de métricas no disponibles en este entorno',
-        };
-      }
+      final response = await _supabase.rpc('fn_fin_resumen', params: {
+        'p_id_tienda': storeId,
+        'p_desde': dates['start'],
+        'p_hasta': dates['end'],
+      });
 
-      // Calcular KPIs
-      final revenue = salesData['total_revenue'] ?? 0.0;
-      final expenses = expensesData['total_expenses'] ?? 0.0;
-      final grossProfit = revenue - (expensesData['cost_of_goods_sold'] ?? 0.0);
-      final netProfit = revenue - expenses;
-      
+      final resumen = _mapa(response);
+      final revenue = _num(resumen['ingresos']);
+      final expenses = _num(resumen['gastos']);
+      final costo = _num(resumen['costo_ventas']);
+      final utilidadNeta = _num(resumen['utilidad_neta']);
+      final inventario = _mapa(resumen['inventario']);
+
       return {
         'period': period,
         'store_id': storeId,
+        'disponible': true,
         'revenue': revenue,
         'expenses': expenses,
-        'gross_profit': grossProfit,
-        'net_profit': netProfit,
-        'gross_margin': revenue > 0 ? (grossProfit / revenue * 100) : 0.0,
-        'net_margin': revenue > 0 ? (netProfit / revenue * 100) : 0.0,
-        'roi': _calculateROI(netProfit, expenses),
-        'inventory_turnover': inventoryData['turnover_ratio'] ?? 0.0,
-        'cash_flow': netProfit + (expensesData['depreciation'] ?? 0.0),
-        'sales_growth': salesData['growth_rate'] ?? 0.0,
-        'expense_ratio': revenue > 0 ? (expenses / revenue * 100) : 0.0,
+        'gross_profit': _num(resumen['utilidad_bruta']),
+        'net_profit': utilidadNeta,
+        'gross_margin': _num(resumen['margen_pct']),
+        'net_margin': _num(resumen['margen_pct']),
+        'ticket_promedio': _num(resumen['ticket_promedio']),
+        'total_ventas': _num(resumen['total_ventas']),
+        'productos_vendidos': _num(resumen['productos_vendidos']),
+        // ROI solo tiene sentido si hubo costo o gasto registrado.
+        'roi': (costo + expenses) > 0 ? utilidadNeta / (costo + expenses) * 100 : 0.0,
+        'cash_flow': utilidadNeta,
+        'expense_ratio': revenue > 0 ? expenses / revenue * 100 : 0.0,
+        // Se conserva el inventario tal cual lo devuelve la RPC; no se inventa
+        // un ratio de rotación que nadie calcula.
+        'inventario': inventario,
         'updated_at': DateTime.now().toIso8601String(),
       };
     } catch (e) {
-      print('Error getting key metrics: $e');
+      print('❌ Error obteniendo KPIs: $e');
       return {'period': period, 'disponible': false, 'motivo': '$e'};
-    }
-  }
-
-  /// Obtiene métricas de ventas
-  Future<Map<String, dynamic>> _getSalesMetrics(int storeId, String startDate, String endDate) async {
-    try {
-      final response = await _supabase.rpc('fn_sales_metrics', params: {
-        'store_id': storeId,
-        'start_date': startDate,
-        'end_date': endDate,
-      });
-
-      // `fn_sales_metrics` no existe en este entorno: ausencia declarada,
-      // no ingresos de cero.
-      return response ?? {'disponible': false};
-    } catch (e) {
-      print('Error getting sales metrics: $e');
-      return {'disponible': false};
-    }
-  }
-
-  /// Obtiene métricas de gastos
-  Future<Map<String, dynamic>> _getExpensesMetrics(int storeId, String startDate, String endDate) async {
-    try {
-      final response = await _supabase
-          .from('app_cont_gastos')
-          .select('monto, id_subcategoria_gasto, app_nom_subcategoria_gasto(nombre, codigo)')
-          .eq('id_centro_costo', 'TDA_$storeId')
-          .gte('fecha_gasto', startDate)
-          .lte('fecha_gasto', endDate);
-
-      double totalExpenses = 0.0;
-      double costOfGoodsSold = 0.0;
-      double operationalExpenses = 0.0;
-      double administrativeExpenses = 0.0;
-
-      for (final expense in response) {
-        final amount = (expense['monto'] ?? 0.0).toDouble();
-        totalExpenses += amount;
-
-        final categoryCode = expense['app_nom_subcategoria_gasto']?['codigo'] ?? '';
-        
-        switch (categoryCode) {
-          case 'COMPRAS':
-            costOfGoodsSold += amount;
-            break;
-          case 'OPERATIVOS':
-            operationalExpenses += amount;
-            break;
-          case 'ADMINISTRATIVOS':
-            administrativeExpenses += amount;
-            break;
-        }
-      }
-
-      return {
-        'total_expenses': totalExpenses,
-        'cost_of_goods_sold': costOfGoodsSold,
-        'operational_expenses': operationalExpenses,
-        'administrative_expenses': administrativeExpenses,
-        'depreciation': 0.0, // Placeholder for depreciation
-      };
-    } catch (e) {
-      print('Error getting expenses metrics: $e');
-      return {'disponible': false};
-    }
-  }
-
-  /// Obtiene métricas de inventario
-  Future<Map<String, dynamic>> _getInventoryMetrics(int storeId) async {
-    try {
-      final response = await _supabase.rpc('fn_inventory_metrics', params: {
-        'store_id': storeId,
-      });
-
-      // `fn_inventory_metrics` no existe en este entorno.
-      return response ?? {'disponible': false};
-    } catch (e) {
-      print('Error getting inventory metrics: $e');
-      return {'disponible': false};
     }
   }
 
   // ==================== ANÁLISIS DE RENTABILIDAD ====================
 
-  /// Obtiene análisis de rentabilidad por producto
+  /// Rentabilidad por producto en el periodo.
   Future<List<Map<String, dynamic>>> getProductProfitability({
     required int storeId,
     required String period,
     int limit = 20,
-    String sortBy = 'profit_margin', // 'profit_margin', 'total_profit', 'revenue'
+    String sortBy = 'profit_margin',
   }) async {
     try {
-      final response = await _supabase.rpc('fn_product_profitability', params: {
-        'store_id': storeId,
-        'period': period,
-        'limit_results': limit,
-        'sort_by': sortBy,
+      final dates = _getPeriodDates(period);
+      final response = await _supabase.rpc('fn_fin_rentabilidad_productos', params: {
+        'p_id_tienda': storeId,
+        'p_desde': dates['start'],
+        'p_hasta': dates['end'],
+        'p_limit': limit,
       });
 
-      return List<Map<String, dynamic>>.from(response ?? []);
+      final productos = _lista(_mapa(response)['productos']);
+      final ordenados = [...productos];
+      switch (sortBy) {
+        case 'total_profit':
+          ordenados.sort((a, b) =>
+              _num(b['ganancia_cup']).compareTo(_num(a['ganancia_cup'])));
+          break;
+        case 'revenue':
+          ordenados.sort((a, b) =>
+              _num(b['precio_venta_cup']).compareTo(_num(a['precio_venta_cup'])));
+          break;
+        default:
+          ordenados.sort((a, b) => _num(b['porcentaje_ganancia_cup'])
+              .compareTo(_num(a['porcentaje_ganancia_cup'])));
+      }
+      return ordenados;
     } catch (e) {
-      print('Error getting product profitability: $e');
+      print('❌ Error obteniendo rentabilidad por producto: $e');
       return [];
     }
   }
 
-  /// Obtiene análisis de rentabilidad por categoría
+  /// Rentabilidad agrupada por categoría (se agrupa sobre la lista real de
+  /// productos; la RPC no devuelve categoría por separado).
   Future<List<Map<String, dynamic>>> getCategoryProfitability({
     required int storeId,
     required String period,
   }) async {
-    try {
-      final response = await _supabase.rpc('fn_category_profitability', params: {
-        'store_id': storeId,
-        'period': period,
-      });
-
-      return List<Map<String, dynamic>>.from(response ?? []);
-    } catch (e) {
-      print('Error getting category profitability: $e');
-      return [];
+    final productos = await getProductProfitability(
+      storeId: storeId,
+      period: period,
+      limit: 500,
+    );
+    final porCategoria = <String, Map<String, dynamic>>{};
+    for (final p in productos) {
+      final categoria = (p['categoria'] ?? 'Sin categoría').toString();
+      final acumulado = porCategoria.putIfAbsent(
+        categoria,
+        () => {'categoria': categoria, 'ganancia': 0.0, 'productos': 0},
+      );
+      acumulado['ganancia'] =
+          _num(acumulado['ganancia']) + _num(p['ganancia_cup']);
+      acumulado['productos'] = (acumulado['productos'] as int) + 1;
     }
+    final lista = porCategoria.values.toList()
+      ..sort((a, b) =>
+          _num(b['ganancia']).compareTo(_num(a['ganancia'])));
+    return lista;
   }
 
-  // ==================== ALERTAS Y NOTIFICACIONES ====================
+  // ==================== ALERTAS ====================
 
-  /// Obtiene alertas financieras activas
+  /// Alertas reales: desviación de presupuesto y productos con utilidad
+  /// negativa. Antes devolvía siempre una lista vacía.
   Future<List<Map<String, dynamic>>> getFinancialAlerts({
     required int storeId,
   }) async {
+    final alertas = <Map<String, dynamic>>[];
+
     try {
-      final alerts = <Map<String, dynamic>>[];
-      
-      // Verificar alertas de presupuesto
-      final budgetAlerts = await _checkBudgetAlerts(storeId);
-      alerts.addAll(budgetAlerts);
-      
-      // Verificar alertas de rentabilidad
-      final profitabilityAlerts = await _checkProfitabilityAlerts(storeId);
-      alerts.addAll(profitabilityAlerts);
-      
-      // Verificar alertas de flujo de efectivo
-      final cashFlowAlerts = await _checkCashFlowAlerts(storeId);
-      alerts.addAll(cashFlowAlerts);
-
-      return alerts;
+      final presupuesto = _mapa(
+        await _supabase.rpc('fn_fin_presupuesto_vs_real', params: {
+          'p_id_tienda': storeId,
+          'p_periodo': null,
+        }),
+      );
+      for (final fila in _lista(presupuesto['filas'])) {
+        final real = _num(fila['real']);
+        final planeado = _num(fila['presupuesto']);
+        if (planeado > 0 && real > planeado) {
+          alertas.add({
+            'tipo': 'presupuesto',
+            'severidad': real > planeado * 1.2 ? 'alta' : 'media',
+            'titulo': 'Presupuesto superado',
+            'mensaje':
+                '${(fila['centro'] ?? fila['tipo'] ?? 'Centro de costo')}: '
+                'gastado ${real.toStringAsFixed(2)} de '
+                '${planeado.toStringAsFixed(2)}',
+          });
+        }
+      }
     } catch (e) {
-      print('Error getting financial alerts: $e');
-      return [];
+      print('⚠️ Sin presupuesto para alertas: $e');
     }
-  }
 
-  Future<List<Map<String, dynamic>>> _checkBudgetAlerts(int storeId) async {
-    // Implementar lógica de alertas de presupuesto
-    return [];
-  }
+    try {
+      final rentabilidad = _mapa(
+        await _supabase.rpc('fn_fin_rentabilidad_productos', params: {
+          'p_id_tienda': storeId,
+          'p_desde': null,
+          'p_hasta': null,
+          'p_limit': 5,
+        }),
+      );
+      for (final p in _lista(rentabilidad['utilidad_negativa'])) {
+        alertas.add({
+          'tipo': 'rentabilidad',
+          'severidad': 'media',
+          'titulo': 'Producto con utilidad negativa',
+          'mensaje':
+              '${p['producto_nombre'] ?? 'Producto'}: pérdida de '
+              '${_num(p['perdida_total']).toStringAsFixed(2)}',
+        });
+      }
+    } catch (e) {
+      print('⚠️ Sin rentabilidad para alertas: $e');
+    }
 
-  Future<List<Map<String, dynamic>>> _checkProfitabilityAlerts(int storeId) async {
-    // Implementar lógica de alertas de rentabilidad
-    return [];
-  }
-
-  Future<List<Map<String, dynamic>>> _checkCashFlowAlerts(int storeId) async {
-    // Implementar lógica de alertas de flujo de efectivo
-    return [];
+    return alertas;
   }
 
   // ==================== PROYECCIONES Y TENDENCIAS ====================
 
-  /// Obtiene proyecciones de flujo de efectivo
-  Future<List<Map<String, dynamic>>> getCashFlowProjections({
+  /// Flujo de caja en tres bloques: disponible (dato), compromisos (dato) y
+  /// tendencia (estimación marcada).
+  Future<Map<String, dynamic>> getCashFlowProjections({
     required int storeId,
     int monthsAhead = 6,
   }) async {
     try {
-      final response = await _supabase.rpc('fn_cash_flow_projections', params: {
-        'store_id': storeId,
-        'months_ahead': monthsAhead,
+      final response = await _supabase.rpc('fn_fin_flujo_caja', params: {
+        'p_id_tienda': storeId,
+        'p_dias': monthsAhead * 30,
+        'p_meses_atras': 3,
       });
-
-      return List<Map<String, dynamic>>.from(response ?? []);
+      return _mapa(response);
     } catch (e) {
-      print('Error getting cash flow projections: $e');
-      return [];
+      print('❌ Error obteniendo flujo de caja: $e');
+      return {};
     }
   }
 
-  /// Obtiene tendencias históricas
+  /// Serie de ventas/gastos/utilidad de los últimos meses y comparación con el
+  /// periodo anterior.
   Future<Map<String, dynamic>> getHistoricalTrends({
     required int storeId,
-    required String metric, // 'revenue', 'profit', 'expenses'
+    required String metric,
     int monthsBack = 12,
   }) async {
     try {
-      final response = await _supabase.rpc('fn_historical_trends', params: {
-        'store_id': storeId,
-        'metric': metric,
-        'months_back': monthsBack,
+      final response = await _supabase.rpc('fn_fin_tendencias', params: {
+        'p_id_tienda': storeId,
+        'p_meses': monthsBack,
       });
-
-      return response ?? {};
+      return _mapa(response);
     } catch (e) {
-      print('Error getting historical trends: $e');
+      print('❌ Error obteniendo tendencias: $e');
+      return {};
+    }
+  }
+
+  /// Presupuesto del periodo frente al gasto real.
+  Future<Map<String, dynamic>> getBudgetVariance({required int storeId}) async {
+    try {
+      final response = await _supabase.rpc('fn_fin_presupuesto_vs_real', params: {
+        'p_id_tienda': storeId,
+        'p_periodo': null,
+      });
+      return _mapa(response);
+    } catch (e) {
+      print('❌ Error obteniendo presupuesto: $e');
       return {};
     }
   }
@@ -305,8 +295,7 @@ class FinancialDashboardService {
 
   Map<String, String> _getPeriodDates(String period) {
     final now = DateTime.now();
-    DateTime startDate;
-    DateTime endDate = now;
+    late DateTime startDate;
 
     switch (period) {
       case 'today':
@@ -315,9 +304,6 @@ class FinancialDashboardService {
       case 'week':
         startDate = now.subtract(Duration(days: now.weekday - 1));
         break;
-      case 'month':
-        startDate = DateTime(now.year, now.month, 1);
-        break;
       case 'quarter':
         final quarterStart = ((now.month - 1) ~/ 3) * 3 + 1;
         startDate = DateTime(now.year, quarterStart, 1);
@@ -325,42 +311,35 @@ class FinancialDashboardService {
       case 'year':
         startDate = DateTime(now.year, 1, 1);
         break;
+      case 'month':
       default:
         startDate = DateTime(now.year, now.month, 1);
     }
 
     return {
       'start': startDate.toIso8601String().split('T')[0],
-      'end': endDate.toIso8601String().split('T')[0],
+      'end': now.toIso8601String().split('T')[0],
     };
   }
 
-  double _calculateROI(double netProfit, double investment) {
-    return investment > 0 ? (netProfit / investment * 100) : 0.0;
+  Map<String, dynamic> _mapa(dynamic valor) {
+    if (valor is Map<String, dynamic>) return valor;
+    if (valor is Map) return Map<String, dynamic>.from(valor);
+    return const {};
   }
 
-  // ==================== UTILIDADES PRIVADAS ====================
-
-  Future<int> _getStoreId() async {
-    try {
-      final userPrefs = UserPreferencesService();
-      final storeId = await userPrefs.getIdTienda();
-      return storeId ?? 1;
-    } catch (e) {
-      print('❌ Error obteniendo store ID: $e');
-      return 1;
+  List<Map<String, dynamic>> _lista(dynamic valor) {
+    if (valor is List) {
+      return valor
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList(growable: false);
     }
+    return const [];
   }
 
-  Future<String> _getUserId() async {
-    try {
-      final userPrefs = UserPreferencesService();
-      final userId = await userPrefs.getUserId();
-      return userId ?? 'default-user';
-    } catch (e) {
-      print('❌ Error obteniendo user ID: $e');
-      return 'default-user';
-    }
+  num _num(dynamic valor) {
+    if (valor is num) return valor;
+    return num.tryParse('${valor ?? ''}') ?? 0;
   }
-
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../config/app_colors.dart';
 import '../services/consignacion_service.dart';
 import '../services/inventory_service.dart';
@@ -39,29 +41,49 @@ class _ProductosZonaDestinoScreenState extends State<ProductosZonaDestinoScreen>
 
     setState(() => _isLoading = true);
     try {
-      debugPrint('🔍 [DEBUG] Buscando stock directamente en zona: ${widget.idZonaDestino}');
+      debugPrint('🔍 Buscando saldo en zona: ${widget.idZonaDestino}');
 
-      // Obtener todos los registros de inventario de la zona ordenados por ID desc
-      final stockReal = await ConsignacionService.getStockEnZonaDestino(
-        widget.idContrato, 
-        widget.idZonaDestino!
+      // Saldo canónico por clave (producto/variante/presentación/lote) con la
+      // RPC del servidor. Antes se leía la tabla y se tomaba "la primera fila
+      // por producto" en cliente, que se desviaba si el orden no era el id.
+      final response = await Supabase.instance.client.rpc(
+        'fn_inventario_saldo_por_clave',
+        params: {
+          'p_id_ubicacion': widget.idZonaDestino,
+          'p_id_producto': null,
+        },
       );
-      
-      // Filtrar para quedarnos solo con el ÚLTIMO registro de cada producto/presentación
-      final Map<String, Map<String, dynamic>> ultimosRegistros = {};
-      
-      for (var item in stockReal) {
-        final idProd = item['id_producto'];
-        final idPres = item['id_presentacion'] ?? 0;
-        final key = '$idProd-$idPres';
 
-        if (!ultimosRegistros.containsKey(key)) {
-          ultimosRegistros[key] = item;
+      final filas = (response as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((f) => ((f['cantidad_final'] as num?)?.toDouble() ?? 0) > 0)
+          .toList(growable: false);
+
+      // Una sola consulta para los nombres, en vez de una por producto.
+      final idsProducto =
+          filas.map((f) => f['id_producto']).whereType<num>().toSet().toList();
+      final productos = <int, Map<String, dynamic>>{};
+      if (idsProducto.isNotEmpty) {
+        final datos = await Supabase.instance.client
+            .from('app_dat_producto')
+            .select('id, denominacion, sku')
+            .inFilter('id', idsProducto);
+        for (final p in (datos as List)) {
+          final mapa = Map<String, dynamic>.from(p as Map);
+          productos[(mapa['id'] as num).toInt()] = mapa;
         }
       }
 
-      final finalItems = ultimosRegistros.values.toList();
-      
+      final finalItems = filas.map((f) {
+        final id = (f['id_producto'] as num?)?.toInt();
+        return {
+          ...f,
+          'app_dat_producto': productos[id] ??
+              {'denominacion': 'Producto $id', 'sku': 'N/A'},
+        };
+      }).toList();
+
       // Ordenar alfabéticamente por denominación
       finalItems.sort((a, b) {
         final denA = (a['app_dat_producto']?['denominacion'] ?? '').toString().toLowerCase();

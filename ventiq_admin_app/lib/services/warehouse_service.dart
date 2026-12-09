@@ -54,7 +54,6 @@ class WarehouseService {
       print('  - Contenido: $response');
 
       if (response == null) {
-        print('⚠️ Respuesta es null - usando datos mock');
         throw Exception('Respuesta de Supabase es null');
       }
 
@@ -134,7 +133,6 @@ class WarehouseService {
       print('  - Contenido: $response');
 
       if (response == null) {
-        print('⚠️ Respuesta es null - usando datos mock');
         throw Exception('Respuesta de Supabase es null');
       }
 

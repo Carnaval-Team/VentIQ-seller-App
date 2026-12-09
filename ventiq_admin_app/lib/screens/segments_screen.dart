@@ -1,9 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../config/app_colors.dart';
+import '../services/marketing_service.dart';
+import '../services/store_selector_service.dart';
+import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 
+/// Segmentos de clientes.
+///
+/// Antes: cinco segmentos literales con tasa de conversión y valor medio de
+/// compra que no existen en `app_mkt_segmentos`. Ahora lee de
+/// `fn_listar_segmentos`, crea/edita/borra de verdad y muestra "—" en el
+/// conteo de clientes, que la RPC devuelve NULL porque el evaluador de
+/// criterios JSONB todavía no existe (antes devolvía `RANDOM()`).
 class SegmentsScreen extends StatefulWidget {
   const SegmentsScreen({super.key});
 
@@ -12,88 +23,45 @@ class SegmentsScreen extends StatefulWidget {
 }
 
 class _SegmentsScreenState extends State<SegmentsScreen> {
-  // Mock data basado en app_mkt_segmentos y app_mkt_criterios_segmentacion
-  final List<Map<String, dynamic>> _segments = [
-    {
-      'id': 1,
-      'nombre': 'Clientes Premium',
-      'descripcion': 'Clientes con compras superiores a \$500.000 en los últimos 6 meses',
-      'criterios': ['Monto compras > \$500.000', 'Período: 6 meses', 'Estado: Activo'],
-      'cantidad_clientes': 1250,
-      'fecha_creacion': DateTime(2024, 8, 15),
-      'fecha_actualizacion': DateTime(2024, 11, 20),
-      'estado': true,
-      'conversion_rate': 28.5,
-      'valor_promedio_compra': 750000.0,
-    },
-    {
-      'id': 2,
-      'nombre': 'Nuevos Clientes',
-      'descripcion': 'Clientes registrados en los últimos 30 días',
-      'criterios': ['Fecha registro < 30 días', 'Primera compra realizada'],
-      'cantidad_clientes': 890,
-      'fecha_creacion': DateTime(2024, 10, 1),
-      'fecha_actualizacion': DateTime(2024, 11, 22),
-      'estado': true,
-      'conversion_rate': 15.2,
-      'valor_promedio_compra': 125000.0,
-    },
-    {
-      'id': 3,
-      'nombre': 'Carrito Abandonado',
-      'descripcion': 'Clientes que abandonaron productos en el carrito en los últimos 7 días',
-      'criterios': ['Carrito con productos', 'Sin compra en 7 días', 'Valor carrito > \$50.000'],
-      'cantidad_clientes': 2340,
-      'fecha_creacion': DateTime(2024, 9, 10),
-      'fecha_actualizacion': DateTime(2024, 11, 23),
-      'estado': true,
-      'conversion_rate': 12.8,
-      'valor_promedio_compra': 180000.0,
-    },
-    {
-      'id': 4,
-      'nombre': 'Clientes Inactivos',
-      'descripcion': 'Clientes sin compras en los últimos 90 días',
-      'criterios': ['Última compra > 90 días', 'Historial de compras previas'],
-      'cantidad_clientes': 5670,
-      'fecha_creacion': DateTime(2024, 7, 20),
-      'fecha_actualizacion': DateTime(2024, 11, 15),
-      'estado': true,
-      'conversion_rate': 8.3,
-      'valor_promedio_compra': 95000.0,
-    },
-    {
-      'id': 5,
-      'nombre': 'Compradores Frecuentes',
-      'descripcion': 'Clientes con más de 5 compras en los últimos 3 meses',
-      'criterios': ['Número compras > 5', 'Período: 3 meses', 'Compra promedio > \$100.000'],
-      'cantidad_clientes': 780,
-      'fecha_creacion': DateTime(2024, 8, 5),
-      'fecha_actualizacion': DateTime(2024, 11, 18),
-      'estado': true,
-      'conversion_rate': 35.7,
-      'valor_promedio_compra': 320000.0,
-    },
-    {
-      'id': 6,
-      'nombre': 'Segmento Experimental',
-      'descripcion': 'Segmento de prueba para nuevas estrategias de marketing',
-      'criterios': ['Criterios en definición'],
-      'cantidad_clientes': 0,
-      'fecha_creacion': DateTime(2024, 11, 1),
-      'fecha_actualizacion': DateTime(2024, 11, 1),
-      'estado': false,
-      'conversion_rate': 0.0,
-      'valor_promedio_compra': 0.0,
-    },
-  ];
+  final MarketingService _marketing = MarketingService();
 
+  List<Map<String, dynamic>> _segmentos = const [];
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final filas = await _marketing.listSegments();
+      if (!mounted) return;
+      setState(() {
+        _segmentos = filas;
+        _cargando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _segmentos = const [];
+        _cargando = false;
+        _error = 'No se pudieron cargar los segmentos: $e';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Segmentación de Clientes'),
+        title: const Text('Segmentos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: const [
@@ -101,462 +69,409 @@ class _SegmentsScreenState extends State<SegmentsScreen> {
           MarketingMenuWidget(),
         ],
       ),
-      body: Column(
-        children: [
-          _buildStatsCards(),
-          Expanded(
-            child: _buildSegmentsList(),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showCreateSegmentDialog(),
-        backgroundColor: AppColors.primary,
-        child: const Icon(Icons.add, color: Colors.white),
-      ),
-    );
-  }
-
-  Widget _buildStatsCards() {
-    final activeSegments = _segments.where((s) => s['estado'] == true).length;
-    final totalClients = _segments.fold<int>(0, (sum, s) => sum + (s['cantidad_clientes'] as int));
-    final avgConversion = _segments.where((s) => s['estado'] == true && s['cantidad_clientes'] > 0)
-        .fold<double>(0, (sum, s) => sum + s['conversion_rate']) / 
-        _segments.where((s) => s['estado'] == true && s['cantidad_clientes'] > 0).length;
-    final topSegment = _segments.where((s) => s['estado'] == true)
-        .reduce((a, b) => a['conversion_rate'] > b['conversion_rate'] ? a : b);
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _buildStatCard(
-                  'Segmentos Activos',
-                  activeSegments.toString(),
-                  Icons.group,
-                  Colors.green,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildStatCard(
-                  'Total Clientes',
-                  NumberFormat('#,###').format(totalClients),
-                  Icons.people,
-                  Colors.blue,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildStatCard(
-                  'Conversión Prom.',
-                  '${avgConversion.toStringAsFixed(1)}%',
-                  Icons.trending_up,
-                  Colors.purple,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.teal.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.teal.withOpacity(0.3)),
-            ),
-            child: Row(
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: AdminContenido(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.star, color: Colors.teal),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Mejor segmento: ${topSegment['nombre']} (${topSegment['conversion_rate']}% conversión)',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
+                AdminPageHeader(
+                  title: 'Segmentos',
+                  subtitle: 'Agrupa clientes por criterios para tus campañas',
+                  actions: [
+                    OutlinedButton.icon(
+                      onPressed: _cargando ? null : _cargar,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Actualizar'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => _abrirFormulario(),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Nuevo segmento'),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 16),
+                if (_error != null) ...[
+                  _BannerError(mensaje: _error!, onReintentar: _cargar),
+                  const SizedBox(height: 16),
+                ],
+                _buildKpis(),
+                const SizedBox(height: 16),
+                PanelSeccion(
+                  title: 'Segmentos',
+                  subtitle: '${_segmentos.length} definidos',
+                  child: _cargando
+                      ? const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      : _segmentos.isEmpty
+                          ? const EstadoVacio(
+                              icon: Icons.groups_outlined,
+                              title: 'Sin segmentos todavía',
+                              message:
+                                  'Crea el primero para agrupar clientes por sus criterios.',
+                            )
+                          : Column(
+                              children: [
+                                for (var i = 0; i < _segmentos.length; i++) ...[
+                                  if (i > 0) const Divider(height: 1),
+                                  _FilaSegmento(
+                                    datos: _segmentos[i],
+                                    onEditar: () =>
+                                        _abrirFormulario(datos: _segmentos[i]),
+                                    onEliminar: () =>
+                                        _eliminar(_segmentos[i]),
+                                  ),
+                                ],
+                              ],
+                            ),
+                ),
+                const SizedBox(height: 24),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatCard(String title, String value, IconData icon, Color color) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            Text(
-              title,
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-              textAlign: TextAlign.center,
-            ),
-          ],
         ),
       ),
     );
   }
 
-  Widget _buildSegmentsList() {
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: _segments.length,
-      itemBuilder: (context, index) {
-        final segment = _segments[index];
-        return _buildSegmentCard(segment);
+  Widget _buildKpis() {
+    final conCriterios = _segmentos.where((s) {
+      final criterios = s['criterios'];
+      return criterios is Map && criterios.isNotEmpty;
+    }).length;
+    final sinEvaluar =
+        _segmentos.where((s) => s['total_clientes'] == null).length;
+
+    final tarjetas = [
+      KpiCard(
+        label: 'Segmentos',
+        value: _segmentos.length.toString(),
+        note: 'Definidos en la tienda',
+        accent: AppColors.primary,
+        icon: Icons.groups_outlined,
+      ),
+      KpiCard(
+        label: 'Con criterios',
+        value: conCriterios.toString(),
+        note: 'Tienen reglas guardadas',
+        accent: AppColors.success,
+        icon: Icons.rule_outlined,
+      ),
+      KpiCard(
+        label: 'Sin evaluar',
+        value: sinEvaluar.toString(),
+        note: 'Conteo de clientes pendiente',
+        accent: AppColors.warning,
+        icon: Icons.pending_outlined,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columnas = constraints.maxWidth >= 760 ? 3 : 1;
+        final ancho = (constraints.maxWidth - (columnas - 1) * 12) / columnas;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final t in tarjetas) SizedBox(width: ancho, child: t),
+          ],
+        );
       },
     );
   }
 
-  Widget _buildSegmentCard(Map<String, dynamic> segment) {
-    final isActive = segment['estado'] as bool;
-    final clientCount = segment['cantidad_clientes'] as int;
-    final conversionRate = segment['conversion_rate'] as double;
-    final avgPurchase = segment['valor_promedio_compra'] as double;
+  Future<void> _abrirFormulario({Map<String, dynamic>? datos}) async {
+    final nombre = TextEditingController(
+      text: (datos?['nombre'] ?? '').toString(),
+    );
+    final descripcion = TextEditingController(
+      text: (datos?['descripcion'] ?? '').toString(),
+    );
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        segment['nombre'],
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        segment['descripcion'],
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey[600],
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                _buildStatusChip(isActive),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: (segment['criterios'] as List<String>).map((criterio) =>
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.blue.withOpacity(0.3)),
-                  ),
+    final guardar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(datos == null ? 'Nuevo segmento' : 'Editar segmento'),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nombre,
+                decoration: const InputDecoration(labelText: 'Nombre'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descripcion,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: 'Descripción'),
+              ),
+              if (datos != null) ...[
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
                   child: Text(
-                    criterio,
-                    style: const TextStyle(fontSize: 11, color: Colors.blue),
+                    'Criterios actuales: ${_criteriosTexto(datos['criterios'])}',
+                    style: const TextStyle(
+                        fontSize: 11, color: AppColors.textSecondary),
                   ),
-                ),
-              ).toList(),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.people, size: 16, color: Colors.blue),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${NumberFormat('#,###').format(clientCount)} clientes',
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const Icon(Icons.trending_up, size: 16, color: Colors.green),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Conversión: ${conversionRate.toStringAsFixed(1)}%',
-                            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          const Icon(Icons.attach_money, size: 16, color: Colors.orange),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Compra prom: \$${NumberFormat('#,###').format(avgPurchase)}',
-                            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'Creado: ${DateFormat('dd/MM/yyyy').format(segment['fecha_creacion'])}',
-                      style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                    ),
-                    Text(
-                      'Actualizado: ${DateFormat('dd/MM/yyyy').format(segment['fecha_actualizacion'])}',
-                      style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                    ),
-                  ],
                 ),
               ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton.icon(
-                  onPressed: () => _showSegmentDetails(segment),
-                  icon: const Icon(Icons.visibility, size: 16),
-                  label: const Text('Ver detalles'),
+              const SizedBox(height: 8),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'El constructor de criterios llegará con el evaluador; '
+                  'por ahora el segmento se guarda sin reglas nuevas.',
+                  style:
+                      TextStyle(fontSize: 11, color: AppColors.textSecondary),
                 ),
-                TextButton.icon(
-                  onPressed: () => _editSegment(segment),
-                  icon: const Icon(Icons.edit, size: 16),
-                  label: const Text('Editar'),
-                ),
-                TextButton.icon(
-                  onPressed: () => _toggleSegmentStatus(segment),
-                  icon: Icon(
-                    isActive ? Icons.pause : Icons.play_arrow,
-                    size: 16,
-                  ),
-                  label: Text(isActive ? 'Desactivar' : 'Activar'),
-                ),
-                if (clientCount == 0)
-                  TextButton.icon(
-                    onPressed: () => _deleteSegment(segment),
-                    icon: const Icon(Icons.delete, size: 16, color: Colors.red),
-                    label: const Text('Eliminar', style: TextStyle(color: Colors.red)),
-                  ),
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+
+    if (guardar != true) return;
+    final textoNombre = nombre.text.trim();
+    if (textoNombre.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('El nombre es obligatorio')),
+      );
+      return;
+    }
+
+    try {
+      final criterios = datos?['criterios'];
+      if (datos == null) {
+        await _marketing.createSegment(
+          storeId: _tiendaSeleccionada(),
+          nombre: textoNombre,
+          descripcion: descripcion.text.trim(),
+          criterios: criterios is Map
+              ? Map<String, dynamic>.from(criterios)
+              : const {},
+        );
+      } else {
+        await _marketing.updateSegment(
+          id: (datos['id'] as num).toInt(),
+          nombre: textoNombre,
+          descripcion: descripcion.text.trim(),
+          criterios: criterios is Map
+              ? Map<String, dynamic>.from(criterios)
+              : const {},
+        );
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Segmento guardado')),
+      );
+      await _cargar();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo guardar: $e')),
+      );
+    }
+  }
+
+  Future<void> _eliminar(Map<String, dynamic> datos) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Eliminar segmento'),
+        content: Text(
+          '¿Eliminar "${datos['nombre']}"? Las campañas que lo usen dejarán '
+          'de tener segmento.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+
+    try {
+      await _marketing.deleteSegment((datos['id'] as num).toInt());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Segmento eliminado')),
+      );
+      await _cargar();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo eliminar: $e')),
+      );
+    }
+  }
+
+  int _tiendaSeleccionada() {
+    final id = StoreSelectorService().getSelectedStoreId();
+    if (id == null) throw StateError('No hay tienda seleccionada');
+    return id;
+  }
+}
+
+class _FilaSegmento extends StatelessWidget {
+  const _FilaSegmento({
+    required this.datos,
+    required this.onEditar,
+    required this.onEliminar,
+  });
+
+  final Map<String, dynamic> datos;
+  final VoidCallback onEditar;
+  final VoidCallback onEliminar;
+
+  @override
+  Widget build(BuildContext context) {
+    final creado = DateTime.tryParse('${datos['created_at'] ?? ''}');
+    final clientes = datos['total_clientes'];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.groups_outlined,
+                size: 17, color: AppColors.primary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  (datos['nombre'] ?? 'Segmento').toString(),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1F2937),
+                  ),
+                ),
+                if ((datos['descripcion'] ?? '').toString().isNotEmpty)
+                  Text(
+                    datos['descripcion'].toString(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF6B7280)),
+                  ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    'Criterios: ${_criteriosTexto(datos['criterios'])}',
+                    'Clientes: ${clientes == null ? '—' : clientes}',
+                    if (creado != null)
+                      'Creado: ${DateFormat('dd/MM/yyyy').format(creado.toLocal())}',
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 11, color: Color(0xFF9CA3AF)),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Editar',
+            onPressed: onEditar,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+          ),
+          IconButton(
+            tooltip: 'Eliminar',
+            onPressed: onEliminar,
+            icon: const Icon(Icons.delete_outline, size: 18),
+          ),
+        ],
       ),
     );
   }
+}
 
-  Widget _buildStatusChip(bool isActive) {
+String _criteriosTexto(dynamic criterios) {
+  if (criterios is Map && criterios.isNotEmpty) {
+    return criterios.entries
+        .map((e) => '${e.key}: ${e.value}')
+        .join(', ');
+  }
+  if (criterios is List && criterios.isNotEmpty) {
+    return criterios.join(', ');
+  }
+  return 'ninguno';
+}
+
+class _BannerError extends StatelessWidget {
+  const _BannerError({required this.mensaje, required this.onReintentar});
+
+  final String mensaje;
+  final VoidCallback onReintentar;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
       decoration: BoxDecoration(
-        color: (isActive ? Colors.green : Colors.grey).withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: (isActive ? Colors.green : Colors.grey).withOpacity(0.3)),
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(10),
+        border:
+            Border.all(color: const Color(0xFFFF6B35).withValues(alpha: 0.35)),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            isActive ? Icons.check_circle : Icons.pause_circle,
-            size: 12,
-            color: isActive ? Colors.green : Colors.grey,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            isActive ? 'Activo' : 'Inactivo',
-            style: TextStyle(
-              color: isActive ? Colors.green : Colors.grey,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
+          const Icon(Icons.warning_amber_rounded,
+              size: 18, color: Color(0xFFFF6B35)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              mensaje,
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF7C2D12)),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  void _showCreateSegmentDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Nuevo Segmento'),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Nombre del segmento',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Descripción',
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 3,
-              ),
-              SizedBox(height: 16),
-              Text('Criterios de segmentación:',
-                style: TextStyle(fontWeight: FontWeight.bold)),
-              SizedBox(height: 8),
-              Text('Selecciona los criterios para definir este segmento',
-                style: TextStyle(fontSize: 12, color: Colors.grey)),
-            ],
-          ),
-        ),
-        actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Segmento creado exitosamente'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
+            onPressed: onReintentar,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            child: const Text('Crear'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showSegmentDetails(Map<String, dynamic> segment) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(segment['nombre']),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Descripción:', style: TextStyle(fontWeight: FontWeight.bold)),
-              Text(segment['descripcion']),
-              const SizedBox(height: 12),
-              Text('Criterios:', style: TextStyle(fontWeight: FontWeight.bold)),
-              ...(segment['criterios'] as List<String>).map((criterio) => 
-                Padding(
-                  padding: const EdgeInsets.only(left: 8, top: 2),
-                  child: Text('• $criterio'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text('Estadísticas:', style: TextStyle(fontWeight: FontWeight.bold)),
-              Text('Clientes: ${NumberFormat('#,###').format(segment['cantidad_clientes'])}'),
-              Text('Tasa de conversión: ${segment['conversion_rate']}%'),
-              Text('Compra promedio: \$${NumberFormat('#,###').format(segment['valor_promedio_compra'])}'),
-              const SizedBox(height: 8),
-              Text('Fechas:', style: TextStyle(fontWeight: FontWeight.bold)),
-              Text('Creado: ${DateFormat('dd/MM/yyyy').format(segment['fecha_creacion'])}'),
-              Text('Actualizado: ${DateFormat('dd/MM/yyyy').format(segment['fecha_actualizacion'])}'),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cerrar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _editSegment(Map<String, dynamic> segment) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Función de edición en desarrollo'),
-        backgroundColor: Colors.orange,
-      ),
-    );
-  }
-
-  void _toggleSegmentStatus(Map<String, dynamic> segment) {
-    setState(() {
-      segment['estado'] = !segment['estado'];
-      segment['fecha_actualizacion'] = DateTime.now();
-    });
-    
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          segment['estado'] 
-            ? 'Segmento activado exitosamente'
-            : 'Segmento desactivado exitosamente'
-        ),
-        backgroundColor: Colors.green,
-      ),
-    );
-  }
-
-  void _deleteSegment(Map<String, dynamic> segment) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Eliminar Segmento'),
-        content: Text('¿Está seguro de eliminar el segmento "${segment['nombre']}"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () {
-              setState(() {
-                _segments.remove(segment);
-              });
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Segmento eliminado exitosamente'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            },
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Eliminar'),
+            child: const Text('Reintentar'),
           ),
         ],
       ),

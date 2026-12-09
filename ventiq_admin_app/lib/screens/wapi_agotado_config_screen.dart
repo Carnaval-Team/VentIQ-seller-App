@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
@@ -60,6 +62,19 @@ class _WapiAgotadoConfigScreenState extends State<WapiAgotadoConfigScreen> {
   static const int _cooldownPiso = 5;
   static const int _cooldownTope = 240;
 
+  /// Deja los tres valores dentro del rango que aceptan los sliders.
+  ///
+  /// Un `Slider` con el `value` fuera de `min..max` —o con `divisions <= 0`—
+  /// **lanza un assert en build**: la pantalla no muestra un error, se queda en
+  /// blanco y no hay forma de recuperarla salvo reiniciar. Pasa con una
+  /// configuración vieja guardada en la BD (el slider de cooldown permite 5..240
+  /// y el backend no valida) y con `_delayMin` subido hasta el tope.
+  void _normalizarRangos() {
+    _delayMin = _delayMin.clamp(_delayPiso, _delayTope - 1);
+    _delayMax = _delayMax.clamp(_delayMin + 1, _delayTope);
+    _cooldown = _cooldown.clamp(_cooldownPiso, _cooldownTope);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -69,6 +84,7 @@ class _WapiAgotadoConfigScreenState extends State<WapiAgotadoConfigScreen> {
     _delayMin = ex?.delayMinSeconds ?? 5;
     _delayMax = ex?.delayMaxSeconds ?? 10;
     _cooldown = ex?.cooldownMinutos ?? 60;
+    _normalizarRangos();
     _plantillaCtrl.text = ex?.plantilla ?? WapiAgotadoConfig.plantillaDefault;
     _plantillaCtrl.addListener(_onPlantillaCambio);
     _sesion = _sesionInicial();
@@ -116,6 +132,7 @@ class _WapiAgotadoConfigScreenState extends State<WapiAgotadoConfigScreen> {
         _delayMin = cfg.delayMinSeconds;
         _delayMax = cfg.delayMaxSeconds;
         _cooldown = cfg.cooldownMinutos;
+        _normalizarRangos();
         _plantillaCtrl.text = cfg.plantilla;
         if (cfg.idSesion != null) {
           for (final s in widget.sesiones) {
@@ -546,7 +563,9 @@ class _WapiAgotadoConfigScreenState extends State<WapiAgotadoConfigScreen> {
                       value: _delayMax.toDouble(),
                       min: (_delayMin + 1).toDouble(),
                       max: _delayTope.toDouble(),
-                      divisions: _delayTope - _delayMin - 1,
+                      // `_delayMin` puede llegar a `_delayTope - 1` y entonces
+                      // quedaría en 0, que revienta el Slider con un assert.
+                      divisions: math.max(1, _delayTope - _delayMin - 1),
                       label: '$_delayMax s',
                       onChanged: (v) => setState(() => _delayMax = v.round()),
                     ),

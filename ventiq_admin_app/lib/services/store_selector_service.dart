@@ -144,13 +144,9 @@ class StoreSelectorService extends ChangeNotifier {
       }
     } catch (e) {
       print('❌ Error cargando tiendas: $e');
+      // Sin tiendas no se inventan: el selector muestra vacío y la pantalla
+      // que dependa de una tienda debe pedir selección (fase 3 del plan).
       _userStores = [];
-
-      // Si estamos en modo debug, usar mock como fallback
-      if (kDebugMode) {
-        print('🔧 Modo debug: usando datos mock como fallback');
-        _userStores = _getMockStores();
-      }
     }
   }
 
@@ -420,33 +416,6 @@ class StoreSelectorService extends ChangeNotifier {
       print('❌ Error cargando tiendas HR: $e');
       _userStores = [];
     }
-  }
-
-  /// Datos mock para desarrollo/fallback
-  List<Store> _getMockStores() {
-    return [
-      Store(
-        id: 1,
-        denominacion: 'Tienda Principal',
-        direccion: 'Calle Principal 123',
-        ubicacion: 'Ubicación Principal',
-        createdAt: DateTime.now(),
-      ),
-      Store(
-        id: 2,
-        denominacion: 'Sucursal Norte',
-        direccion: 'Av. Norte 456',
-        ubicacion: 'Ubicación Norte',
-        createdAt: DateTime.now(),
-      ),
-      Store(
-        id: 3,
-        denominacion: 'Sucursal Sur',
-        direccion: 'Calle Sur 789',
-        ubicacion: 'Ubicación Sur',
-        createdAt: DateTime.now(),
-      ),
-    ];
   }
 
   /// Limpia el caché en memoria de tiendas y selección. Usar al cerrar sesión

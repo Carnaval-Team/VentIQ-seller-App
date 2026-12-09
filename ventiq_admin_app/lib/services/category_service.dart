@@ -101,11 +101,10 @@ class CategoryService {
       print('✅ Categorías procesadas exitosamente: ${categories.length}');
       return categories;
     } catch (e) {
+      // Sin datos falsos: si la lectura falla, la pestaña muestra el error y
+      // ofrece reintentar en vez de categorías que no existen en la tienda.
       print('❌ Error obteniendo categorías: $e');
-
-      // Fallback a datos mock en caso de error
-      print('🔄 Usando datos mock como fallback');
-      return _getMockCategories();
+      rethrow;
     }
   }
 
@@ -237,45 +236,6 @@ class CategoryService {
     } else {
       return 'category';
     }
-  }
-
-  /// Datos mock como fallback
-  List<Category> _getMockCategories() {
-    return [
-      Category(
-        id: 1,
-        name: 'Alimentos',
-        description: 'Productos de alimentación y bebidas no alcohólicas',
-        color: '#4A90E2',
-        icon: 'restaurant',
-        skuCodigo: 'ALIM',
-        createdAt: DateTime.now(),
-        productCount: 45,
-        visibleVendedor: true,
-      ),
-      Category(
-        id: 2,
-        name: 'Bebidas',
-        description: 'Bebidas y refrescos no alcohólicos',
-        color: '#10B981',
-        icon: 'local_drink',
-        skuCodigo: 'BEB',
-        createdAt: DateTime.now(),
-        productCount: 23,
-        visibleVendedor: true,
-      ),
-      Category(
-        id: 3,
-        name: 'Electrónica',
-        description: 'Dispositivos electrónicos y accesorios tecnológicos',
-        color: '#F59E0B',
-        icon: 'devices',
-        skuCodigo: 'ELEC',
-        createdAt: DateTime.now(),
-        productCount: 18,
-        visibleVendedor: false, // Ejemplo de categoría oculta
-      ),
-    ];
   }
 
   /// Buscar categorías por texto

@@ -19,7 +19,7 @@ void main() {
     SharedPreferences.setMockInitialValues({'id_tienda': 9});
     await Supabase.initialize(
       url: 'https://example.supabase.co',
-      publishableKey: 'test-key',
+      anonKey: 'test-key',
       authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
       httpClient: MockClient((request) async {
         requests.add(request);
@@ -44,6 +44,10 @@ void main() {
         } else if (path.endsWith('app_dat_producto_ingredientes')) {
           status = sinPermiso ? 403 : 201;
           body = sinPermiso ? {'message': 'Sin permiso', 'code': '42501'} : [];
+        } else if (path.endsWith('app_dat_producto') &&
+            request.method == 'PATCH') {
+          status = sinPermiso ? 403 : 204;
+          body = sinPermiso ? {'message': 'Sin permiso', 'code': '42501'} : '';
         } else if (path.endsWith('app_dat_inventario_productos')) {
           status = sinPermiso ? 403 : 201;
           body = sinPermiso ? {'message': 'Sin permiso', 'code': '42501'} : [];
@@ -196,8 +200,40 @@ void main() {
       ],
     );
     expect(ok, isTrue);
-    expect(requests, hasLength(1));
-    expect(jsonDecode(requests.single.body), hasLength(2));
+    final insert = requests.singleWhere((r) => r.method == 'POST');
+    expect(jsonDecode(insert.body), hasLength(2));
+  });
+
+  // El alta del Admin llama con guardarAtomico: true. Antes esa rama devolvía
+  // sin marcar `es_elaborado` y el producto con receta quedaba como físico
+  // normal: el TPV mostraba su stock propio y la venta descontaba su SKU en
+  // lugar de los ingredientes.
+  test('la receta atómica marca el producto como elaborado', () async {
+    final ok = await ProductService.insertProductIngredients(
+      productId: 7,
+      esServicio: false,
+      guardarAtomico: true,
+      ingredientes: [
+        {'id_producto': 2, 'cantidad': 1},
+      ],
+    );
+    expect(ok, isTrue);
+    final patch = requests.singleWhere((r) => r.method == 'PATCH');
+    expect(patch.url.path, endsWith('app_dat_producto'));
+    expect(patch.url.queryParameters['id'], 'eq.7');
+    expect(jsonDecode(patch.body), {'es_elaborado': true});
+  });
+
+  test('un servicio con receta no se marca como elaborado', () async {
+    final ok = await ProductService.insertProductIngredients(
+      productId: 7,
+      esServicio: true,
+      ingredientes: [
+        {'id_producto': 2, 'cantidad': 1},
+      ],
+    );
+    expect(ok, isTrue);
+    expect(requests.where((r) => r.method == 'PATCH'), isEmpty);
   });
 
   test('receta rechazada del elaborado impide reportar éxito', () async {

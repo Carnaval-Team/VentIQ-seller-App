@@ -6314,6 +6314,29 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
 
 
+    // insert_producto_completo_v3 tampoco persiste `es_elaborado` ni
+    // `es_paquete`: sin este update el producto con receta queda como producto
+    // físico normal y su venta descuenta el SKU en vez de los ingredientes.
+    // Solo se marca elaborado si trae receta: un elaborado sin ingredientes no
+    // se puede preparar y `fn_resolver_origen_venta` lo rechazaría al vender.
+    final Map<String, dynamic> flagsFueraDeLaRpc = <String, dynamic>{
+      if (_esElaborado && _ingredientes.isNotEmpty) 'es_elaborado': true,
+      if (_esPaquete) 'es_paquete': true,
+    };
+
+    if (flagsFueraDeLaRpc.isNotEmpty) {
+      try {
+        await _supabase
+            .from('app_dat_producto')
+            .update(flagsFueraDeLaRpc)
+            .eq('id', productId);
+
+        print('✅ Flags persistidos tras el alta: $flagsFueraDeLaRpc');
+      } catch (e) {
+        print('❌ ERROR al persistir flags del producto: $e');
+      }
+    }
+
     // Insertar unidades de medida por presentación
 
     if (presentacionUnidadMedidaData.isNotEmpty) {

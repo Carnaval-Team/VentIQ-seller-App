@@ -1,9 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
 import '../config/app_colors.dart';
+import '../services/customer_service.dart';
+import '../services/marketing_service.dart';
 import '../utils/screen_protection_mixin.dart';
+import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 
+/// Dashboard de Marketing.
+///
+/// Antes era una maqueta: KPIs literales ('12', '3', '1.245') y una actividad
+/// reciente inventada. Ahora todo sale de `fn_marketing_dashboard_resumen`,
+/// `CustomerService.getCustomerMetrics` y `fn_listar_comunicaciones`; si una
+/// fuente falla se muestra el error, y si no hay filas se muestra vacío.
 class MarketingDashboardScreen extends StatefulWidget {
   const MarketingDashboardScreen({super.key});
 
@@ -17,6 +28,58 @@ class _MarketingDashboardScreenState extends State<MarketingDashboardScreen>
   @override
   String get protectedRoute => '/marketing-dashboard';
 
+  final MarketingService _marketing = MarketingService();
+  final NumberFormat _numero = NumberFormat.decimalPattern('es');
+
+  Map<String, dynamic> _resumen = const {};
+  Map<String, dynamic> _clientes = const {};
+  List<Map<String, dynamic>> _comunicaciones = const [];
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+
+    final fallos = <String>[];
+    var resumen = <String, dynamic>{};
+    var clientes = <String, dynamic>{};
+    var comunicaciones = <List<Map<String, dynamic>>>[];
+
+    try {
+      resumen = await _marketing.getDashboardSummary();
+    } catch (_) {
+      fallos.add('resumen de marketing');
+    }
+    try {
+      clientes = await CustomerService.getCustomerMetrics();
+    } catch (_) {
+      fallos.add('métricas de clientes');
+    }
+    try {
+      comunicaciones = [await _marketing.listCommunications()];
+    } catch (_) {
+      fallos.add('comunicaciones');
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _resumen = resumen;
+      _clientes = clientes;
+      _comunicaciones = comunicaciones.isEmpty ? const [] : comunicaciones.first;
+      _cargando = false;
+      _error = fallos.isEmpty ? null : 'No se pudo cargar: ${fallos.join(', ')}.';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (isCheckingPermissions) return buildPermissionLoadingWidget();
@@ -24,7 +87,7 @@ class _MarketingDashboardScreenState extends State<MarketingDashboardScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Marketing Dashboard'),
+        title: const Text('Marketing'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: const [
@@ -33,299 +96,429 @@ class _MarketingDashboardScreenState extends State<MarketingDashboardScreen>
           SizedBox(width: 8),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildWelcomeCard(),
-            const SizedBox(height: 24),
-            _buildQuickStats(),
-            const SizedBox(height: 24),
-            _buildModuleGrid(),
-            const SizedBox(height: 24),
-            _buildRecentActivity(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildWelcomeCard() {
-    return Card(
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          gradient: LinearGradient(
-            colors: [
-              AppColors.primary.withOpacity(0.1),
-              AppColors.primary.withOpacity(0.05),
-            ],
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: AdminContenido(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.campaign, size: 32, color: AppColors.primary),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Módulo de Marketing',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      Text(
-                        'Gestiona promociones, campañas y fidelización de clientes',
-                        style: TextStyle(fontSize: 16, color: Colors.grey),
-                      ),
-                    ],
-                  ),
+                AdminPageHeader(
+                  title: 'Marketing',
+                  subtitle:
+                      'Promociones, campañas, comunicaciones y clientes de la tienda',
+                  actions: [
+                    OutlinedButton.icon(
+                      onPressed: _cargando ? null : _cargar,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Actualizar'),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 16),
+                if (_error != null) ...[
+                  _BannerError(mensaje: _error!, onReintentar: _cargar),
+                  const SizedBox(height: 16),
+                ],
+                _buildKpis(),
+                const SizedBox(height: 16),
+                _buildModulos(),
+                const SizedBox(height: 16),
+                _buildActividad(),
+                const SizedBox(height: 24),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildQuickStats() {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildStatCard(
-            'Promociones Activas',
-            '12',
-            Icons.local_offer,
-            Colors.green,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildStatCard(
-            'Campañas en Curso',
-            '3',
-            Icons.campaign,
-            Colors.blue,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildStatCard(
-            'Clientes Activos',
-            '1,245',
-            Icons.people,
-            Colors.orange,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildKpis() {
+    final promociones = _resumen['promociones_activas'];
+    final campanas = _resumen['campanas_activas'];
+    final clientes =
+        _clientes['active_customers'] ?? _clientes['total_customers'];
 
-  Widget _buildStatCard(
-    String title,
-    String value,
-    IconData icon,
-    Color color,
-  ) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Icon(icon, size: 32, color: color),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
-            ),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
+    final tarjetas = [
+      KpiCard(
+        label: 'Promociones activas',
+        value: _formatoNumero(promociones),
+        note: promociones == null ? 'Sin datos del periodo' : 'Vigentes hoy',
+        accent: AppColors.success,
+        icon: Icons.local_offer_outlined,
       ),
-    );
-  }
+      KpiCard(
+        label: 'Campañas en curso',
+        value: _formatoNumero(campanas),
+        note: campanas == null ? 'Sin datos del periodo' : 'Activas hoy',
+        accent: AppColors.primary,
+        icon: Icons.campaign_outlined,
+      ),
+      KpiCard(
+        label: 'Clientes activos',
+        value: _formatoNumero(clientes),
+        note: clientes == null ? 'Sin datos del periodo' : 'Con compras recientes',
+        accent: AppColors.warning,
+        icon: Icons.people_outline,
+      ),
+    ];
 
-  Widget _buildModuleGrid() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Módulos Disponibles',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 16),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          children: [
-            _buildModuleCard(
-              'Promociones',
-              'Gestiona descuentos y ofertas especiales',
-              Icons.local_offer,
-              Colors.green,
-              '/promotions',
-            ),
-            _buildModuleCard(
-              'Campañas',
-              'Crea y administra campañas de marketing',
-              Icons.campaign,
-              Colors.blue,
-              '/campaigns',
-            ),
-            _buildModuleCard(
-              'Comunicaciones',
-              'Envía mensajes y notificaciones',
-              Icons.email,
-              Colors.purple,
-              '/communications',
-            ),
-            _buildModuleCard(
-              'Segmentos',
-              'Segmenta y clasifica clientes',
-              Icons.group,
-              Colors.orange,
-              '/segments',
-            ),
-            _buildModuleCard(
-              'Fidelización',
-              'Programa de puntos y recompensas',
-              Icons.stars,
-              Colors.amber,
-              '/loyalty',
-            ),
-            _buildModuleCard(
-              'Análisis',
-              'Reportes y métricas de marketing',
-              Icons.analytics,
-              Colors.teal,
-              '/marketing-analytics',
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildModuleCard(
-    String title,
-    String description,
-    IconData icon,
-    Color color,
-    String route,
-  ) {
-    return Card(
-      child: InkWell(
-        onTap: () => Navigator.pushNamed(context, route),
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 760) {
+          return Row(
             children: [
-              Icon(icon, size: 48, color: color),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+              for (var i = 0; i < tarjetas.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: tarjetas[i]),
+              ],
+            ],
+          );
+        }
+        return Column(
+          children: [
+            for (var i = 0; i < tarjetas.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              tarjetas[i],
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildModulos() {
+    final modulos = <_Modulo>[
+      const _Modulo(
+        titulo: 'Promociones',
+        descripcion: 'Descuentos y ofertas con vigencia',
+        icono: Icons.local_offer_outlined,
+        ruta: '/promotions',
+        color: AppColors.success,
+      ),
+      const _Modulo(
+        titulo: 'Campañas',
+        descripcion: 'Planifica y sigue cada campaña',
+        icono: Icons.campaign_outlined,
+        ruta: '/campaigns',
+        color: AppColors.primary,
+      ),
+      const _Modulo(
+        titulo: 'Comunicaciones',
+        descripcion: 'Mensajes a clientes y su estado',
+        icono: Icons.email_outlined,
+        ruta: '/communications',
+        color: Color(0xFF4A90E2),
+      ),
+      const _Modulo(
+        titulo: 'Segmentos',
+        descripcion: 'Agrupa clientes por criterios',
+        icono: Icons.groups_outlined,
+        ruta: '/segments',
+        color: AppColors.warning,
+      ),
+      const _Modulo(
+        titulo: 'Fidelización',
+        descripcion: 'Puntos, reglas y canjes',
+        icono: Icons.stars_outlined,
+        ruta: '/loyalty',
+        color: Color(0xFFD97706),
+      ),
+      const _Modulo(
+        titulo: 'Análisis',
+        descripcion: 'Rendimiento de las acciones',
+        icono: Icons.analytics_outlined,
+        ruta: '/analytics',
+        color: Color(0xFF0D9488),
+      ),
+    ];
+
+    return PanelSeccion(
+      title: 'Módulos',
+      subtitle: 'Todo el marketing de la tienda en un lugar',
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columnas = constraints.maxWidth >= 900
+              ? 3
+              : constraints.maxWidth >= 560
+                  ? 2
+                  : 1;
+          final ancho =
+              (constraints.maxWidth - (columnas - 1) * 12) / columnas;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final m in modulos)
+                SizedBox(
+                  width: ancho.isFinite && ancho > 0
+                      ? ancho
+                      : constraints.maxWidth,
+                  child: _TarjetaModulo(modulo: m),
                 ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                description,
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-                textAlign: TextAlign.center,
-              ),
             ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildRecentActivity() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Actividad Reciente',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child: Column(
+  Widget _buildActividad() {
+    final recientes = _comunicaciones.take(3).toList();
+
+    return PanelSeccion(
+      title: 'Últimas comunicaciones',
+      subtitle: 'Lo más reciente enviado o programado',
+      child: recientes.isEmpty
+          ? const EstadoVacio(
+              icon: Icons.mark_email_unread_outlined,
+              title: 'Sin actividad todavía',
+              message:
+                  'Cuando envíes o programes una comunicación aparecerá aquí.',
+            )
+          : Column(
+              children: [
+                for (var i = 0; i < recientes.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  _FilaComunicacion(datos: recientes[i]),
+                ],
+              ],
+            ),
+    );
+  }
+
+  String _formatoNumero(dynamic valor) {
+    if (valor == null) return '—';
+    if (valor is num) return _numero.format(valor);
+    final parsed = num.tryParse(valor.toString());
+    return parsed == null ? '—' : _numero.format(parsed);
+  }
+}
+
+class _Modulo {
+  const _Modulo({
+    required this.titulo,
+    required this.descripcion,
+    required this.icono,
+    required this.ruta,
+    required this.color,
+  });
+
+  final String titulo;
+  final String descripcion;
+  final IconData icono;
+  final String ruta;
+  final Color color;
+}
+
+class _TarjetaModulo extends StatelessWidget {
+  const _TarjetaModulo({required this.modulo});
+
+  final _Modulo modulo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: Color(0xFFE5E7EB)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => Navigator.pushNamed(context, modulo.ruta),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildActivityItem(
-                'Nueva promoción creada',
-                'Descuento Verano 2024 - 15% de descuento',
-                Icons.local_offer,
-                Colors.green,
-                '2 horas',
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: modulo.color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(modulo.icono, size: 20, color: modulo.color),
               ),
-              const Divider(height: 1),
-              _buildActivityItem(
-                'Campaña enviada',
-                'Newsletter semanal enviada a 1,200 clientes',
-                Icons.email,
-                Colors.blue,
-                '1 día',
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      modulo.titulo,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1F2937),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      modulo.descripcion,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF6B7280),
+                        height: 1.25,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const Divider(height: 1),
-              _buildActivityItem(
-                'Segmento actualizado',
-                'Clientes VIP - 45 nuevos miembros',
-                Icons.group,
-                Colors.orange,
-                '2 días',
-              ),
+              const Icon(Icons.chevron_right, size: 18, color: Color(0xFF9CA3AF)),
             ],
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _FilaComunicacion extends StatelessWidget {
+  const _FilaComunicacion({required this.datos});
+
+  final Map<String, dynamic> datos;
+
+  @override
+  Widget build(BuildContext context) {
+    final asunto = (datos['asunto'] ?? 'Sin asunto').toString();
+    final estado = _estado(datos);
+    final fecha = _fecha(datos);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3F4F6),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.mail_outline,
+                size: 16, color: Color(0xFF6B7280)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  asunto,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF1F2937),
+                  ),
+                ),
+                if (fecha != null)
+                  Text(
+                    fecha,
+                    style: const TextStyle(
+                        fontSize: 11, color: Color(0xFF6B7280)),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: estado.color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              estado.texto,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: estado.color,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildActivityItem(
-    String title,
-    String description,
-    IconData icon,
-    Color color,
-    String time,
-  ) {
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: color.withOpacity(0.2),
-        child: Icon(icon, color: color, size: 20),
+  ({String texto, Color color}) _estado(Map<String, dynamic> datos) {
+    final nombre = datos['estado_nombre']?.toString().toLowerCase();
+    if (nombre != null && nombre.isNotEmpty) {
+      if (nombre.contains('enviad')) {
+        return (texto: 'Enviado', color: const Color(0xFF10B981));
+      }
+      if (nombre.contains('program')) {
+        return (texto: 'Programado', color: const Color(0xFF4A90E2));
+      }
+      if (nombre.contains('cancel')) {
+        return (texto: 'Cancelado', color: const Color(0xFFFF6B35));
+      }
+      return (texto: 'Borrador', color: const Color(0xFF6B7280));
+    }
+    switch (datos['estado']) {
+      case 2:
+        return (texto: 'Enviado', color: const Color(0xFF10B981));
+      case 3:
+        return (texto: 'Programado', color: const Color(0xFF4A90E2));
+      case 4:
+        return (texto: 'Cancelado', color: const Color(0xFFFF6B35));
+      default:
+        return (texto: 'Borrador', color: const Color(0xFF6B7280));
+    }
+  }
+
+  String? _fecha(Map<String, dynamic> datos) {
+    final raw = datos['fecha_programada'] ??
+        datos['fecha_envio'] ??
+        datos['created_at'];
+    if (raw == null) return null;
+    final fecha = DateTime.tryParse(raw.toString());
+    if (fecha == null) return null;
+    return DateFormat('dd/MM/yyyy HH:mm').format(fecha.toLocal());
+  }
+}
+
+class _BannerError extends StatelessWidget {
+  const _BannerError({required this.mensaje, required this.onReintentar});
+
+  final String mensaje;
+  final VoidCallback onReintentar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFFF6B35).withValues(alpha: 0.35)),
       ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
-      subtitle: Text(description),
-      trailing: Text(
-        time,
-        style: const TextStyle(fontSize: 12, color: Colors.grey),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              size: 18, color: Color(0xFFFF6B35)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              mensaje,
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF7C2D12)),
+            ),
+          ),
+          TextButton(
+            onPressed: onReintentar,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('Reintentar'),
+          ),
+        ],
       ),
     );
   }

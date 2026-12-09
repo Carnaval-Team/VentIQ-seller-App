@@ -3154,6 +3154,17 @@ class ProductService {
 
       if (esServicio || guardarAtomico) {
         await _supabase.from('app_dat_producto_ingredientes').insert(ingredientesData);
+
+        // Un producto con receta es elaborado, y `insert_producto_completo_v3`
+        // NO persiste `es_elaborado` (no está en su lista de columnas). Este es
+        // el único punto que lo marcaba, pero el `return` de arriba se lo
+        // saltaba cuando el alta guarda la receta en modo atómico: el elaborado
+        // quedaba como producto normal, el TPV mostraba su stock propio y la
+        // venta descontaba su SKU en vez de la receta.
+        if (!esServicio) {
+          await marcarEsElaborado(productId);
+        }
+
         return true;
       }
 
@@ -3202,22 +3213,7 @@ class ProductService {
       // Si se insertaron ingredientes exitosamente, actualizar el campo es_elaborado del producto
 
       if (success && !esServicio) {
-        try {
-          print(
-            '🔄 Actualizando campo es_elaborado = true para producto ID: $productId',
-          );
-
-          await _supabase
-              .from('app_dat_producto')
-              .update({'es_elaborado': true})
-              .eq('id', productId);
-
-          print('✅ Campo es_elaborado actualizado exitosamente a TRUE');
-        } catch (e) {
-          print('❌ ERROR al actualizar campo es_elaborado: $e');
-
-          // No fallar la operación completa por este error
-        }
+        await marcarEsElaborado(productId);
       }
 
       return success; // Retorna true si al menos un ingrediente se insertó
@@ -3236,7 +3232,30 @@ class ProductService {
     }
   }
 
-  /// Obtiene la unidad de medida base de un producto
+  /// Marca `es_elaborado = true` en un producto que ya tiene receta.
+  ///
+  /// `insert_producto_completo_v3` (la RPC del alta de productos) no incluye
+  /// `es_elaborado` en su INSERT, así que el flag solo se persiste por aquí.
+  /// Sin él el TPV trata el elaborado como producto físico normal: enseña su
+  /// stock propio (la unidad que crea `crearInventarioInicialProducto`) y al
+  /// vender descuenta su SKU en vez de la receta, porque
+  /// `fn_resolver_origen_venta` devuelve `descontar = 'sku'`.
+  ///
+  /// Best-effort: no aborta el alta si falla (el producto ya está creado).
+  static Future<void> marcarEsElaborado(int productId) async {
+    try {
+      print('🔄 Actualizando campo es_elaborado = true para producto ID: $productId');
+
+      await _supabase
+          .from('app_dat_producto')
+          .update({'es_elaborado': true})
+          .eq('id', productId);
+
+      print('✅ Campo es_elaborado actualizado exitosamente a TRUE');
+    } catch (e) {
+      print('❌ ERROR al actualizar campo es_elaborado: $e');
+    }
+  }
 
   /// Obtiene la unidad de medida base de un producto
 

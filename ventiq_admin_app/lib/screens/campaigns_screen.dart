@@ -4,6 +4,8 @@ import '../config/app_colors.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 import '../services/marketing_service.dart';
+import '../services/store_selector_service.dart';
+import '../widgets/admin_ui/admin_ui.dart';
 
 class CampaignsScreen extends StatefulWidget {
   const CampaignsScreen({super.key});
@@ -16,7 +18,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
   final MarketingService _marketingService = MarketingService();
   List<Map<String, dynamic>> _campaigns = [];
   bool _isLoading = true;
-  Map<String, dynamic> _dashboardStats = {};
+  String? _error;
 
   @override
   void initState() {
@@ -27,96 +29,37 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
   Future<void> _loadCampaigns() async {
     setState(() {
       _isLoading = true;
+      _error = null;
     });
 
     try {
       final campaigns = await _marketingService.listCampaigns();
-      final stats = await _marketingService.getDashboardSummary();
-      
+      if (!mounted) return;
       setState(() {
-        _campaigns = campaigns;
-        _dashboardStats = stats;
+        _campaigns = campaigns.map(_normalizar).toList(growable: false);
         _isLoading = false;
       });
     } catch (e) {
-      print('Error loading campaigns: $e');
+      if (!mounted) return;
       setState(() {
-        _campaigns = _getMockCampaigns();
-        _dashboardStats = _getMockStats();
+        _campaigns = const [];
         _isLoading = false;
+        _error = 'No se pudieron cargar las campañas: $e';
       });
     }
   }
 
-  // Mock data basado en app_mkt_campanas
-  List<Map<String, dynamic>> _getMockCampaigns() {
-    return [
-    {
-      'id': 1,
-      'nombre': 'Campaña Black Friday 2024',
-      'descripcion': 'Promociones especiales para el Black Friday con descuentos hasta 70%',
-      'fecha_inicio': DateTime(2024, 11, 25),
-      'fecha_fin': DateTime(2024, 11, 30),
-      'presupuesto': 150000.0,
-      'presupuesto_usado': 89500.0,
-      'estado': true,
-      'tipo_campana': 'Descuentos',
-      'alcance': 12500,
-      'conversiones': 1850,
-      'roi': 3.2,
-    },
-    {
-      'id': 2,
-      'nombre': 'Lanzamiento Productos Verano',
-      'descripcion': 'Campaña para promocionar nueva línea de productos de verano',
-      'fecha_inicio': DateTime(2024, 12, 1),
-      'fecha_fin': DateTime(2024, 12, 31),
-      'presupuesto': 80000.0,
-      'presupuesto_usado': 45200.0,
-      'estado': true,
-      'tipo_campana': 'Lanzamiento',
-      'alcance': 8900,
-      'conversiones': 1120,
-      'roi': 2.8,
-    },
-    {
-      'id': 3,
-      'nombre': 'Retención Clientes Premium',
-      'descripcion': 'Campaña dirigida a mantener y fidelizar clientes premium',
-      'fecha_inicio': DateTime(2024, 10, 1),
-      'fecha_fin': DateTime(2024, 10, 31),
-      'presupuesto': 50000.0,
-      'presupuesto_usado': 50000.0,
-      'estado': false,
-      'tipo_campana': 'Fidelización',
-      'alcance': 2340,
-      'conversiones': 890,
-      'roi': 4.1,
-    },
-    {
-      'id': 4,
-      'nombre': 'Navidad y Año Nuevo',
-      'descripcion': 'Campaña festiva con promociones especiales para las fiestas',
-      'fecha_inicio': DateTime(2024, 12, 15),
-      'fecha_fin': DateTime(2025, 1, 10),
-      'presupuesto': 200000.0,
-      'presupuesto_usado': 0.0,
-      'estado': false,
-      'tipo_campana': 'Estacional',
-      'alcance': 0,
-      'conversiones': 0,
-      'roi': 0.0,
-    },
-    ];
-  }
-
-  Map<String, dynamic> _getMockStats() {
+  /// La RPC devuelve `fecha_inicio`/`fecha_fin` como texto ISO y `estado` como
+  /// 'activa'/'inactiva'. Se normaliza aquí para que la UI no tenga que saberlo.
+  Map<String, dynamic> _normalizar(Map<String, dynamic> raw) {
+    final estadoTexto = raw['estado']?.toString().toLowerCase();
     return {
-      'total_campanas': 4,
-      'campanas_activas': 2,
+      ...raw,
+      'estado': estadoTexto == 'activa' || raw['estado'] == 1,
+      'fecha_inicio': DateTime.tryParse('${raw['fecha_inicio'] ?? ''}'),
+      'fecha_fin': DateTime.tryParse('${raw['fecha_fin'] ?? ''}'),
     };
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -152,88 +95,104 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
   }
 
   Widget _buildStatsCards() {
-    final activeCampaigns = _dashboardStats['campanas_activas'] ?? _campaigns.where((c) => c['estado'] == true).length;
-    final totalCampaigns = _dashboardStats['total_campanas'] ?? _campaigns.length;
-    final totalBudget = _campaigns.fold<double>(0, (sum, c) => sum + (c['presupuesto'] ?? 0.0));
-    final usedBudget = _campaigns.fold<double>(0, (sum, c) => sum + (c['presupuesto_usado'] ?? 0.0));
-    final totalReach = _campaigns.fold<int>(0, (sum, c) => sum + ((c['alcance'] ?? 0) as int));
+    final ahora = DateTime.now();
+    final activas = _campaigns.where((c) => c['estado'] == true).length;
+    final programadas = _campaigns.where((c) {
+      final inicio = c['fecha_inicio'] as DateTime?;
+      return c['estado'] == true && inicio != null && inicio.isAfter(ahora);
+    }).length;
+    final finalizadas = _campaigns.where((c) {
+      final fin = c['fecha_fin'] as DateTime?;
+      return fin != null && fin.isBefore(ahora);
+    }).length;
+    final presupuesto = _campaigns.fold<double>(
+      0,
+      (suma, c) => suma + ((c['presupuesto'] as num?)?.toDouble() ?? 0),
+    );
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      child: Row(
+    final tarjetas = [
+      KpiCard(
+        label: 'Total',
+        value: _campaigns.length.toString(),
+        note: 'Campañas creadas',
+        accent: AppColors.primary,
+        icon: Icons.campaign_outlined,
+      ),
+      KpiCard(
+        label: 'Activas',
+        value: activas.toString(),
+        note: 'Vigentes hoy',
+        accent: AppColors.success,
+        icon: Icons.play_circle_outline,
+      ),
+      KpiCard(
+        label: 'Programadas',
+        value: programadas.toString(),
+        note: 'Empiezan más adelante',
+        accent: AppColors.info,
+        icon: Icons.schedule_outlined,
+      ),
+      KpiCard(
+        label: 'Finalizadas',
+        value: finalizadas.toString(),
+        note: 'Fecha fin pasada',
+        accent: AppColors.textSecondary,
+        icon: Icons.check_circle_outline,
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: _buildStatCard(
-              'Total',
-              totalCampaigns.toString(),
-              Icons.campaign,
-              Colors.blue,
-            ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columnas = constraints.maxWidth >= 900 ? 4 : 2;
+              final ancho =
+                  (constraints.maxWidth - (columnas - 1) * 12) / columnas;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  for (final tarjeta in tarjetas)
+                    SizedBox(width: ancho, child: tarjeta),
+                ],
+              );
+            },
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildStatCard(
-              'Activas',
-              activeCampaigns.toString(),
-              Icons.play_circle,
-              Colors.green,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildStatCard(
-              'Presupuesto',
-              '\$${NumberFormat('#,###').format(totalBudget)}',
-              Icons.attach_money,
-              Colors.purple,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildStatCard(
-              'Usado',
-              '\$${NumberFormat('#,###').format(usedBudget)}',
-              Icons.money_off,
-              Colors.orange,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _buildStatCard(
-              'Alcance',
-              NumberFormat('#,###').format(totalReach),
-              Icons.people,
-              Colors.orange,
-            ),
+          const SizedBox(height: 12),
+          Text(
+            'Presupuesto total: \$${NumberFormat('#,###').format(presupuesto)}',
+            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildStatCard(String title, String value, IconData icon, Color color) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            Text(
-              title,
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildCampaignsList() {
+    if (_campaigns.isEmpty) {
+      if (_error != null) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.error),
+            ),
+          ),
+        );
+      }
+      return const EstadoVacio(
+        icon: Icons.campaign_outlined,
+        title: 'No hay campañas todavía',
+        message:
+            'Cuando crees la primera aparecerá aquí con su estado y presupuesto.',
+      );
+    }
+
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: _campaigns.length,
@@ -245,13 +204,16 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
   }
 
   Widget _buildCampaignCard(Map<String, dynamic> campaign) {
-    final isActive = campaign['estado'] as bool;
-    final startDate = campaign['fecha_inicio'] as DateTime;
-    final endDate = campaign['fecha_fin'] as DateTime;
+    final isActive = campaign['estado'] == true;
+    final startDate = campaign['fecha_inicio'] as DateTime?;
+    final endDate = campaign['fecha_fin'] as DateTime?;
     final now = DateTime.now();
-    final isOngoing = now.isAfter(startDate) && now.isBefore(endDate) && isActive;
+    final isOngoing = isActive &&
+        startDate != null &&
+        now.isAfter(startDate) &&
+        (endDate == null || now.isBefore(endDate));
     final budgetUsedPercent = campaign['presupuesto'] > 0 
-        ? (campaign['presupuesto_usado'] / campaign['presupuesto'] * 100).round()
+        ? 0
         : 0;
 
     return Card(
@@ -301,7 +263,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                 const SizedBox(width: 8),
                 _buildInfoChip(
                   Icons.calendar_today,
-                  '${DateFormat('dd/MM').format(startDate)} - ${DateFormat('dd/MM').format(endDate)}',
+                  '${startDate != null ? DateFormat('dd/MM/yyyy').format(startDate) : '—'} - ${endDate != null ? DateFormat('dd/MM/yyyy').format(endDate) : 'sin fin'}',
                   Colors.grey,
                 ),
               ],
@@ -327,7 +289,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Usado: $budgetUsedPercent% (\$${NumberFormat('#,###').format(campaign['presupuesto_usado'])})',
+                        'Gasto real: sin datos en la RPC',
                         style: TextStyle(fontSize: 10, color: Colors.grey[600]),
                       ),
                     ],
@@ -338,20 +300,17 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      'ROI: ${campaign['roi']}x',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: campaign['roi'] > 2 ? Colors.green : Colors.orange,
+                      (campaign['tipo_campana'] ?? 'General').toString(),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
                       ),
                     ),
-                    Text(
-                      'Alcance: ${NumberFormat('#,###').format(campaign['alcance'])}',
-                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                    ),
-                    Text(
-                      'Conversiones: ${NumberFormat('#,###').format(campaign['conversiones'])}',
-                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    const Text(
+                      'Las métricas de alcance y conversión no existen',
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
                     ),
                   ],
                 ),
@@ -546,9 +505,21 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                 }
 
                 try {
+                  final storeId =
+                      StoreSelectorService().getSelectedStoreId();
+                  if (storeId == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Selecciona una tienda antes de crear la campaña',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
                   final budget = double.tryParse(budgetController.text) ?? 0.0;
                   await _marketingService.createCampaign(
-                    storeId: 1, // Will be replaced by StoreSelectorService
+                    storeId: storeId,
                     nombre: nameController.text,
                     descripcion: descriptionController.text,
                     idTipoCampana: 1, // Default campaign type
@@ -587,32 +558,34 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
   }
 
   void _showCampaignDetails(Map<String, dynamic> campaign) {
+    final inicio = campaign['fecha_inicio'] as DateTime?;
+    final fin = campaign['fecha_fin'] as DateTime?;
+    final presupuesto = (campaign['presupuesto'] as num?)?.toDouble() ?? 0;
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(campaign['nombre']),
+        title: Text((campaign['nombre'] ?? 'Campaña').toString()),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Descripción: ${campaign['descripcion']}'),
+              Text('Descripción: ${campaign['descripcion'] ?? '—'}'),
               const SizedBox(height: 8),
-              Text('Tipo: ${campaign['tipo_campana']}'),
+              Text('Tipo: ${campaign['tipo_campana'] ?? 'General'}'),
               const SizedBox(height: 8),
-              Text('Fecha inicio: ${DateFormat('dd/MM/yyyy').format(campaign['fecha_inicio'])}'),
+              Text('Fecha inicio: ${inicio != null ? DateFormat('dd/MM/yyyy').format(inicio) : '—'}'),
               const SizedBox(height: 8),
-              Text('Fecha fin: ${DateFormat('dd/MM/yyyy').format(campaign['fecha_fin'])}'),
+              Text('Fecha fin: ${fin != null ? DateFormat('dd/MM/yyyy').format(fin) : 'sin fin'}'),
               const SizedBox(height: 8),
-              Text('Presupuesto: \$${NumberFormat('#,###').format(campaign['presupuesto'])}'),
+              Text('Presupuesto: \$${NumberFormat('#,###').format(presupuesto)}'),
               const SizedBox(height: 8),
-              Text('Presupuesto usado: \$${NumberFormat('#,###').format(campaign['presupuesto_usado'])}'),
-              const SizedBox(height: 8),
-              Text('Alcance: ${NumberFormat('#,###').format(campaign['alcance'])} personas'),
-              const SizedBox(height: 8),
-              Text('Conversiones: ${NumberFormat('#,###').format(campaign['conversiones'])}'),
-              const SizedBox(height: 8),
-              Text('ROI: ${campaign['roi']}x'),
+              const Text(
+                'Alcance, conversiones y ROI no existen en app_mkt_campanas; '
+                'no se muestran para no inventar cifras.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+              ),
             ],
           ),
         ),
