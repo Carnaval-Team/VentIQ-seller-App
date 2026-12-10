@@ -491,9 +491,10 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
           //
           // `margenDerecho: 84` la pone **a la izquierda** del FAB de
           // accesos rápidos, compartiendo su línea de base. No se puede apilar
-          // encima: por arriba ya está el FAB del asistente de IA
-          // (`ai_assistant_overlay.dart`, `bottom: 150`). Se mueve el aviso,
-          // no los botones: esos son permanentes y llevan ahí desde antes.
+          // encima: por arriba arranca el FAB del asistente de IA
+          // (`ai_assistant_overlay.dart`), que el usuario puede arrastrar a
+          // cualquier parte de la pantalla. Se mueve el aviso, no los botones:
+          // esos son permanentes y llevan ahí desde antes.
           const OnboardingBurbuja(margenDerecho: 84),
         ],
       ),
@@ -751,9 +752,12 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         icon: Icons.money_off,
         accent: AppColors.error,
         trend: expensesChange,
-        hint: 'Egresos del período',
+        hint: 'Egresos del período · se registran en el fondo',
         sparkline: salesData,
         trendIsGoodWhenPositive: false,
+        // Los egresos se cargan al Fondo de Inversión: esta cifra solo tiene
+        // sentido como puerta a la pantalla que los registra.
+        onTap: () => Navigator.pushNamed(context, '/fondo-inversion'),
       ),
     ];
 

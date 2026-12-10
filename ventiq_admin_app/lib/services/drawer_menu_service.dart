@@ -19,7 +19,7 @@ class DrawerMenuService {
   static int _generation = 0;
 
   static const routes = [
-    '/products', '/marketing-dashboard', '/sales', '/financial',
+    '/products', '/price-lists', '/marketing-dashboard', '/sales', '/financial',
     '/crm-dashboard', '/cuentas-por-cobrar', '/fondo-inversion',
     '/compras', '/compras/pendientes', '/compras/facturas',
     '/reportes', '/workers', '/hr-dashboard', '/settings',

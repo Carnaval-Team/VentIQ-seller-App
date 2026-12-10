@@ -43,10 +43,12 @@ import 'screens/admin/admin_sale_agreement_screen.dart';
 import 'screens/admin/admin_suppliers_screen.dart';
 import 'screens/admin/admin_customers_screen.dart';
 import 'screens/admin/admin_ipv_screen.dart';
-import 'screens/admin/admin_tpv_prices_screen.dart';
+import 'screens/admin/admin_price_lists_screen.dart';
 import 'screens/admin/admin_tpv_vendors_screen.dart';
 import 'screens/offline_user_switch_screen.dart';
+import 'screens/mandatory_update_screen.dart';
 import 'services/auth_service.dart';
+import 'services/mandatory_update_gate.dart';
 import 'services/user_preferences_service.dart';
 import 'services/store_config_service.dart';
 import 'services/servicentro_service.dart';
@@ -289,6 +291,12 @@ class MyApp extends StatelessWidget {
       initialRoute: '/',
       routes: {
         '/': (context) => const SplashScreen(),
+        // Bloqueo por actualización obligatoria (F5a). La pantalla no se cierra
+        // con atrás y no muestra «Más tarde»; los datos llegan por argumentos.
+        mandatoryUpdateRouteName:
+            (context) => MandatoryUpdateScreen.desdeArgumentos(
+              ModalRoute.of(context)?.settings.arguments,
+            ),
         '/login': (context) => const PlatformAwareLoginScreen(),
         '/login-mobile': (context) => const LoginScreen(),
         '/login-web': (context) => const LoginWebScreen(),
@@ -357,7 +365,7 @@ class MyApp extends StatelessWidget {
         '/admin-suppliers': (context) => const AdminSuppliersScreen(),
         '/admin-customers': (context) => const AdminCustomersScreen(),
         '/admin-ipv': (context) => const AdminIpvScreen(),
-        '/admin-tpv-prices': (context) => const AdminTpvPricesScreen(),
+        '/admin-price-lists': (context) => const AdminPriceListsScreen(),
         '/admin-tpv-vendors': (context) => const AdminTpvVendorsScreen(),
         '/admin-adjustment': (context) => const AdminAdjustmentScreen(),
         '/admin-products': (context) => const AdminProductsScreen(),
