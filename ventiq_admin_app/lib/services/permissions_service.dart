@@ -585,7 +585,10 @@ class PermissionsService {
     ],
     '/add-product': [UserRole.gerente, UserRole.supervisor],
     '/categories': [UserRole.gerente, UserRole.supervisor, UserRole.auditor],
-    '/tpv-prices': [UserRole.gerente, UserRole.supervisor, UserRole.auditor],
+
+    /// Listas de precios por TPV (D8): solo gerente; el dueño pasa siempre y
+    /// el supervisor no la ve.
+    '/price-lists': [UserRole.gerente],
 
     // Inventario (Almacenero NO tiene acceso a vista general)
     '/inventory': [UserRole.gerente, UserRole.supervisor, UserRole.auditor],
@@ -868,12 +871,11 @@ class PermissionsService {
     'tpv.edit': [UserRole.gerente],
     'tpv.delete': [UserRole.gerente],
 
-    // Precios por TPV
-    'tpv_price.create': [UserRole.gerente],
-    'tpv_price.edit': [UserRole.gerente],
-    'tpv_price.delete': [UserRole.gerente],
-    'tpv_price.restore': [UserRole.gerente],
-    'tpv_price.import': [UserRole.gerente],
+    // Listas de precios por TPV (D8): gerente y dueño. El supervisor no edita
+    // ni ve la pantalla; el servidor vuelve a validar el rol.
+    'price_list.view': [UserRole.gerente],
+    'price_list.edit': [UserRole.gerente],
+    'price_list.import': [UserRole.gerente],
 
     // Vendedores / asignación TPV
     'vendor.assign_tpv': [UserRole.gerente],

@@ -9,9 +9,10 @@ import '../widgets/admin_drawer.dart';
 import '../widgets/fdi_inversores_section.dart';
 import '../widgets/fdi_liquidacion_detalle_dialog.dart';
 import 'compras/compras_widgets.dart';
+import 'fondo_inversion/fondo_resumen_tab.dart';
 
 /// Vista principal del Fondo de Inversión (solo gerente).
-/// Tabs: Saldos · Movimientos · Liquidaciones · Transferencias ·
+/// Tabs: Resumen · Saldos · Movimientos · Liquidaciones · Transferencias ·
 /// Inversiones (legado de solo lectura) · Inversores · Configuración.
 class FondoInversionScreen extends StatefulWidget {
   const FondoInversionScreen({super.key});
@@ -48,7 +49,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 7, vsync: this);
+    _tabs = TabController(length: 8, vsync: this);
     _tabs.addListener(() {
       // Reconstruye el FAB al cambiar de tab (Transferir).
       if (mounted) setState(() {});
@@ -148,6 +149,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
           unselectedLabelColor: Colors.white70,
           indicatorColor: Colors.white,
           tabs: const [
+            Tab(text: 'Resumen'),
             Tab(text: 'Saldos'),
             Tab(text: 'Movimientos'),
             Tab(text: 'Liquidaciones'),
@@ -178,6 +180,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
                   : TabBarView(
                       controller: _tabs,
                       children: [
+                        FondoResumenTab(idTienda: _idTienda),
                         _tabSaldos(),
                         _tabMovimientos(),
                         _tabLiquidaciones(),
@@ -194,7 +197,8 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
 
   Widget? _fab() {
     final i = _tabs.index;
-    if (i == 3) {
+    // 0 Resumen · 1 Saldos · 2 Movimientos · 3 Liquidaciones · 4 Transferencias
+    if (i == 4) {
       return FloatingActionButton.extended(
         onPressed: _nuevaTransferencia,
         icon: const Icon(Icons.swap_horiz),

@@ -17,6 +17,28 @@ import '../widgets/changelog_dialog.dart';
 import '../widgets/update_dialog.dart';
 import '../services/drawer_menu_service.dart';
 
+/// Rutas que el resumen de Fondo de Inversión ya ofrece como acción rápida.
+///
+/// Se **ocultan, no se eliminan**: las rutas siguen en `main.dart`, en la matriz
+/// de permisos y en `DrawerMenuService.routes`, así que el deep link y
+/// `NavigationGuard` funcionan igual. La caché de visibilidad no se toca.
+const Set<String> rutasEnResumenFondo = {
+  '/compras',
+  '/compras/pendientes',
+  '/compras/facturas',
+  '/reportes',
+};
+
+/// ¿Esta entrada del menú se oculta porque el resumen de Fondo de Inversión ya
+/// la ofrece?
+///
+/// Solo para quien puede ver el fondo (dueño/gerente). El almacenero entra a
+/// «Pendientes de recepción» y «Facturas» por permiso propio y no ve el fondo:
+/// ocultárselas lo dejaría sin puerta. Si la visibilidad aún no cargó,
+/// `fondoVisible` es false y las entradas se muestran (falla abierta).
+bool ocultaEnDrawer(String ruta, {required bool fondoVisible}) =>
+    fondoVisible && rutasEnResumenFondo.contains(ruta);
+
 class AdminDrawer extends StatefulWidget {
   const AdminDrawer({Key? key}) : super(key: key);
 
@@ -55,6 +77,12 @@ class _AdminDrawerState extends State<AdminDrawer> {
     BuildContext context, {
     bool showDialog = false,
   }) => SynchronousFuture(DrawerMenuService.visible(route));
+
+  /// El resumen de Fondo de Inversión sustituye estas entradas del menú.
+  bool _oculta(String ruta) => ocultaEnDrawer(
+    ruta,
+    fondoVisible: DrawerMenuService.visible('/fondo-inversion'),
+  );
 
   Future<void> _loadUserData() async {
     try {
@@ -408,6 +436,39 @@ class _AdminDrawerState extends State<AdminDrawer> {
                   },
                 ),
 
+                // Listas de precios por TPV (D8): solo gerente y dueño. La
+                // decisión viene precargada; el build no consulta permisos.
+                FutureBuilder<bool>(
+                  future: _cachedCanNavigate(
+                    '/price-lists',
+                    context,
+                    showDialog: false,
+                  ),
+                  builder: (context, snapshot) {
+                    if (snapshot.data != true) {
+                      return const SizedBox.shrink();
+                    }
+                    return Column(
+                      children: [
+                        _buildDrawerItem(
+                          context,
+                          icon: Icons.price_change_outlined,
+                          title: 'Listas de precios',
+                          subtitle: 'Precio USD por producto y TPV asignado',
+                          onTap: () {
+                            Navigator.pop(context);
+                            NavigationGuard.navigateWithPermission(
+                              context,
+                              '/price-lists',
+                            );
+                          },
+                        ),
+                        const Divider(height: 1),
+                      ],
+                    );
+                  },
+                ),
+
                 // Cocinas - solo si la tienda opera en modo restaurante.
                 // Sin mesas no hay comandas, así que la entrada se oculta en
                 // lugar de mostrar un módulo que no aplica.
@@ -687,134 +748,142 @@ class _AdminDrawerState extends State<AdminDrawer> {
 
                 // Compras (solo gerente): documento que precede al pago a
                 // proveedores y que puede financiar el Fondo de Inversión.
-                FutureBuilder<bool>(
-                  future: _cachedCanNavigate(
-                    '/compras',
-                    context,
-                    showDialog: false,
+                // Oculto del menú mientras el resumen del fondo lo ofrece como
+                // acción rápida; la ruta y su guard siguen vivos.
+                if (!_oculta('/compras'))
+                  FutureBuilder<bool>(
+                    future: _cachedCanNavigate(
+                      '/compras',
+                      context,
+                      showDialog: false,
+                    ),
+                    builder: (context, snapshot) {
+                      if (snapshot.data == true) {
+                        return Column(
+                          children: [
+                            _buildDrawerItem(
+                              context,
+                              icon: Icons.shopping_cart_outlined,
+                              title: 'Compras',
+                              subtitle: 'Facturas, ajustes y costo aterrizado',
+                              onTap: () {
+                                Navigator.pop(context);
+                                NavigationGuard.navigateWithPermission(
+                                  context,
+                                  '/compras',
+                                );
+                              },
+                            ),
+                            const Divider(height: 1),
+                          ],
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
                   ),
-                  builder: (context, snapshot) {
-                    if (snapshot.data == true) {
-                      return Column(
-                        children: [
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.shopping_cart_outlined,
-                            title: 'Compras',
-                            subtitle: 'Facturas, ajustes y costo aterrizado',
-                            onTap: () {
-                              Navigator.pop(context);
-                              NavigationGuard.navigateWithPermission(
-                                context,
-                                '/compras',
-                              );
-                            },
-                          ),
-                          const Divider(height: 1),
-                        ],
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
 
                 // Pendientes de recepción y facturas (fase 9 de Compras).
                 // El almacenero entra a las dos: es quien recibe, pero sin
                 // importes (lo resuelve la propia pantalla con el permiso).
-                FutureBuilder<bool>(
-                  future: _cachedCanNavigate(
-                    '/compras/pendientes',
-                    context,
-                    showDialog: false,
+                // Para el gerente se ocultan: ya están en el resumen del fondo.
+                if (!_oculta('/compras/pendientes'))
+                  FutureBuilder<bool>(
+                    future: _cachedCanNavigate(
+                      '/compras/pendientes',
+                      context,
+                      showDialog: false,
+                    ),
+                    builder: (context, snapshot) {
+                      if (snapshot.data == true) {
+                        return Column(
+                          children: [
+                            _buildDrawerItem(
+                              context,
+                              icon: Icons.hourglass_bottom,
+                              title: 'Pendientes de recepción',
+                              subtitle: 'Qué falta por recibir y desde cuándo',
+                              onTap: () {
+                                Navigator.pop(context);
+                                NavigationGuard.navigateWithPermission(
+                                  context,
+                                  '/compras/pendientes',
+                                );
+                              },
+                            ),
+                            const Divider(height: 1),
+                          ],
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
                   ),
-                  builder: (context, snapshot) {
-                    if (snapshot.data == true) {
-                      return Column(
-                        children: [
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.hourglass_bottom,
-                            title: 'Pendientes de recepción',
-                            subtitle: 'Qué falta por recibir y desde cuándo',
-                            onTap: () {
-                              Navigator.pop(context);
-                              NavigationGuard.navigateWithPermission(
-                                context,
-                                '/compras/pendientes',
-                              );
-                            },
-                          ),
-                          const Divider(height: 1),
-                        ],
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
 
-                FutureBuilder<bool>(
-                  future: _cachedCanNavigate(
-                    '/compras/facturas',
-                    context,
-                    showDialog: false,
+                if (!_oculta('/compras/facturas'))
+                  FutureBuilder<bool>(
+                    future: _cachedCanNavigate(
+                      '/compras/facturas',
+                      context,
+                      showDialog: false,
+                    ),
+                    builder: (context, snapshot) {
+                      if (snapshot.data == true) {
+                        return Column(
+                          children: [
+                            _buildDrawerItem(
+                              context,
+                              icon: Icons.receipt_long,
+                              title: 'Facturas',
+                              subtitle: 'Estado de recepción de cada compra',
+                              onTap: () {
+                                Navigator.pop(context);
+                                NavigationGuard.navigateWithPermission(
+                                  context,
+                                  '/compras/facturas',
+                                );
+                              },
+                            ),
+                            const Divider(height: 1),
+                          ],
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
                   ),
-                  builder: (context, snapshot) {
-                    if (snapshot.data == true) {
-                      return Column(
-                        children: [
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.receipt_long,
-                            title: 'Facturas',
-                            subtitle: 'Estado de recepción de cada compra',
-                            onTap: () {
-                              Navigator.pop(context);
-                              NavigationGuard.navigateWithPermission(
-                                context,
-                                '/compras/facturas',
-                              );
-                            },
-                          ),
-                          const Divider(height: 1),
-                        ],
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
 
                 // Reportes del fondo y de compras (solo gerente): conciliación,
                 // caja, costo y cambiario, movimientos, inversores y pendientes.
-                FutureBuilder<bool>(
-                  future: _cachedCanNavigate(
-                    '/reportes',
-                    context,
-                    showDialog: false,
+                // Se ocultan del menú porque el resumen del fondo ya los abre.
+                if (!_oculta('/reportes'))
+                  FutureBuilder<bool>(
+                    future: _cachedCanNavigate(
+                      '/reportes',
+                      context,
+                      showDialog: false,
+                    ),
+                    builder: (context, snapshot) {
+                      if (snapshot.data == true) {
+                        return Column(
+                          children: [
+                            _buildDrawerItem(
+                              context,
+                              icon: Icons.insights_outlined,
+                              title: 'Reportes',
+                              subtitle: 'Conciliación, costo y pendientes',
+                              onTap: () {
+                                Navigator.pop(context);
+                                NavigationGuard.navigateWithPermission(
+                                  context,
+                                  '/reportes',
+                                );
+                              },
+                            ),
+                            const Divider(height: 1),
+                          ],
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
                   ),
-                  builder: (context, snapshot) {
-                    if (snapshot.data == true) {
-                      return Column(
-                        children: [
-                          _buildDrawerItem(
-                            context,
-                            icon: Icons.insights_outlined,
-                            title: 'Reportes',
-                            subtitle: 'Conciliación, costo y pendientes',
-                            onTap: () {
-                              Navigator.pop(context);
-                              NavigationGuard.navigateWithPermission(
-                                context,
-                                '/reportes',
-                              );
-                            },
-                          ),
-                          const Divider(height: 1),
-                        ],
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
 
                 // Notificación a Clientes — Difusión WhatsApp.
                 // Visible para todos los clientes; el acceso real se valida
