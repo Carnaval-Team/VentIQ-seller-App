@@ -14,6 +14,7 @@ import '../services/product_image_download_service.dart';
 import '../services/product_service.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/fdi_participacion_producto_dialog.dart';
+import '../widgets/isotanques_producto_detalle.dart';
 import '../services/restaurant_service.dart';
 import '../utils/navigation_guard.dart';
 import '../utils/number_formatter.dart';
@@ -2299,10 +2300,16 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
 
   Widget _buildInventoryTab() {
     final snapshot = _snapshot;
+    final idProducto = _productoIdInt;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_product.esCombustible && idProducto != null)
+          IsotanquesProductoDetalle(
+            idProducto: idProducto,
+            esCombustible: true,
+          ),
         _panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

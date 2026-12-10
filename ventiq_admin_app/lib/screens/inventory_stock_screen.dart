@@ -7,6 +7,7 @@ import '../utils/stock_mixto_formatter.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/inventory_summary_card.dart';
 import '../widgets/inventory_export_dialog.dart';
+import '../widgets/isotanques_producto_detalle.dart';
 import '../widgets/linea_recuperacion_inversion.dart';
 import '../widgets/lote_expiry_widgets.dart';
 import '../widgets/asignar_lote_dialog.dart';
@@ -1507,6 +1508,7 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                           idProducto: item.idProducto,
                           nombreProducto: item.nombreProducto,
                         ),
+                        IsotanquesProductoDetalle(idProducto: item.idProducto),
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(12),
@@ -1838,6 +1840,7 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                           idProducto: summary.idProducto,
                           nombreProducto: summary.productoNombre,
                         ),
+                        IsotanquesProductoDetalle(idProducto: summary.idProducto),
                         // Stock Status Card
                         Container(
                           width: double.infinity,
