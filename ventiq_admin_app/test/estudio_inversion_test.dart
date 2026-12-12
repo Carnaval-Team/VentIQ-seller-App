@@ -210,6 +210,29 @@ void main() {
       expect(tasaUsdDesdeReferencia(precioCup: vigente.precioCup, precioUsd: vigente.precioUsd), 850);
     });
 
+    test('la línea usa el precio de venta como total y el costo como límite', () {
+      final estudio = estudiarInversion(
+        recepciones: [cerveza()],
+        ventas: [cobroCup()],
+      ).conPrecioActual(usd: 0.4);
+      final marca = marcaRecuperacionDe(estudio)!;
+      expect(marca.recaudado, closeTo(1200, 0.001));
+      expect(marca.limite, 1500);
+      expect(marca.totalVenta, closeTo(5000 * 0.4, 0.001));
+      expect(marca.superoLimite, isFalse);
+      expect(marca.fraccionActual, closeTo(1200 / 2000, 0.0001));
+      expect(marca.fraccionLimite, closeTo(1500 / 2000, 0.0001));
+
+      const pasada = MarcaRecuperacion(
+        recaudado: 1600,
+        limite: 1500,
+        totalVenta: 2000,
+        incompleto: false,
+      );
+      expect(pasada.superoLimite, isTrue);
+      expect(pasada.escala, 2000);
+    });
+
     test('el inventario al precio actual se suma a lo recaudado', () {
       const precio = 9.41;
       const stock = 120.0;

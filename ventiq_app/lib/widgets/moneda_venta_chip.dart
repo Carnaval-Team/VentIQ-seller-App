@@ -54,7 +54,7 @@ class _MonedaVentaChipState extends State<MonedaVentaChip> {
 
   Future<void> _cargar() async {
     try {
-      final estado = await PoliticaMonedaStore.leer();
+      final estado = await PoliticaMonedaStore.leerActualizada();
       if (estado.modoActivo) {
         MonedaVentaService.usarSeleccionPorLinea(true);
         if (!mounted) return;

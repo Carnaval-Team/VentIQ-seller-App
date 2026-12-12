@@ -22,7 +22,7 @@ import '../services/permissions_service.dart';
 import '../utils/navigation_guard.dart';
 
 import '../widgets/price_lists/product_price_lists_block.dart';
-
+import '../widgets/isotanques_producto_detalle.dart';
 import '../widgets/marketing_menu_widget.dart';
 
 import '../screens/add_product_screen.dart';
@@ -696,6 +696,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   _buildIngredientsSection(),
 
                   const SizedBox(height: 20),
+
+                  if (_product.esCombustible && int.tryParse(_product.id) != null) ...[
+                    IsotanquesProductoDetalle(
+                      idProducto: int.parse(_product.id),
+                      esCombustible: true,
+                    ),
+                    const SizedBox(height: 20),
+                  ],
 
                   _buildStockLocationsSection(),
 

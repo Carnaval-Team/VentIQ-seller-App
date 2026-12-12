@@ -44,27 +44,27 @@ void alignSessionExpiryToDeviceClock(
       1000;
 }
 
-/// Corrige el vencimiento local cuando un JWT recién emitido ya parece vencido.
+/// Ancla el vencimiento local de un JWT recién emitido al reloj del equipo.
 ///
-/// gotrue revisa la sesión cada 10 s y, si `expiresAt` cae dentro de los
-/// próximos 30 s, llama a `/auth/v1/token`. Con el reloj del equipo adelantado
-/// casi toda la vida del JWT, cada token nuevo nace "vencido" y la petición se
-/// repite en cada tick hasta que Auth responde 429 y el SDK cierra la sesión.
+/// gotrue mira la sesión cada 10 s y, si `expiresAt` cae dentro de los
+/// próximos 40 s, llama a `/auth/v1/token`. `isExpired` solo avisa dentro de
+/// 30 s. Con el reloj adelantado, un token de una hora puede nacer con 35 s
+/// de vida local: el SDK no lo llama vencido, pero igual lo refresca en cada
+/// tick hasta que Auth responde 429 y cierra la sesión.
 ///
-/// Solo reescribe `Session.expiresAt`. El access token no cambia. Si el SDK
-/// todavía lo considera vigente, no hace nada: así un `tokenRefreshed` de
-/// recuperación no alarga un JWT que sigue en plazo.
+/// En un login o un refresh, `iat` es la hora del servidor. La vida real es
+/// `exp - iat` y se cuenta desde ahora en el equipo. No alarga un token cuyo
+/// vencimiento local ya coincide con esa vida. El access token no cambia.
 bool alignFreshSessionClock(Session session, {DateTime? deviceNow}) {
-  if (!session.isExpired) return false;
   final issuedAt = sessionTokenIssuedAt(session);
   final expiresAt = sessionTokenExpiresAt(session);
   if (issuedAt == null || expiresAt == null) return false;
   final lifetime = expiresAt.difference(issuedAt);
   if (lifetime < const Duration(minutes: 1)) return false;
-  alignSessionExpiryToDeviceClock(
-    session,
-    issuedAt,
-    deviceNow: deviceNow,
-  );
+  final now = deviceNow ?? DateTime.now();
+  final anchored = now.add(lifetime).millisecondsSinceEpoch ~/ 1000;
+  final current = session.expiresAt;
+  if (current != null && (current - anchored).abs() <= 1) return false;
+  alignSessionExpiryToDeviceClock(session, issuedAt, deviceNow: now);
   return !session.isExpired;
 }

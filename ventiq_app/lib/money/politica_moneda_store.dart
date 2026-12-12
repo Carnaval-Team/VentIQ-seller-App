@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'politica_moneda.dart';
+import '../services/store_config_service.dart';
 import '../services/user_preferences_service.dart';
 
 class PoliticaMonedaStore {
@@ -29,5 +30,23 @@ class PoliticaMonedaStore {
       tiendaSesion: tienda,
       usuario: usuario,
     );
+  }
+
+  /// Online, vuelve a pedir la política antes de leer la caché. En la web esa
+  /// caché nace vacía y el selector de moneda por producto no aparece.
+  static Future<PoliticaMonedaEstado> leerActualizada() async {
+    final offline = await _prefs.shouldUseLocalData();
+    final tienda = await _prefs.getIdTienda();
+    if (!offline && tienda != null) {
+      try {
+        final config = await StoreConfigService.getStoreConfigFromSupabase(
+          tienda,
+        );
+        if (config != null) {
+          await StoreConfigService.syncPoliticaMoneda(tienda, config);
+        }
+      } catch (_) {}
+    }
+    return leer();
   }
 }

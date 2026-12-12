@@ -7,6 +7,7 @@ import '../services/permissions_service.dart';
 import '../services/sales_service.dart';
 import '../utils/number_formatter.dart';
 import 'analytics/rotation_detail_screen.dart';
+import 'productos_con_existencia_screen.dart';
 import 'analytics/stock_alerts_detail_screen.dart';
 import 'analytics/stock_health_detail_screen.dart';
 import 'caducidades_screen.dart';
@@ -223,6 +224,10 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
 
   void _openRotation() => Navigator.of(context).push(
     MaterialPageRoute(builder: (_) => const RotationDetailScreen()),
+  );
+
+  void _openEstudioInversion() => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => const ProductosConExistenciaScreen()),
   );
 
   void _openAlerts(String filter) => Navigator.of(context).push(
@@ -471,16 +476,25 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
             : AppColors.success,
         onTap: _openStockHealth,
       ),
-      _KpiCard(
-        label: 'Rotación anual',
-        value: rotacion == null ? '—' : rotacion.toStringAsFixed(1),
-        subtitle: rotacion == null
-            ? 'sin costo de ventas del mes'
-            : 'veces al año (costo/stock)',
-        icon: Icons.rotate_right_rounded,
-        accent: (rotacion ?? 0) >= 4 ? AppColors.success : AppColors.warning,
-        onTap: _openRotation,
-      ),
+      _canViewGanancias
+          ? _KpiCard(
+              label: 'Estudio de inversión',
+              value: 'Ver',
+              subtitle: 'Inventario general',
+              icon: Icons.savings_outlined,
+              accent: AppColors.primary,
+              onTap: _openEstudioInversion,
+            )
+          : _KpiCard(
+              label: 'Rotación anual',
+              value: rotacion == null ? '—' : rotacion.toStringAsFixed(1),
+              subtitle: rotacion == null
+                  ? 'sin costo de ventas del mes'
+                  : 'veces al año (costo/stock)',
+              icon: Icons.rotate_right_rounded,
+              accent: (rotacion ?? 0) >= 4 ? AppColors.success : AppColors.warning,
+              onTap: _openRotation,
+            ),
     ];
 
     if (isWeb) {

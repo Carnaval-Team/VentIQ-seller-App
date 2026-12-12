@@ -31,21 +31,27 @@ class PoliticaMonedaEstado {
   }) {
     if (cache == null || cache['flag'] != true) return apagada;
     if (cache['denegada'] == true) return incompleta;
-    final tienda = cache['id_tienda'];
-    if (tienda is! int || tiendaSesion == null || tienda != tiendaSesion) {
+    final tienda = _entero(cache['id_tienda']);
+    // En la web el JSON de la caché entrega los ids como double. Si se exigen
+    // int, el modo queda apagado aunque la política esté publicada.
+    if (tienda == null || tiendaSesion == null || tienda != tiendaSesion) {
       return incompleta;
     }
     final revision = cache['revision'];
     final constancia = cache['constancia'];
     if (revision is! Map || constancia is! Map) return incompleta;
-    if (revision['id_tienda'] != tienda || constancia['id_tienda'] != tienda) {
+    if (_entero(revision['id_tienda']) != tienda ||
+        _entero(constancia['id_tienda']) != tienda) {
       return incompleta;
     }
     final sujeto = constancia['uuid_sujeto']?.toString();
     if (usuario == null || sujeto == null || sujeto != usuario) {
       return incompleta;
     }
-    if (constancia['id_revision'] != revision['id']) return incompleta;
+    if (_entero(constancia['id_revision']) == null ||
+        _entero(constancia['id_revision']) != _entero(revision['id'])) {
+      return incompleta;
+    }
     final monedas = revision['monedas_habilitadas'];
     if (monedas is! List || monedas.isEmpty) return incompleta;
     if (monedas.any((m) => m != 'CUP' && m != 'USD')) return incompleta;
@@ -55,6 +61,12 @@ class PoliticaMonedaEstado {
       if (!monedas.contains(forzada)) return incompleta;
     }
     return lista;
+  }
+
+  static int? _entero(Object? valor) {
+    if (valor is int) return valor;
+    if (valor is num) return valor.toInt();
+    return int.tryParse(valor?.toString() ?? '');
   }
 
   /// Una respuesta de otra tienda no reemplaza la caché de la sesión.

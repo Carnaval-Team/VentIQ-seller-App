@@ -488,25 +488,28 @@ class WebPrinterServiceImpl {
       fallbackRate: usdRate,
     );
 
-    final servicentroTicket = ServicentroService.modoServicentroSync &&
+    // producto-v1 ya trae el importe en su moneda. No se vuelve a dividir
+    // por la tasa: eso convertía 240 USD en 0.28 USD.
+    final servicentroTicket = order.versionMonetaria != 'producto-v1' &&
+        ServicentroService.modoServicentroSync &&
         order.items.length == 1;
-    final productRows = order.items
-        .where((item) => item.subtotal > 0)
-        .map((item) {
-          final itemTotal = item.cantidad * item.precioUnitario;
-          if (servicentroTicket) {
+    final productRows = servicentroTicket
+        ? () {
+            final item = order.items.first;
             return '''
         <div class="sc-qty">${PriceUtils.formatQuantity(item.cantidad)}</div>
-        <div class="sc-name">${item.nombre}</div>
-        <div class="sc-price">${ticketMoney(itemTotal)}</div>
+        <div class="sc-name">${htmlEscape.convert(item.nombre)}</div>
+        <div class="sc-price">${ticketMoney(item.cantidad * item.precioUnitario)}</div>
           ''';
-          }
-          return '''
-        <div class="product-line">${PriceUtils.formatQuantity(item.cantidad)}x ${item.nombre}</div>
-        <div class="product-price">${ticketMoney(itemTotal)}</div>
-          ''';
-        })
-        .join('');
+          }()
+        : TicketData.productos(order, dineroLegacy: ticketMoney)
+            .map(
+              (linea) => '''
+        <div class="product-line">${htmlEscape.convert(linea.cantidad)}x ${htmlEscape.convert(linea.nombre)}</div>
+        <div class="product-price">${htmlEscape.convert(linea.subtotal)}</div>
+          ''',
+            )
+            .join('');
 
     final copyLabelHtml =
         copyLabel != null && copyLabel.isNotEmpty
@@ -515,7 +518,7 @@ class WebPrinterServiceImpl {
 
     // Líneas de descuento si existe
     String discountHtml = '';
-    if (order.descuento != null) {
+    if (order.versionMonetaria != 'producto-v1' && order.descuento != null) {
       final double montoReal = ((order.descuento!['monto_real'] ?? order.total) as num).toDouble();
       final double montoDescontado = ((order.descuento!['monto_descontado'] ?? 0) as num).toDouble();
       if (montoDescontado > 0) {
@@ -782,25 +785,32 @@ class WebPrinterServiceImpl {
           final mesaHtml = receiptOptions.mesaLabel == null
               ? ''
               : '<div class="info-line">MESA: ${htmlEscape.convert(receiptOptions.mesaLabel!)}</div>';
-          final servicentroTicket = ServicentroService.modoServicentroSync &&
+          final ticketPayments = PriceUtils.normalizePayments(order.pagos);
+          String ticketMoney(double cupAmount) => PriceUtils.formatTicketMoney(
+            cupAmount,
+            ticketPayments,
+            fallbackRate: usdRate,
+          );
+          final servicentroTicket = order.versionMonetaria != 'producto-v1' &&
+              ServicentroService.modoServicentroSync &&
               order.items.length == 1;
-          final productRows = order.items
-              .where((item) => item.subtotal > 0)
-              .map((item) {
-                final itemTotal = item.cantidad * item.precioUnitario;
-                if (servicentroTicket) {
+          final productRows = servicentroTicket
+              ? () {
+                  final item = order.items.first;
                   return '''
         <div class="sc-qty">${PriceUtils.formatQuantity(item.cantidad)}</div>
-        <div class="sc-name">${item.nombre}</div>
-        <div class="sc-price">\$${item.precioUnitario.toStringAsFixed(0)} = \$${itemTotal.toStringAsFixed(0)}</div>
+        <div class="sc-name">${htmlEscape.convert(item.nombre)}</div>
+        <div class="sc-price">\$${item.precioUnitario.toStringAsFixed(0)} = \$${(item.cantidad * item.precioUnitario).toStringAsFixed(0)}</div>
           ''';
-                }
-                return '''
-        <div class="product-line">${PriceUtils.formatQuantity(item.cantidad)}x ${item.nombre}</div>
-        <div class="product-price">\$${itemTotal.toStringAsFixed(0)}</div>
-          ''';
-              })
-              .join('');
+                }()
+              : TicketData.productos(order, dineroLegacy: ticketMoney)
+                  .map(
+                    (linea) => '''
+        <div class="product-line">${htmlEscape.convert(linea.cantidad)}x ${htmlEscape.convert(linea.nombre)}</div>
+        <div class="product-price">${htmlEscape.convert(linea.subtotal)}</div>
+          ''',
+                  )
+                  .join('');
 
           const notesHtml =
               '<div class="notes">Con la tecnología de<br/>Inventtia S.R.L.</div>';
@@ -815,7 +825,7 @@ class WebPrinterServiceImpl {
 
           // Líneas de descuento si existe
           String batchDiscountHtml = '';
-          if (order.descuento != null) {
+          if (order.versionMonetaria != 'producto-v1' && order.descuento != null) {
             final double montoReal = ((order.descuento!['monto_real'] ?? order.total) as num).toDouble();
             final double montoDescontado = ((order.descuento!['monto_descontado'] ?? 0) as num).toDouble();
             if (montoDescontado > 0) {
@@ -852,7 +862,7 @@ class WebPrinterServiceImpl {
       <div class="totals-section">
         <div class="separator">--------------------------------</div>
         $batchDiscountHtml
-        <div class="final-total"><span>TOTAL CUP</span><span>${PriceUtils.formatAmount(order.total, decimals: 0, separator: ' ')}</span></div>
+        ${TicketData.totales(order, pagos: ticketPayments, usdRate: usdRate).map((t) => '<div class="final-total"><span>TOTAL ${t.moneda}</span><span>${t.monto}</span></div>').join()}
       </div>
 
       <div class="footer">

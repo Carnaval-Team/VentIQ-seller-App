@@ -342,6 +342,9 @@ void main() {
         expect(fuente, isNot(contains("'TOTAL: \${ticketMoney(order.total)}'")));
         expect(fuente, isNot(contains(r"'  ${ticketMoney(item.precioUnitario)} = ")));
       }
+      // La web no puede volver a dividir el importe nativo por la tasa.
+      expect(web, contains('TicketData.productos('));
+      expect(web, isNot(contains('ticketMoney(itemTotal)')));
     });
 
     test('la guía de almacén no imprime importes', () {

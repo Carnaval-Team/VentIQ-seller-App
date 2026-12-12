@@ -1991,7 +1991,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
   }
 
   Future<void> _cargarModoMoneda() async {
-    final estado = await PoliticaMonedaStore.leer();
+    final estado = await PoliticaMonedaStore.leerActualizada();
     if (!mounted) return;
     setState(() => _monedaPorProducto = estado.modoActivo);
   }
