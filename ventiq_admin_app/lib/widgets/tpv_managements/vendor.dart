@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../services/tpv_service.dart';
 import '../../services/vendedor_service.dart';
 import '../../config/app_colors.dart';
+import '../../screens/vendor_management_screen.dart'
+    show
+        CreateVendedorFromWorkerDialog,
+        CreateVendedorFromScratchDialog;
 import 'vendor_details.dart';
 import '../../utils/navigation_guard.dart';
 
@@ -32,6 +37,8 @@ class _VendorListWidgetState extends State<VendorListWidget> {
   bool _canUnassignTpv = false;
   bool _canDeleteVendor = false;
   bool _canEditPricePermission = false;
+  bool _canCreateVendor = false;
+  bool _creandoVendedor = false;
   final Set<int> _updatingPricePermission = {};
 
   @override
@@ -47,6 +54,7 @@ class _VendorListWidgetState extends State<VendorListWidget> {
       NavigationGuard.canPerformAction('vendor.unassign_tpv'),
       NavigationGuard.canPerformAction('vendor.delete'),
       NavigationGuard.canPerformAction('vendor.edit_price_permission'),
+      NavigationGuard.canPerformAction('vendor.create'),
     ]);
 
     if (!mounted) return;
@@ -55,6 +63,7 @@ class _VendorListWidgetState extends State<VendorListWidget> {
       _canUnassignTpv = permissions[1];
       _canDeleteVendor = permissions[2];
       _canEditPricePermission = permissions[3];
+      _canCreateVendor = permissions[4];
     });
   }
 
@@ -105,8 +114,110 @@ class _VendorListWidgetState extends State<VendorListWidget> {
     }
 
     return Column(
-      children: [_buildStatsCard(), Expanded(child: _buildVendedoresList())],
+      children: [
+        _buildStatsCard(),
+        if (_canCreateVendor) _buildAccionesAlta(),
+        Expanded(child: _buildVendedoresList()),
+      ],
     );
+  }
+
+  /// Alta de vendedores: los diálogos ya existían en
+  /// `screens/vendor_management_screen.dart`, pero esa pantalla no se monta
+  /// desde ninguna ruta. Se reutilizan aquí en vez de duplicarlos.
+  Widget _buildAccionesAlta() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      // Wrap en vez de Row+Expanded: en pantallas de 320 px los dos rótulos no
+      // caben en una fila y desbordarían.
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton.icon(
+            onPressed: _creandoVendedor
+                ? null
+                : () => _abrirAlta(desdeTrabajador: true),
+            icon: const Icon(Icons.person_add, size: 18),
+            label: const Text('Nuevo vendedor'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _creandoVendedor
+                ? null
+                : () => _abrirAlta(desdeTrabajador: false),
+            icon: const Icon(Icons.person_add_alt, size: 18),
+            label: const Text('Desde cero'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _abrirAlta({required bool desdeTrabajador}) async {
+    setState(() => _creandoVendedor = true);
+    try {
+      final resultados = await Future.wait([
+        VendedorService.getTrabajadoresDisponibles(),
+        TpvService.getTpvsDisponibles(),
+      ]);
+      final trabajadores = resultados[0];
+      final tpvs = resultados[1];
+
+      if (!mounted) return;
+
+      if (tpvs.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No hay TPVs disponibles para asignar'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        return;
+      }
+      if (desdeTrabajador && trabajadores.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No hay trabajadores disponibles para asignar como vendedores',
+            ),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        return;
+      }
+
+      await showDialog<void>(
+        context: context,
+        builder: (context) => desdeTrabajador
+            ? CreateVendedorFromWorkerDialog(
+                trabajadoresDisponibles: trabajadores,
+                tpvsDisponibles: tpvs,
+                onVendedorCreated: () {
+                  Navigator.pop(context);
+                  _loadVendedores();
+                  widget.onRefresh();
+                },
+              )
+            : CreateVendedorFromScratchDialog(
+                tpvsDisponibles: tpvs,
+                onVendedorCreated: () {
+                  Navigator.pop(context);
+                  _loadVendedores();
+                  widget.onRefresh();
+                },
+              ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudo abrir el alta de vendedor: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _creandoVendedor = false);
+    }
   }
 
   Widget _buildStatsCard() {

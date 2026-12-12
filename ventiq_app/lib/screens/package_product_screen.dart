@@ -494,6 +494,9 @@ class _PackageProductScreenState extends State<PackageProductScreen> {
     final prices = PromotionRules.calculatePromotionPrices(
       basePrice: basePrice,
       promotion: promo,
+      // La base puede ser la de la lista del TPV y se cobra con dos decimales
+      // (D6/D14), igual que en el detalle y el checkout.
+      redondear: false,
     );
     final precioFinal = PromotionRules.selectPriceForPayment(
       prices: prices,

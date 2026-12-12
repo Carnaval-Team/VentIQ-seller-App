@@ -255,26 +255,40 @@ class PromotionRules {
     return globalPromotion;
   }
 
+  /// Base de la promoción.
+  ///
+  /// La base de la línea se pasa **explícita**: cuando el producto está en una
+  /// lista de precios del TPV, la base es la de la lista y no el `precio_base`
+  /// que la RPC de promociones calculó contra el precio general (§2 del plan).
+  /// [basePrice] gana siempre sobre `promotion['precio_base']`.
   static double resolveBasePrice({
     required double unitPrice,
     double? basePrice,
     Map<String, dynamic>? promotion,
   }) {
     final promoBase = (promotion?['precio_base'] as num?)?.toDouble();
-    return basePrice ?? promoBase ?? unitPrice;
+    if (basePrice != null && basePrice > 0) return basePrice;
+    if (promoBase != null && promoBase > 0) return promoBase;
+    return unitPrice;
   }
 
+  /// Precios con promoción sobre [basePrice].
+  ///
+  /// [redondear] = false conserva dos decimales (cobro con lista de precios);
+  /// el valor por defecto mantiene el redondeo histórico de pantalla.
   static Map<String, double> calculatePromotionPrices({
     required double basePrice,
     required Map<String, dynamic> promotion,
+    bool redondear = true,
   }) {
-    final valorDescuento = promotion['valor_descuento'] as double?;
+    final valorDescuento = (promotion['valor_descuento'] as num?)?.toDouble();
     final tipoDescuento = resolvePromotionDiscountType(promotion);
 
     return PriceUtils.calculatePromotionPrices(
       basePrice,
       valorDescuento,
       tipoDescuento,
+      redondear: redondear,
     );
   }
 

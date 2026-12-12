@@ -4868,7 +4868,12 @@ class UserPreferencesService {
   /// Retorna true si:
   /// - Es la primera vez (nunca se ha mostrado)
   /// - Han pasado más de 3 horas desde la última vez
-  Future<bool> shouldShowUpdateDialog() async {
+  ///
+  /// [ahora] solo se usa en pruebas para mover el reloj. El intervalo aplica
+  /// únicamente a las actualizaciones **opcionales**: el guardián
+  /// (`MandatoryUpdateGate`) no lo consulta cuando la actualización es
+  /// obligatoria.
+  Future<bool> shouldShowUpdateDialog({DateTime? ahora}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final lastShownTimestamp = prefs.getInt(_lastUpdateDialogShownKey);
@@ -4882,7 +4887,7 @@ class UserPreferencesService {
       final lastShownTime = DateTime.fromMillisecondsSinceEpoch(
         lastShownTimestamp,
       );
-      final now = DateTime.now();
+      final now = ahora ?? DateTime.now();
       final difference = now.difference(lastShownTime);
 
       final shouldShow = difference.inHours >= _updateDialogIntervalHours;
@@ -4907,11 +4912,13 @@ class UserPreferencesService {
     }
   }
 
-  /// Guardar timestamp de cuando se mostró el diálogo de actualización
-  Future<void> markUpdateDialogShown() async {
+  /// Guardar timestamp de cuando se mostró el diálogo de actualización.
+  ///
+  /// [ahora] solo se usa en pruebas para mover el reloj.
+  Future<void> markUpdateDialogShown({DateTime? ahora}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final now = DateTime.now().millisecondsSinceEpoch;
+      final now = (ahora ?? DateTime.now()).millisecondsSinceEpoch;
       await prefs.setInt(_lastUpdateDialogShownKey, now);
       print(
         '✅ Diálogo de actualización marcado como mostrado: ${DateTime.now()}',

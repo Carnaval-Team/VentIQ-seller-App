@@ -11,6 +11,7 @@ import '../services/payment_method_service.dart';
 import '../services/servicentro_service.dart';
 import '../services/turno_service.dart';
 import '../services/user_preferences_service.dart';
+import '../utils/precio_efectivo.dart';
 import 'checkout_screen.dart';
 import 'payment_method_picker_screen.dart';
 
@@ -179,6 +180,12 @@ class _ServicentroCantidadScreenState extends State<ServicentroCantidadScreen> {
 
   Future<void> _confirmar() async {
     if (_submitting) return;
+
+    // D15: combustible de lista sin tasa USD→CUP vigente: no se vende en CUP.
+    if (_fuel.sinTasaCup) {
+      setState(() => _error = mensajeSinTasaCup);
+      return;
+    }
 
     if (_precio <= 0) {
       setState(() => _error = 'Este combustible no tiene precio configurado.');

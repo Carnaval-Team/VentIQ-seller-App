@@ -25,11 +25,11 @@ pantalla vive en [`INVENTARIO.md`](./INVENTARIO.md).
 | 3. CRM cableado | done |
 | 4. Backend financiero (RPC fachada + 2 tablas) | done |
 | 5. Pantallas financieras y rediseño | done |
-| 6. Inventario y almacenes sin fallbacks | not started |
-| 7. Limpieza y duplicados | not started |
-| 8. Cierre: re-auditoría y promoción SQL | not started |
+| 6. Inventario y almacenes sin fallbacks | done |
+| 7. Limpieza y duplicados | done |
+| 8. Cierre: re-auditoría y promoción SQL | done |
 
-Current phase: 6 · Recommended next: 6
+Current phase: cerrado · Recommended next: ninguno (deuda viva en INVENTARIO.md §7)
 > Executing agent: update this table at the end of your run and note any
 > deviation from the plan in one line each, below this block.
 >
@@ -83,6 +83,45 @@ Current phase: 6 · Recommended next: 6
 >   `skipExpenseFromOperation`). `production_costs` sin datos de prueba: estado vacío con reintento.
 >   Desviación: el rediseño visual del dashboard financiero se limita a corregir el mapeo de datos;
 >   su reskin completo pasa a la fase 7 junto al de Campañas.
+> - 2026-12-09 · **fase 6 completada**. Allowlist del contrato **vacía**: no queda `_getMock`,
+>   `// Mock data` ni `_createTestData(` en `lib/`. Fuera los tipos/condiciones hardcodeados de
+>   almacén (Guardar se deshabilita sin catálogo), los 9 tipos de operación, las categorías y los
+>   métodos de pago inventados. Borrado `transfer_service.dart`. El cierre de recepción ya no cae a
+>   `fn_registrar_cambio_estado_operacion`: devuelve `INVENTORY_COST_NOT_UPDATED` y no cierra.
+>   `productos_zona_destino` usa `fn_inventario_saldo_por_clave`; la web pasa
+>   `assignedWarehouseId`.
+> - 2026-12-10 · **fase 7 completada, en modo conservador por indicación del usuario**. Se
+>   re-verificó con `grep` que las 6 pantallas sin ruta tienen **0 importadores y 0 usos de su
+>   clase** fuera de su propio archivo: `vendor_management`, `store_detail`,
+>   `restaurant_cost_management`, `cost_audit`, `internal_operations`, `exchange_rates`.
+>   **No se borra ninguna** (decisión explícita del usuario). Único cambio funcional: el alta de
+>   vendedor, que solo vivía en la pantalla muerta, se reutiliza en el tab vivo
+>   `widgets/tpv_managements/vendor.dart` importando los dos diálogos con `show`; la pantalla
+>   `VendedorManagementScreen` sigue sin montarse. `vendor_management_screen.dart` deja de ser
+>   "muerta" en sentido estricto (pasa a aportar dos diálogos), lo que se documenta en
+>   `INVENTARIO.md`. **No se unificaron** los 6 catálogos duplicados ni se tocó el reskin de
+>   Campañas/dashboard financiero: riesgo alto, beneficio puramente cosmético.
+> - 2026-12-10 · **fase 8 completada**. Re-auditoría: 0 patrones mock en `lib/`. Se versionaron 5
+>   nomencladores (`sql_updates/rpc_catalogos_marketing_layout_v1.sql`, aplicado y ejecutado).
+>   Hallazgo: `fn_crear_variante` no existe en la BD y su único consumidor
+>   (`VariantService.createVariantRecord`) no tiene llamadores. Deuda viva y stubs restantes
+>   listados en `INVENTARIO.md` §7. Dos fallos de test **preexistentes** (no de este plan):
+>   `precio_venta_contract_test` usa `publishableKey:` (API de otra versión de
+>   `supabase_flutter`) y `drawer_menu_test` espera `DrawerMenuService.prepare()` en
+>   `store_selection_screen.dart`, que no está; ambos archivos sin cambios en este trabajo.
+> - 2026-12-10 · **suite completa del admin**: 991 tests pasan, 16 fallan y **ninguno de los 16
+>   procede de este plan** (verificado con `git status`/`git log` sobre cada archivo implicado):
+>   - 6 no compilan por `publishableKey:` (API de otra versión de `supabase_flutter`):
+>     `add_product_category_special`, `fdi_liquidacion_dialog`, `fdi_recepcion_rpc`,
+>     `precio_venta_contract`, `vendedor_assignment_contract`, `worker_m01_client_contract`.
+>   - `compra_model_test` espera el payload sin `isotanque` (cambio de combustibles).
+>   - `fdi_recepcion_test` (1) y `fdi_seleccion_ganancia_test` (3) esperan el reparto de ganancia
+>     anterior a `monto_inversion`/`depositar_inversion`.
+>   - `drawer_menu_test` espera `DrawerMenuService.prepare()` en `store_selection_screen.dart`.
+>   - `pendientes_contract_test` espera `NavigationGuard.canNavigate(` en `AdminDrawer`; el drawer
+>     usa `_cachedCanNavigate` desde el commit `566eab3f` (2026-11-27).
+>   - `widget_test.dart` es la plantilla del contador.
+>   Arreglarlos es trabajo aparte: son tests desactualizados, no regresiones de las vistas mock.
 
 ## Decisions & context
 

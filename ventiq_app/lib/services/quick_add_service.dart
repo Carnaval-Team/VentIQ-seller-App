@@ -7,6 +7,7 @@ import 'currency_service.dart';
 import 'payment_method_service.dart';
 
 import '../models/product.dart';
+import '../utils/precio_efectivo.dart';
 import '../utils/promotion_rules.dart';
 import 'elaborated_availability_service.dart';
 import 'order_service.dart';
@@ -255,6 +256,16 @@ class QuickAddService {
     double? elaborable,
     List<ProductPresentation>? presentaciones,
   }) {
+    // D15: sin tasa USD→CUP no se vende en CUP; el detalle lo explica y en USD
+    // sí se puede. Se manda al detalle en vez de agregar a 0.
+    if (producto.sinTasaCup) {
+      return QuickAddEvaluacion(
+        estado: QuickAddEstado.requiereDetalle,
+        producto: producto,
+        motivo: mensajeSinTasaCup,
+      );
+    }
+
     // Servicios y paquetes tienen invariantes propios (no gastan stock,
     // explotan en varios componentes...) y se quedan en el detalle.
     if (esServicio || producto.esServicio || producto.esPaquete) {
@@ -482,6 +493,12 @@ class QuickAddService {
       throw QuickAddException('La cantidad debe ser mayor que cero.');
     }
 
+    // D15: un producto de lista sin tasa USD→CUP vigente no se vende en CUP.
+    // En USD sí se puede.
+    if (moneda == 'CUP' && _sinTasaCup(preparado)) {
+      throw QuickAddException(mensajeSinTasaCup);
+    }
+
     if (cantidad > preparado.stockDisponible + 1e-9) {
       throw QuickAddException(
         'Solo hay ${_cantidad(preparado.stockDisponible)} disponibles.',
@@ -696,8 +713,23 @@ class QuickAddService {
       precio: precio,
       tasa: tasa.toStringAsFixed(2),
       idMedioPago: medio.id,
+      origenPrecio: esVariante
+          ? (variante?.origenPrecio ?? producto.origenPrecio)
+          : producto.origenPrecio,
+      idLista: esVariante
+          ? (variante?.idLista ?? producto.idLista)
+          : producto.idLista,
+      tasaLista: esVariante
+          ? (variante?.tasaLista ?? producto.tasaLista)
+          : producto.tasaLista,
+      metodoRedondeo: esVariante
+          ? (variante?.metodoRedondeoLista ?? producto.metodoRedondeoLista)
+          : producto.metodoRedondeoLista,
     );
   }
+
+  static bool _sinTasaCup(QuickAddPreparado preparado) =>
+      preparado.producto.sinTasaCup || (preparado.variante?.sinTasaCup ?? false);
 
   static Future<void> _agregarReal({
     required Product producto,

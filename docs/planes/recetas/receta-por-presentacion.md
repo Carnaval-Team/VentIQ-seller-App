@@ -190,6 +190,23 @@ Recommended next: desplegar APK → Admin; luego no queda nada del plan
   `obtener_productos_que_usan_ingrediente_detallado` (muestra, no calcula). Queda
   como bloque 8 permanente de `sql_updates/fase5_receta_presentacion.sql` para que
   un consumidor nuevo salte a la vista.
+- **2026-12-10 · hallazgo bloqueante y arreglo del motor.** Al cobrar un plato con
+  ingrediente en gramos, la venta fallaba con `INVALID_PRESENTATION_CHAIN`: los
+  validadores del motor v2 exigían que la base fuera **el último nivel** de la
+  cadena (base = unidad más pequeña). Con base = paquete y gramo como sub-unidad
+  la cadena es `[Paquete 1.0 (base), Gramo 0.002]` y se rechazaba: 4 platos de la
+  tienda 200 quedaron sin poder venderse (12726, 12738, 12747, 12750).
+  **No lo causó el trabajo de recetas** —es una validación anterior— pero sí lo
+  destapó: las presentaciones en gramos las creó el cliente para escribir recetas
+  con esta funcionalidad. Arreglo: `supabase/migrations/20261210110000_cadena_base_no_ultima.sql`
+  cambia la regla a «existe un único nivel con `factor_rel = 1`» en
+  `fn_ingrediente_base_alcanzable` y en `fn_planificar_entrega_fisica_v2`
+  (incluidas la comprobación de saldo fraccionario y la rama de empaques exactos,
+  que usaban «el último nivel»). Los datos **no** se tocan: el stock sigue en
+  paquetes. Se descartó mover `es_base` (`sql_updates/fix_cadena_presentaciones_base_subunidad.sql`,
+  marcado NO APLICAR) porque el trigger `trg_congelar_factor_presentacion` congela
+  `cantidad` y habría cambiado la unidad de todo el inventario del cliente.
+  Contrato: 30/30. La prueba definitiva es cobrar los cuatro platos.
 
 ## Decisions & context
 

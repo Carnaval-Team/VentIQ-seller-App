@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../services/tpv_service.dart';
+import '../../services/price_list_service.dart';
+import '../../services/drawer_menu_service.dart';
+import '../../models/price_list.dart';
 import '../../config/app_colors.dart';
-import '../../screens/tpv_prices_screen.dart';
+import '../../screens/price_lists/price_lists_screen.dart';
+import '../../screens/price_lists/price_list_editor_screen.dart';
 import '../../screens/servicentro_management_screen.dart';
 import 'tpv_details.dart';
 import '../../utils/navigation_guard.dart';
@@ -29,6 +33,11 @@ class TpvListWidget extends StatefulWidget {
 class _TpvListWidgetState extends State<TpvListWidget> {
   List<Map<String, dynamic>> _tpvs = [];
   bool _isLoading = true;
+
+  /// Lista de precios asignada a cada TPV (`fn_lista_precio_listar` invertido).
+  /// Un TPV sin entrada aquí no tiene lista y vende con el precio general.
+  Map<int, TpvPriceAssignment> _asignaciones = const {};
+  String? _errorAsignaciones;
 
   bool _canEditTpv = false;
   bool _canDeleteTpv = false;
@@ -65,9 +74,25 @@ class _TpvListWidgetState extends State<TpvListWidget> {
     setState(() => _isLoading = true);
     try {
       final tpvs = await TpvService.getTpvsByStore();
+      // La lista asignada es información complementaria: si falla la lectura
+      // se avisa en la ficha, no se supone «sin lista».
+      Map<int, TpvPriceAssignment> asignaciones = const {};
+      String? errorAsignaciones;
+      try {
+        final resumen = await PriceListService.listar();
+        asignaciones = {
+          for (final asignada in resumen.tpvs) asignada.idTpv: asignada,
+        };
+      } on PriceListException catch (error) {
+        errorAsignaciones = error.mensaje;
+      } catch (_) {
+        errorAsignaciones = 'No se pudo leer la lista de precios del TPV';
+      }
       if (mounted) {
         setState(() {
           _tpvs = tpvs;
+          _asignaciones = asignaciones;
+          _errorAsignaciones = errorAsignaciones;
           _isLoading = false;
         });
       }
@@ -260,16 +285,24 @@ class _TpvListWidgetState extends State<TpvListWidget> {
                               ],
                             ),
                           ),
-                        const PopupMenuItem(
-                          value: 'prices',
-                          child: Row(
-                            children: [
-                              Icon(Icons.attach_money, size: 20),
-                              SizedBox(width: 8),
-                              Text('Gestionar Precios'),
-                            ],
+                        if (DrawerMenuService.visible('/price-lists'))
+                          PopupMenuItem(
+                            value: 'pricelist',
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.price_change_outlined,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _asignaciones[_idTpvDe(tpv)] == null
+                                      ? 'Asignar lista de precios'
+                                      : 'Abrir lista de precios',
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
                         const PopupMenuItem(
                           value: 'servicentro',
                           child: Row(
@@ -320,6 +353,7 @@ class _TpvListWidgetState extends State<TpvListWidget> {
                     Icons.warehouse,
                     color: AppColors.info,
                   ),
+                _buildInfoChipLista(_idTpvDe(tpv)),
                 _buildInfoChip(
                   hasVendedor
                       ? '${vendedores.length} Vendedor(es)'
@@ -421,7 +455,55 @@ class _TpvListWidgetState extends State<TpvListWidget> {
     );
   }
 
-  void _handleTpvAction(String action, Map<String, dynamic> tpv) {
+  int _idTpvDe(Map<String, dynamic> tpv) {
+    final id = tpv['id'];
+    if (id is int) return id;
+    return int.tryParse('$id') ?? 0;
+  }
+
+  /// Ficha del TPV: la lista de precios asignada (plan §4.1.1).
+  ///
+  /// Si la lectura de listas falló se dice «no disponible» en vez de «sin
+  /// lista»: un error no puede parecer un dato.
+  Widget _buildInfoChipLista(int idTpv) {
+    if (_errorAsignaciones != null) {
+      return _buildInfoChip(
+        'Lista no disponible',
+        Icons.help_outline,
+        color: Colors.orange,
+      );
+    }
+    final asignada = _asignaciones[idTpv];
+    if (asignada == null) {
+      return _buildInfoChip(
+        'Sin lista de precios',
+        Icons.price_change_outlined,
+        color: Colors.grey,
+      );
+    }
+    return _buildInfoChip(
+      'Lista: ${asignada.listaNombre ?? 'sin nombre'}'
+      '${asignada.listaActiva ? '' : ' (inactiva)'}',
+      Icons.price_change_outlined,
+      color: asignada.listaActiva ? AppColors.success : Colors.grey,
+    );
+  }
+
+  Future<void> _abrirListaDePrecios(Map<String, dynamic> tpv) async {
+    final idLista = _asignaciones[_idTpvDe(tpv)]?.idLista;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => idLista == null
+            ? const PriceListsScreen()
+            : PriceListEditorScreen(idLista: idLista),
+      ),
+    );
+    // La lista pudo asignarse o cambiar desde la otra pantalla.
+    await _loadTpvs();
+  }
+
+  Future<void> _handleTpvAction(String action, Map<String, dynamic> tpv) async {
     switch (action) {
       case 'edit':
         if (!_canEditTpv) {
@@ -437,19 +519,15 @@ class _TpvListWidgetState extends State<TpvListWidget> {
           },
         );
         break;
-      case 'prices':
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder:
-                (context) => TpvPricesScreen(
-                  tpvId:
-                      tpv['id'] is int
-                          ? tpv['id']
-                          : int.parse(tpv['id'].toString()),
-                ),
-          ),
-        );
+      case 'pricelist':
+        if (!DrawerMenuService.visible('/price-lists')) {
+          NavigationGuard.showActionDeniedMessage(
+            context,
+            'Gestionar listas de precios',
+          );
+          return;
+        }
+        await _abrirListaDePrecios(tpv);
         break;
       case 'servicentro':
         final idTpv =

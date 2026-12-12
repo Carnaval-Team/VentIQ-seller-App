@@ -33,6 +33,15 @@ void main() {
   final verificarFase3 = File(
     '../sql_updates/verificar_reportes_receta.sql',
   ).readAsStringSync();
+  final cadena = File(
+    '../supabase/migrations/20261210110000_cadena_base_no_ultima.sql',
+  ).readAsStringSync();
+  final verificarCadena = File(
+    '../sql_updates/verificar_cadena_base_no_ultima.sql',
+  ).readAsStringSync();
+  final cadena2 = File(
+    '../supabase/migrations/20261210111000_cadena_base_fraccionario.sql',
+  ).readAsStringSync();
 
   /// Cuerpo de `create or replace function public.<nombre>( ... $function$;`.
   ///
@@ -352,6 +361,74 @@ void main() {
     test('la verificación comprueba que las fases 1 y 2 siguen', () {
       expect(verificarFase3, contains('fase1 · fn_obtener_ingredientes_recursivos'));
       expect(verificarFase3, contains('fase2 · fn_costo_ingredientes_producto'));
+    });
+  });
+
+  group('cadena · la base no tiene que ser el último nivel', () {
+    test('parchea los dos validadores con aserciones', () {
+      expect(cadena, contains("'fn_ingrediente_base_alcanzable'"));
+      expect(cadena, contains("'fn_planificar_entrega_fisica_v2'"));
+      expect(cadena, contains('pg_get_functiondef'));
+      expect(cadena, contains('execute v_nuevo'));
+      expect(cadena, contains('raise exception'));
+      expect(cadena, contains('ya estaba migrada'));
+    });
+
+    test('el kernel deja de exigir el factor 1 al final', () {
+      // La regla nueva: hay una base con factor 1, esté donde esté.
+      expect(cadena, contains('v_factores[v_base_idx] <> 1'));
+      expect(cadena, contains('unnest(v_es_base)'));
+      expect(
+        cadena,
+        contains(
+          'IF v_base_idx IS NULL OR v_base_idx <> v_n THEN v_cadena_valida := false; END IF;',
+        ),
+        reason: 'se exige como texto esperado antes de sustituirlo',
+      );
+    });
+
+    test('el planificador cambia sus tres reglas', () {
+      // 1) existe un nivel con factor 1
+      expect(cadena, contains('WHERE v_factores[g] = 1)'));
+      // 2) fraccionario solo en la base
+      expect(cadena, contains('AND v_factores[v_i] <> 1 AND v_s[v_i]'));
+      // 3) empaques exactos sobre la base, no sobre «el último»
+      expect(cadena, contains('IF v_factores[v_t] = 1 AND v_t > 1 THEN'));
+    });
+
+    test('la verificación cubre kernel, planificador y regresión', () {
+      expect(verificarCadena, contains('fn_ingrediente_base_alcanzable'));
+      expect(verificarCadena, contains('fn_planificar_entrega_fisica_v2'));
+      // Ninguna otra función debe seguir asumiendo la base al final.
+      expect(verificarCadena, contains('%v_factores[v_n]%'));
+      expect(verificarCadena, contains('%v_t = v_n%'));
+      expect(verificarCadena, contains('%v_i < v_n%'));
+      // La cuarta forma: la cantidad fraccionaria se decidía por «el último».
+      expect(verificarCadena, contains('%v_t < v_n%'));
+      // Y la cadena del caso reportado no se toca: se arregla el validador.
+      expect(verificarCadena, contains('12724, 12735, 12746, 12748, 12749'));
+    });
+
+    test('la cantidad fraccionaria se decide por la base', () {
+      // Tercera aparición de la misma suposición: `v_t < v_n` en la cantidad
+      // pedida. Sin este parche, pedir 0.1 Unidad se rechazaba como no
+      // fraccionable aunque la receta esté en gramos.
+      expect(cadena2, contains("'fn_planificar_entrega_fisica_v2'"));
+      expect(
+        cadena2,
+        contains(
+          'IF NOT v_fraccionable[v_t] AND v_t < v_n AND p_cantidad <> trunc(p_cantidad) THEN',
+        ),
+        reason: 'se exige como texto esperado antes de sustituirlo',
+      );
+      expect(
+        cadena2,
+        contains(
+          'IF NOT v_fraccionable[v_t] AND v_factores[v_t] <> 1 AND p_cantidad <> trunc(p_cantidad) THEN',
+        ),
+      );
+      expect(cadena2, contains('pg_get_functiondef'));
+      expect(cadena2, contains('ya estaba migrada'));
     });
   });
 

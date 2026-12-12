@@ -130,6 +130,12 @@ usuario, y 7 de ellas tienen `EXECUTE` para `PUBLIC`/`anon`. Cualquier llamada a
 
 ## 4. TPV, RRHH, catálogos, reportes y compras
 
+> **Muerte verificada el 2026-12-10** (fase 7): `vendor_management`, `store_detail`,
+> `restaurant_cost_management`, `cost_audit`, `internal_operations` y `exchange_rates` tienen 0
+> importadores y 0 usos de su clase fuera de su propio archivo. **No se borran** por decisión del
+> usuario; quedan como código sin ruta. La excepción es `vendor_management_screen.dart`, del que
+> ahora se importan dos diálogos (ver fila).
+
 | Pantalla | Veredicto | Detalle |
 |---|---|---|
 | `tpv_management_screen.dart`, `tpv_prices_screen.dart`, `cocinas_management_screen.dart`, `servicentro_management_screen.dart` | REAL | delegan en widgets/servicios; RPC `fn_*servicentro*`, `fn_cocinas_*` existen |
@@ -138,7 +144,7 @@ usuario, y 7 de ellas tienen `EXECUTE` para `PUBLIC`/`anon`. Cualquier llamada a
 | `settings_screen.dart` | REAL | `/settings` y `/categories` montan el mismo widget (`main.dart:228,270`) |
 | `wifi_printers_screen.dart` | PARCIAL aceptado | persistencia solo en `SharedPreferences` (`wifi_printer_service.dart:35-98`); **se queda local** por decisión 2026-12-08 |
 | `workers_screen.dart`, `edit_worker_multi_role_screen.dart`, `hr/*` (7) | REAL | duplicidad: `edit_worker_multi_role` y `hr_worker_config` editan lo mismo |
-| `vendor_management_screen.dart` | **MUERTA con funcionalidad única** | 0 imports; contiene los 3 diálogos de alta/reasignación de vendedor (`:435`, `:456`, `:963`) que el tab vivo `widgets/tpv_managements/vendor.dart` **no tiene** |
+| `vendor_management_screen.dart` | ~~MUERTA~~ **fuente de diálogos** | Re-verificado el 2026-12-10: `VendedorManagementScreen` no se monta (0 importadores de la clase). Sus dos diálogos de alta (`CreateVendedorFromWorkerDialog`, `CreateVendedorFromScratchDialog`) se importan desde `widgets/tpv_managements/vendor.dart`; la pantalla en sí sigue sin ruta. |
 | `store_detail_screen.dart` | **MUERTA** | duplica `store_data_management_screen` |
 | `importadora/estados_factura_screen.dart` | REAL (duplicado exacto) | 535 líneas idénticas a `pago_proveedores/estados_factura_proveedores_screen.dart` |
 | `pago_proveedores/estados_factura_proveedores_screen.dart` | REAL (duplicado) | ídem |
@@ -197,11 +203,33 @@ Marketing fallaba), `fn_listar_campanas` (numeric→jsonb), `fn_listar_segmentos
 
 ### 6.2 Invocadas y ausentes
 
+> **Cierre 2026-12-10.** De las 38 RPC que invoca el admin, 20 no estaban en ningún `.sql` del
+> repo. Se versionaron 5 nomencladores pequeños y estables en
+> `sql_updates/rpc_catalogos_marketing_layout_v1.sql` (aplicado y verificado ejecutándolos).
+> El resto queda como deuda declarada abajo.
+>
+> **Hallazgo nuevo:** `fn_crear_variante` **no existe en la BD**. Solo la llama
+> `VariantService.createVariantRecord` (`variant_service.dart:666`), que a su vez **no tiene
+> llamadores**: es código muerto que fallaría en runtime si alguien lo conectara. No se tocó
+> porque no está en ninguna ruta viva.
+
 - `fn_count_pending_operations_optimized`
-- `fn_sales_metrics`, `fn_inventory_metrics`, `fn_profit_and_loss`, `fn_product_profitability`
-- `fn_profitability_report`, `fn_category_profitability_analysis`, `fn_historical_comparison`,
-  `fn_trend_analysis`, `fn_budget_variance_analysis`, `fn_historical_cash_flow`
+- Las 15 RPC `fn_*_metrics`/`fn_profit*`/`fn_trend*`/`fn_budget*` **ya no se invocan**: los dos
+  servicios financieros usan las fachadas `fn_fin_*` de la fase 4.
 - `listar_productos_promocion`
+- **Deuda de versionado restante** (existen en main, no en el repo): grupo de atributos/variantes
+  (`fn_crear_atributo`, `fn_actualizar_atributo`, `fn_eliminar_atributo`,
+  `fn_crear_opcion_atributo`, `fn_actualizar_opcion_atributo`, `fn_eliminar_opcion_atributo`,
+  `fn_listar_atributos_con_opciones`, `fn_listar_subcategorias_por_atributo`,
+  `fn_listar_productos_por_atributo`, `fn_eliminar_variante_subcategoria`), notificaciones
+  (`fn_limpiar_notificaciones_expiradas`, `fn_marcar_todas_notificaciones_leidas`) y dos grandes:
+  `reporte_ordenes_json_v2` (~17 KB) y `get_bcg_productos_sin_log` (~15 KB).
+  Volcarlas con:
+  ```sql
+  select pg_get_functiondef(p.oid)
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname in ('<nombre1>', '<nombre2>');
+  ```
 - `app_crm_*` / `fn_crm_*`: **no existe nada** (ni tablas ni RPC) → "Oportunidades" y las series
   CRM no tienen fuente.
 - Tablas ausentes usadas por el cliente: `app_cont_presupuesto` y `app_cont_aprobacion_gastos`
@@ -230,6 +258,21 @@ funciones analíticas tienen `EXECUTE` para `PUBLIC`/`anon`
 ---
 
 ## 7. Resumen accionable
+
+> **Estado final al 2026-12-10: todas las fases 0–8 cerradas.** Los puntos P1 y P2 de esta lista
+> están resueltos (verificado con `grep` y con la suite del admin). Lo que sigue se conserva como
+> registro de la auditoría inicial, no como trabajo pendiente.
+>
+> **Deuda viva, fuera del alcance de este plan:**
+> - `suppliers/supplier_reports_screen.dart:563` todavía muestra "Performance Tab - En desarrollo".
+> - `inventory_screen.dart:475` (filtro avanzado) e `inventory_web_screen.dart:252` siguen siendo
+>   avisos de "próximamente"; el botón del filtro avanzado no hace nada.
+> - `inventory_warehouse_screen.dart:1242` tiene un `IconButton` sin acción.
+> - `login_screen.dart:1136` y `crm_menu_widget.dart:137` muestran "próximamente" en rutas que no
+>   existen; el menú CRM ya no ofrece entradas sin pantalla, el aviso queda como red de seguridad.
+> - 6 catálogos duplicados sin unificar y `products_web`/`product_detail_web` sin ruta, ambos por
+>   decisión explícita.
+> - RPC sin versionar listadas en §6.2.
 
 **P1 — datos falsos visibles al usuario**
 1. `marketing_dashboard_screen` (MOCK total, entrada del drawer).

@@ -7,14 +7,18 @@ import '../../theme/ventiq_home_theme.dart';
 
 /// Cola e historial local de operaciones Admin Lite (offline-first).
 class AdminPendingOpsScreen extends StatefulWidget {
-  const AdminPendingOpsScreen({super.key});
+  const AdminPendingOpsScreen({super.key, this.database});
+
+  /// Inyectable en pruebas; en la app se usa el singleton.
+  final OfflineDatabaseService? database;
 
   @override
   State<AdminPendingOpsScreen> createState() => _AdminPendingOpsScreenState();
 }
 
 class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
-  final _db = OfflineDatabaseService();
+  OfflineDatabaseService get _db =>
+      widget.database ?? OfflineDatabaseService();
 
   List<Map<String, dynamic>> _ops = [];
   bool _loading = true;
@@ -29,6 +33,9 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    // Las operaciones de tipos retirados (p. ej. `tpv_price_upsert`) no se
+    // borran ni se reintentan: pasan a descartadas con su motivo.
+    await _db.descartarOperacionesRetiradas();
     final history = await _db.getAdminOpsHistory(limit: 150);
     final pending = await _db.countPendingAdminOps();
     if (!mounted) return;
@@ -88,8 +95,16 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
         return 'Transferencia';
       case AdminOpType.saleByAgreement:
         return 'Venta acuerdo';
-      case AdminOpType.tpvPriceUpsert:
-        return 'Precio TPV';
+      case AdminOpType.priceListSave:
+        return 'Lista de precios';
+      case AdminOpType.priceListItemsSave:
+        return 'Precios de lista';
+      case AdminOpType.priceListAddCategory:
+        return 'Lista por categoría';
+      case AdminOpType.priceListAdjustPercent:
+        return 'Ajuste % de lista';
+      case AdminOpType.priceListAssignTpv:
+        return 'Asignar lista a TPV';
       case AdminOpType.tpvCreate:
         return 'Alta TPV';
       case AdminOpType.tpvUpdate:
@@ -99,6 +114,9 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
       case AdminOpType.vendorUpdateFlags:
         return 'Flags vendedor';
       default:
+        if (type == OfflineDatabaseService.opTpvPriceRetirada) {
+          return 'Precio TPV (retirado)';
+        }
         return type ?? 'Op';
     }
   }
@@ -119,7 +137,15 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
         return Icons.swap_horiz;
       case AdminOpType.saleByAgreement:
         return Icons.handshake_outlined;
-      case AdminOpType.tpvPriceUpsert:
+      case AdminOpType.priceListSave:
+        return Icons.playlist_add;
+      case AdminOpType.priceListItemsSave:
+        return Icons.price_change_outlined;
+      case AdminOpType.priceListAddCategory:
+        return Icons.category_outlined;
+      case AdminOpType.priceListAdjustPercent:
+        return Icons.percent;
+      case AdminOpType.priceListAssignTpv:
         return Icons.point_of_sale;
       case AdminOpType.tpvCreate:
       case AdminOpType.tpvUpdate:
@@ -160,8 +186,23 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
         final prods = map['productos'];
         final n = prods is List ? prods.length : 0;
         return '$n producto(s) · \$${map['monto_total'] ?? 0} · ${map['cliente'] ?? ''}';
-      case AdminOpType.tpvPriceUpsert:
-        return 'Prod #${map['id_producto']} · TPV ${map['id_tpv']} · \$${map['precio_venta_cup']}';
+      case AdminOpType.priceListSave:
+        return '${map['nombre'] ?? 'Lista'} · '
+            '${map['es_activa'] == false ? 'inactiva' : 'activa'}';
+      case AdminOpType.priceListItemsSave:
+        final items = map['items'];
+        final n = items is List ? items.length : 0;
+        return '$n producto(s) · lista ${map['id_lista']}';
+      case AdminOpType.priceListAddCategory:
+        return 'categoría ${map['id_categoria']} · '
+            '${(map['local_items'] as List?)?.length ?? 0} producto(s)';
+      case AdminOpType.priceListAdjustPercent:
+        return '${map['porcentaje']}% · '
+            '${(map['local_items'] as List?)?.length ?? 0} producto(s)';
+      case AdminOpType.priceListAssignTpv:
+        final tpvs = map['ids_tpv'];
+        final n = tpvs is List ? tpvs.length : 0;
+        return '$n TPV · lista ${map['id_lista']}';
       case AdminOpType.tpvCreate:
         return '${map['denominacion'] ?? ''} · almacén ${map['id_almacen']}';
       case AdminOpType.tpvUpdate:
@@ -294,24 +335,48 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
                                 final op = _ops[i];
                                 final synced =
                                     op['synced'] == true || op['synced'] == 1;
+                                final descartada =
+                                    op['discarded'] == true ||
+                                    op['discarded'] == 1;
+                                final rechazada =
+                                    descartada &&
+                                    op['discard_kind']?.toString() ==
+                                        'rechazada';
+                                final motivo =
+                                    op['discard_reason']?.toString() ??
+                                    '';
                                 final err = op['last_error']?.toString();
+                                final colorAvatar =
+                                    descartada
+                                        ? Colors.grey.shade200
+                                        : synced
+                                        ? Colors.green.shade50
+                                        : (err != null && err.isNotEmpty
+                                            ? Colors.red.shade50
+                                            : VentiqHomeTheme.warning
+                                                .withValues(alpha: 0.08));
+                                final colorIcono =
+                                    descartada
+                                        ? (rechazada
+                                            ? Colors.red.shade700
+                                            : Colors.grey.shade700)
+                                        : synced
+                                        ? Colors.green.shade700
+                                        : (err != null && err.isNotEmpty
+                                            ? Colors.red.shade700
+                                            : Colors.orange.shade800);
+                                final etiqueta =
+                                    descartada
+                                        ? (rechazada
+                                            ? 'Rechazada'
+                                            : 'Descartada')
+                                        : (synced ? 'OK' : 'Pendiente');
                                 return ListTile(
                                   leading: CircleAvatar(
-                                    backgroundColor:
-                                        synced
-                                            ? Colors.green.shade50
-                                            : (err != null && err.isNotEmpty
-                                                ? Colors.red.shade50
-                                                : VentiqHomeTheme.warning
-                                                    .withValues(alpha: 0.08)),
+                                    backgroundColor: colorAvatar,
                                     child: Icon(
                                       _typeIcon(op['op_type']?.toString()),
-                                      color:
-                                          synced
-                                              ? Colors.green.shade700
-                                              : (err != null && err.isNotEmpty
-                                                  ? Colors.red.shade700
-                                                  : Colors.orange.shade800),
+                                      color: colorIcono,
                                     ),
                                   ),
                                   title: Text(
@@ -339,13 +404,27 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
                                             color: Colors.red[700],
                                           ),
                                         ),
+                                      // El motivo del descarte/rechazo es visible
+                                      // y la operación no se reintenta.
+                                      if (descartada && motivo.isNotEmpty)
+                                        Text(
+                                          motivo,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color:
+                                                rechazada
+                                                    ? Colors.red[700]
+                                                    : Colors.grey.shade800,
+                                          ),
+                                        ),
                                     ],
                                   ),
                                   isThreeLine: true,
                                   trailing: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      if (!synced)
+                                      if (!synced && !descartada)
                                         IconButton(
                                           icon: const Icon(
                                             Icons.delete_outline,
@@ -355,14 +434,18 @@ class _AdminPendingOpsScreenState extends State<AdminPendingOpsScreen> {
                                           onPressed: () => _deleteOp(op),
                                         ),
                                       Text(
-                                        synced ? 'OK' : 'Pendiente',
+                                        etiqueta,
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
                                           color:
-                                              synced
-                                                  ? Colors.green[700]
-                                                  : Colors.orange[800],
+                                              descartada
+                                                  ? (rechazada
+                                                      ? Colors.red[700]
+                                                      : Colors.grey[700])
+                                                  : (synced
+                                                      ? Colors.green[700]
+                                                      : Colors.orange[800]),
                                         ),
                                       ),
                                     ],

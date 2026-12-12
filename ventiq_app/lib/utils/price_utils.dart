@@ -57,11 +57,20 @@ class PriceUtils {
 
   /// Calcula precios con promoción y maneja el intercambio de precios para "Recargo porcentual"
   /// Retorna un mapa con precio_venta y precio_oferta según el tipo de promoción
+  ///
+  /// [redondear] conserva el comportamiento histórico (redondeo al entero más
+  /// cercano, pensado para pantalla). Las listas de precios por TPV cobran con
+  /// dos decimales (D14), así que el helper de precio efectivo lo pasa en
+  /// `false`.
   static Map<String, double> calculatePromotionPrices(
     double originalPrice,
     double? valorDescuento,
-    int? tipoDescuento,
-  ) {
+    int? tipoDescuento, {
+    bool redondear = true,
+  }) {
+    double ajustar(double valor) =>
+        redondear ? roundDiscountPrice(valor) : _dosDecimales(valor);
+
     if (valorDescuento == null || tipoDescuento == null) {
       return {'precio_venta': originalPrice, 'precio_oferta': originalPrice};
     }
@@ -73,7 +82,7 @@ class PriceUtils {
       calculatedPrice = originalPrice - (originalPrice * valorDescuento / 100);
       return {
         'precio_venta': originalPrice,
-        'precio_oferta': roundDiscountPrice(calculatedPrice),
+        'precio_oferta': ajustar(calculatedPrice),
       };
     } else if (tipoDescuento == 2) {
       // Descuento exacto
@@ -81,13 +90,13 @@ class PriceUtils {
       calculatedPrice = calculatedPrice > 0 ? calculatedPrice : 0.0;
       return {
         'precio_venta': originalPrice,
-        'precio_oferta': roundDiscountPrice(calculatedPrice),
+        'precio_oferta': ajustar(calculatedPrice),
       };
     } else if (tipoDescuento == 3) {
       // Recargo porcentual - intercambiar precios
       calculatedPrice = originalPrice + (originalPrice * valorDescuento / 100);
       return {
-        'precio_venta': roundDiscountPrice(
+        'precio_venta': ajustar(
           calculatedPrice,
         ), // El precio mayor es ahora precio_venta
         'precio_oferta':
@@ -97,13 +106,23 @@ class PriceUtils {
       // Recargo exacto - intercambiar precios
       calculatedPrice = originalPrice + valorDescuento;
       return {
-        'precio_venta': roundDiscountPrice(calculatedPrice),
+        'precio_venta': ajustar(calculatedPrice),
         'precio_oferta': originalPrice,
       };
     }
 
     return {'precio_venta': originalPrice, 'precio_oferta': originalPrice};
   }
+
+  /// Redondeo a dos decimales (precisión de dinero del backend).
+  static double _dosDecimales(double valor) {
+    if (!valor.isFinite) return 0;
+    return (valor * 100).roundToDouble() / 100;
+  }
+
+  /// Dos decimales para cualquier importe monetario calculado en el cliente.
+  static double aDosDecimales(double valor) => _dosDecimales(valor);
+
 
   /// Determina si hay promoción activa
   static bool hasActivePromotion(int? tipoDescuento) {

@@ -1115,6 +1115,8 @@ class _PlayStoreProductCardState extends State<_PlayStoreProductCard> {
     final promotionPrices = PromotionRules.calculatePromotionPrices(
       basePrice: basePrice,
       promotion: activePromotion,
+      // Mismos dos decimales que el detalle y el cobro (D6/D14).
+      redondear: false,
     );
 
     print('🎯 Promotion prices: $promotionPrices');

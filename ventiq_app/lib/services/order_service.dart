@@ -9,6 +9,7 @@ import '../models/product.dart';
 import '../models/payment_method.dart';
 import '../models/mesa_cuenta.dart';
 import '../models/pedido_resultado.dart';
+import '../utils/precio_efectivo.dart';
 import '../utils/promotion_rules.dart';
 import '../utils/price_utils.dart';
 import '../utils/uuid_generator.dart';
@@ -22,6 +23,9 @@ import 'store_config_service.dart';
 import 'auto_sync_service.dart';
 import 'turno_service.dart'; // Import TurnoService
 import 'connectivity_service.dart';
+import '../models/price_list_cache.dart';
+import 'price_list_cache_service.dart';
+import 'price_list_sale_guard.dart';
 import 'rpc_m01.dart';
 
 class OrderService extends ChangeNotifier {
@@ -195,6 +199,16 @@ class OrderService extends ChangeNotifier {
     bool unirConfirmado = false,
     bool unirCancelado = false,
   }) async {
+    // D11: con lista de precios asignada al TPV, si su caché no sirve no se
+    // agregan productos. La comprobación es local (caché de
+    // `fn_lista_precio_tpv`); si hay red y la caché falta o es de otro TPV, el
+    // guard pide **una** sincronización puntual y reintenta, para que el
+    // vendedor online no tenga que sincronizar a mano. Offline sigue bloqueando.
+    // Todas las pantallas que agregan al carrito pasan por este método.
+    await PriceListSaleGuard(
+      sincronizar: AutoSyncService().refrescarListaPrecios,
+    ).exigir();
+
     final politica = await PoliticaMonedaStore.leer();
     if (politica.bloqueaOrdenNueva) {
       final readiness = await OfflineReadiness.inspeccionar();
@@ -211,8 +225,33 @@ class OrderService extends ChangeNotifier {
       throw PoliticaMonedaException('La moneda por producto no esta activa');
     }
     duplicadoPendiente = null;
-    final precio = precioUnitario ?? (variante?.precio ?? producto.precio);
-    final precioOriginal = precioBase ?? (variante?.precio ?? producto.precio);
+    var precio = precioUnitario ?? (variante?.precio ?? producto.precio);
+    var precioOriginal = precioBase ?? (variante?.precio ?? producto.precio);
+
+    // D3b/D21: si la pantalla llegó con el precio **general** cacheado antes de
+    // que el TPV sincronizara su lista, manda el CUP que calculó el servidor.
+    // Solo en ese caso exacto: no toca variantes con precio propio, ni precios
+    // personalizados, ni promociones (esos no coinciden con la base general).
+    if (seleccion == null && variante == null) {
+      try {
+        final enLista = await PriceListCacheService().precioDe(producto.id);
+        final baseGeneral = producto.precio;
+        final corregido = precioDeListaSobreGeneral(
+          precioRecibido: precio,
+          baseGeneral: baseGeneral,
+          cupLista: enLista?.cup,
+        );
+        if (corregido != null) {
+          precio = corregido;
+          // El «original» de una línea de lista es el de la lista, no el general.
+          if ((precioOriginal - baseGeneral).abs() <= 0.005) {
+            precioOriginal = corregido;
+          }
+        }
+      } catch (e) {
+        print('⚠️ addItemToCurrentOrder: no se pudo leer la lista: $e');
+      }
+    }
 
     // Flujo de mesa: redirigir a la cuenta abierta de la mesa.
     final cuentaService = MesaCuentaService();
@@ -1798,6 +1837,16 @@ class OrderService extends ChangeNotifier {
       // Preparar productos para fn_registrar_venta
       final productos = <Map<String, dynamic>>[];
 
+      // F7: la línea clásica también guarda de dónde salió el precio. Antes solo
+      // lo hacía producto-v1 y los reportes no distinguían una venta de lista.
+      // Se lee una vez la caché del TPV (no por línea).
+      PriceListCache? cacheListaVenta;
+      try {
+        cacheListaVenta = await PriceListCacheService().leer();
+      } catch (e) {
+        debugPrint('⚠️ Venta: sin caché de lista de precios: $e');
+      }
+
       for (final item in order.items) {
         final inventoryData = item.inventoryData ?? {};
         final decompositionData =
@@ -1831,6 +1880,28 @@ class OrderService extends ChangeNotifier {
           'sku_producto':
               inventoryData['sku_producto'] ?? item.producto.id.toString(),
           'sku_ubicacion': inventoryData['sku_ubicacion'],
+          // Snapshot para los reportes (F7) y para reconstruir la línea: origen,
+          // lista, tasa y método con los que se cobró.
+          'snapshot_precio': () {
+            final enLista =
+                (cacheListaVenta?.tieneListaActiva ?? false)
+                    ? cacheListaVenta!.itemDe(item.producto.id)
+                    : null;
+            final origen =
+                item.producto.origenPrecio ??
+                (enLista != null ? 'lista' : 'general');
+            return <String, dynamic>{
+              'origen_precio': origen,
+              'id_lista': item.producto.idLista ?? cacheListaVenta?.idLista,
+              'tasa_lista': item.producto.tasaLista ?? cacheListaVenta?.tasa,
+              'metodo_redondeo':
+                  item.producto.metodoRedondeoLista ??
+                  cacheListaVenta?.metodoRedondeo,
+              'precio_lista_cup': enLista?.cup,
+              'precio_base': item.precioBase,
+              'precio_cobrado': correctPrice,
+            };
+          }(),
           'es_producto_venta': true, // Mark as sales product
         };
 

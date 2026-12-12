@@ -8,6 +8,7 @@ import '../../services/moneda_venta_service.dart';
 import '../../services/quick_add_service.dart';
 import '../../theme/ventiq_home_theme.dart';
 import '../../utils/price_utils.dart';
+import '../../utils/precio_efectivo.dart';
 
 /// Qué decidió el vendedor en la hoja de cantidad.
 enum QuickAddSalidaTipo { agregado, requiereDetalle }
@@ -499,6 +500,11 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
 
   String _textoTotal(QuickAddPreparado preparado) {
     if (!_monedaPorProducto || _monedaLinea == 'CUP') {
+      // D15: producto de lista sin tasa USD→CUP: no hay precio que cobrar.
+      if (preparado.producto.sinTasaCup ||
+          (preparado.variante?.sinTasaCup ?? false)) {
+        return mensajeSinTasaCup;
+      }
       return MonedaVentaService.formatearPrecio(
         preparado.precioUnitario * _cantidad,
       );

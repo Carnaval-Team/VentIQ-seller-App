@@ -3,7 +3,19 @@
 - Fecha: 2026-12-08 (revisión 4, 2026-12-09: la importación identifica por `id_producto`, no por SKU).
 - Entorno objetivo: **main**. newa debe quedar idéntico (se aplica primero en newa con ROLLBACK de prueba y luego en ambos; se comparan md5 normalizados sin `\r`).
 - Estudio previo del estado real: `docs/_analisis/PRECIOS_TPV_ESTADO_MAIN_NEWA.md`.
-- Estado: **diseño cerrado (D1–D32), pendiente de aprobar el arranque y del `id_tienda` del piloto**. No autoriza DDL ni cambios de cliente hasta aprobarse.
+- Estado: **F0–F8 completadas en newa (2026-12-12)**. F8 ejecutada: fuera
+  `app_dat_precio_tpv`, sus 4 policies, las 3 funciones del módulo y los helpers
+  `fn_m01_tienda_*`. Además: la **venta clásica** ya guarda `snapshot_precio`
+  (`14_snapshot_venta_clasica.sql`, aplicado) y el catálogo **refresca la lista al
+  abrirse** si tiene más de 2 minutos.
+  Scripts en `sql_updates/listas_precio_tpv/` (00 contrato, `APLICAR.md` guía de
+  pase, 06 arnés §7.1 con ROLLBACK, 09 retirada, 12 verificación de solo lectura,
+  13 barrido de privilegios, 14 snapshot clásico).
+  Piloto en newa montado en la tienda 9 «65W»
+  (`docs/planes/listas-precios-tpv/PRUEBA_MANUAL_TIENDA_9_65W.md`), ya probado por
+  el usuario. **Nada se ha aplicado en main**: main solo se lee por MCP y recibe
+  los archivos SQL en el pase.
+  Hallazgos: `tasks/hallazgos_pruebas_newa.md`.
 
 ---
 
@@ -189,7 +201,10 @@ Es destructivo: cada paso requiere confirmación explícita al ejecutarlo.
 
 #### 4.1.1 Pantallas
 
-- **Listas de precios** (menú `AdminDrawer`, precargado en `DrawerMenuService`; permisos `price_list.view/edit/import` solo para gerente y dueño en `permissions_service.dart`):
+- **Listas de precios** (pestaña dentro de **Productos**, no entrada del `AdminDrawer`;
+  `/price-lists` sigue registrada y precargada en `DrawerMenuService` como proxy de
+  permiso para los enlaces de la ficha del TPV y del detalle del producto;
+  permisos `price_list.view/edit/import` solo para gerente y dueño en `permissions_service.dart`):
   - Listado: nombre, activa, número de productos, TPV asignados, aviso de tienda sin tasa (D15).
   - **Editor de la lista**:
     - buscador paginado de productos (no el desplegable con todos);
@@ -414,6 +429,15 @@ Datos base de todos los casos: tienda T con tasa USD→CUP 400 y método `NO_RED
 
 ### 7.5 Manual en el piloto (tienda del usuario)
 
+**Guía lista para ejecutar: `docs/planes/listas-precios-tpv/PRUEBA_MANUAL_TIENDA_9_65W.md`**
+(tienda 9 «65W» de newa, con los datos ya creados y verificados el 2026-12-12: lista
+con tres productos, TPV 7 con lista y TPV 34 sin lista, tasa fija 440, vendedor,
+stock, categorías y subcategorías). Cubre las dos apps paso a paso, los casos de
+error (producto sin precio en USD, ajuste −100 %, importación con ids inválidos),
+el bloqueo offline, la lista inactiva y la ausencia de tasa, más las consultas de
+verificación y la vuelta atrás. Los datos de prueba montados primero en la tienda
+45 se borraron y esa tienda quedó como estaba.
+
 - Venta en tpv1 (con lista) y en tpv3 (sin lista), online y offline, en CUP y USD.
 - Ticket impreso en la impresora real de la tienda.
 - Cambio de tasa y su efecto en el CUP tras el sync.
@@ -442,5 +466,15 @@ Las pruebas locales y los contratos no sustituyen la ejecución en PostgreSQL ni
 
 ## 9. Pendiente
 
-1. **`id_tienda` de la tienda del usuario en main**, para el piloto (D32).
-2. Aprobar el arranque por **F0** (independiente; cierra el hueco de seguridad) y desarrollar **F5a** en paralelo con F1–F3.
+1. **Piloto en newa: montado el 2026-12-10 en la tienda 44 «Yoe Store»** (dev, a
+   petición del usuario). Lista «Piloto listas (dev)» (la 11) con Gasolina
+   (producto 167) a 2,50 USD, asignada al TPV 24 «Caja 1»; TPV 32 «Piloto sin
+   lista» queda sin lista para comparar. Verificado con `fn_resolver_precio_tpv`:
+   TPV 24 → 2,50 USD / 2 125 CUP (`origen = lista`); TPV 32 → 3 USD / 2 550 CUP
+   (`origen = general`). Método de la tienda: `REDONDEAR_A_MULT_5_POR_EXCESO`
+   (2 125 ya es múltiplo de 5). **Vuelta atrás:** desactivar la lista (D19) deja
+   los dos TPV con el precio general en el siguiente sync, sin tocar datos.
+   Falta el piloto en **main**, que necesita el `id_tienda` y el pase de scripts.
+2. **Arranque aprobado el 2026-12-10.** F0, F1, F2, F3, F5a, F4, F7 y F6 están
+   implementadas y aplicadas en newa. **F8 (DROP) quedó expresamente en script,
+   sin ejecutar**, por decisión del usuario en esa fecha.

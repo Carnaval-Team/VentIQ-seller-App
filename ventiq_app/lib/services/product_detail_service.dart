@@ -6,8 +6,10 @@ import '../models/product.dart';
 // para resolver el equivalente base de cada ingrediente. Ver
 // `getProductIngredients` y `docs/PLAN_CONSUMO_INGREDIENTES_ELABORADOS_PRESENTACIONES.md`.
 import '../utils/elaborado_recipe_expand.dart';
+import '../utils/precio_efectivo.dart';
 import '../utils/presentacion_cadena_local.dart';
 import '../utils/ttl_cache.dart';
+import 'price_list_cache_service.dart';
 import 'product_recipe_cache_service.dart';
 import 'user_preferences_service.dart';
 
@@ -131,7 +133,6 @@ class ProductDetailService {
         // su fallback (producto básico) en vez de intentar la red.
         throw Exception('Sin detalles offline para el producto $productId');
       }
-
       debugPrint('🔍 Obteniendo detalles del producto ID: $productId');
 
       final session = _supabase.auth.currentSession;
@@ -165,10 +166,15 @@ class ProductDetailService {
           _transformToProduct(response, fallbackStock: fallbackStock),
         ),
       );
+      // Lista de precios del TPV: el CUP ya viene calculado por el servidor.
+      final Product conLista = aplicarListaAProducto(
+        producto,
+        await PriceListCacheService().leer(),
+      );
       if (revision == _revisionDetalle) {
-        _cacheDetalle.put(claveCache, producto);
+        _cacheDetalle.put(claveCache, conLista);
       }
-      return producto;
+      return conLista;
     } catch (e, stackTrace) {
       debugPrint('❌ Error obteniendo detalles del producto: $e');
       debugPrint('📍 Stack trace completo:\n$stackTrace');
@@ -196,7 +202,12 @@ class ProductDetailService {
     if (filas is List && filas.isNotEmpty) {
       producto = aplicarPreciosVigentes(producto, filas);
     }
-    return producto;
+    // El CUP de la lista viene del servidor en la caché, no se recalcula con
+    // la tasa local (D2/D21).
+    return aplicarListaAProducto(
+      producto,
+      await PriceListCacheService().leer(),
+    );
   }
 
   /// Lee `es_elaborado` y `es_servicio` de la tabla. Si falla, se queda el
@@ -484,6 +495,10 @@ class ProductDetailService {
   /// Une las filas de `app_v_precio_venta_vigente` con el producto ya
   /// transformado. Puramente local: el mismo merge se usa online (filas de
   /// la vista) y offline (filas cacheadas en `detalles_completos`).
+  ///
+  /// No aplica la lista de precios del TPV: eso lo hace `aplicarListaAProducto`
+  /// al final del camino async, para que este parser siga siendo síncrono y
+  /// testeable. Aquí solo se marca qué variante tiene precio propio (D3b).
   static Product aplicarPreciosVigentes(Product producto, List<dynamic> respuesta) {
       Map<String, dynamic>? base;
       final porVariante = <int, Map<String, dynamic>>{};
@@ -501,18 +516,28 @@ class ProductDetailService {
       final variantes = producto.variantes.map((variante) {
         final id = _entero(variante.inventoryMetadata?['id_variante']) ?? 0;
         final fila = id > 0 ? porVariante[id] : null;
-        if (fila == null) return variante;
+        if (fila == null) {
+          // Sin precio propio: hereda la base (y por tanto la lista del TPV).
+          return variante.copiar(tienePrecioPropio: false);
+        }
         final cup = _precioPositivo(fila['precio_venta_cup']);
+        final usd = _precioPositivo(fila['precio_venta_usd']);
         return ProductVariant(
           id: variante.id,
           nombre: variante.nombre,
           precio: cup ?? variante.precio,
-          precioUsd: _precioPositivo(fila['precio_venta_usd']),
+          precioUsd: usd,
           cantidad: variante.cantidad,
           descripcion: variante.descripcion,
           inventoryMetadata: variante.inventoryMetadata,
           reservadoCarnaval: variante.reservadoCarnaval,
           enOrdenesCarnaval: variante.enOrdenesCarnaval,
+          precioGeneralCup: cup,
+          precioGeneralUsd: usd,
+          // La variante con precio propio conserva el general (D3b); el
+          // precio efectivo de una variante sin precio propio se resuelve
+          // contra la base del producto.
+          tienePrecioPropio: true,
         );
       }).toList();
 
@@ -527,6 +552,10 @@ class ProductDetailService {
         precioUsd: usdBase,
         origenPrecioUsd: usdBase == null ? null : 'general',
         reemplazarUsd: true,
+        precioGeneralCup: cupBase,
+        reemplazarPrecioGeneralCup: cupBase != null,
+        precioGeneralUsd: usdBase,
+        reemplazarPrecioGeneralUsd: usdBase != null,
         variantes: variantes,
       );
   }
@@ -565,6 +594,14 @@ class ProductDetailService {
     final precioActual =
         (productData['precio_actual'] as num?)?.toDouble() ?? 0.0;
     final precioUsd = _precioPositivo(productData['precio_venta_usd']);
+    // F2: cuando `get_detalle_producto` ya devuelve el precio de la lista del
+    // TPV, manda el servidor (el CUP viene calculado y redondeado; D2).
+    final origenServidor = productData['origen_precio']?.toString();
+    final precioListaCup = _precioPositivo(productData['precio_lista_cup']);
+    final precioListaUsd = _precioPositivo(productData['precio_lista_usd']);
+    final idListaServidor = _entero(productData['id_lista']);
+    final usaListaServidor =
+        origenServidor == 'lista' && precioListaCup != null;
     final esRefrigerado = productData['es_refrigerado'] as bool? ?? false;
     final esFragil = productData['es_fragil'] as bool? ?? false;
     final esPeligroso = productData['es_peligroso'] as bool? ?? false;
@@ -669,9 +706,14 @@ class ProductDetailService {
       denominacion: denominacion,
       descripcion: descripcion,
       foto: imageUrl,
-      precio: precioActual,
-      precioUsd: precioUsd,
+      precio: usaListaServidor ? precioListaCup! : precioActual,
+      precioUsd: usaListaServidor ? (precioListaUsd ?? precioUsd) : precioUsd,
       origenPrecioUsd: precioUsd == null ? null : 'general',
+      precioGeneralCup: _precioPositivo(precioActual),
+      precioGeneralUsd: precioUsd,
+      precioCup: usaListaServidor ? precioListaCup : null,
+      origenPrecio: usaListaServidor ? 'lista' : origenServidor,
+      idLista: usaListaServidor ? idListaServidor : null,
       cantidad: totalStock,
       esRefrigerado: esRefrigerado,
       esFragil: esFragil,

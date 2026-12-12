@@ -22,6 +22,8 @@ import '../models/payment_method.dart';
 import '../services/order_service.dart';
 import '../services/pending_order_payment_v1_service.dart';
 import '../utils/price_utils.dart';
+import '../utils/precio_efectivo.dart';
+import '../services/price_list_cache_service.dart';
 import '../services/payment_method_service.dart';
 import '../services/printer_manager.dart';
 import '../services/user_preferences_service.dart';
@@ -7614,10 +7616,13 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
 
       print('Grouped data: $grouped');
 
+      // Lista de precios del TPV: el CUP viene del servidor en la caché.
+      final listaTpv = await PriceListCacheService().leer();
       final List<Product> products =
           grouped.values.map((row) {
             print('Creating product from row: $row');
-            return Product(
+            return aplicarListaAProducto(
+              Product(
               id: (row['id_producto'] as num).toInt(),
               denominacion: row['nombre_producto'] ?? 'Sin nombre',
               descripcion: row['descripcion'],
@@ -7635,6 +7640,8 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
               esElaborado: row['es_elaborado'] ?? false,
               esServicio: row['es_servicio'] ?? false,
               categoria: row['categoria'],
+              ),
+              listaTpv,
             );
           }).toList();
 
@@ -7773,20 +7780,15 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       return precioBase;
     }
 
-    final base = PromotionRules.resolveBasePrice(
-      unitPrice: precioBase,
-      basePrice: precioBase,
-      promotion: promotion,
+    // Base explícita de la línea (la de la lista del TPV si existe) y regla
+    // D14: se cobra lo que más ahorra entre promoción y oferta de precio fijo.
+    final linea = resolverPrecioLinea(
+      baseLista: precioBase,
+      baseGeneral: _selectedProduct?.precioGeneralCup,
+      promocion: promotion,
+      origenBase: _selectedProduct?.origenPrecio,
     );
-    final prices = PromotionRules.calculatePromotionPrices(
-      basePrice: base,
-      promotion: promotion,
-    );
-    return PromotionRules.selectPriceForPayment(
-      prices: prices,
-      paymentMethodId: paymentId,
-      promotion: promotion,
-    );
+    return linea.precioUnitario;
   }
 
   Future<void> _confirmAddProduct() async {
@@ -7833,6 +7835,11 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
       precio: price,
       tasa: (_addCurrency == 'CUP' ? 1.0 : _currentAddUsdRate).toStringAsFixed(2),
       idMedioPago: _selectedPaymentMethod!.id,
+      // Snapshot producto-v1: de dónde salió el precio de la línea (F4.2).
+      origenPrecio: _selectedProduct!.origenPrecio,
+      idLista: _selectedProduct!.idLista,
+      tasaLista: _selectedProduct!.tasaLista,
+      metodoRedondeo: _selectedProduct!.metodoRedondeoLista,
     );
     _addItemLocal(
       product: _selectedProduct!,

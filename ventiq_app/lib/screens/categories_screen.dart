@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'products_screen.dart';
 import 'barcode_scanner_screen.dart';
 // import '../widgets/offline_status_badge.dart';
@@ -10,7 +9,6 @@ import '../services/user_preferences_service.dart';
 import 'cobrar_puntos_screen.dart';
 import '../services/changelog_service.dart';
 import '../services/currency_service.dart';
-import '../services/update_service.dart';
 import '../widgets/changelog_dialog.dart';
 import '../widgets/sales_monitor_fab.dart';
 import '../widgets/notification_widget.dart';
@@ -19,7 +17,6 @@ import '../services/notification_service.dart';
 import '../utils/connection_error_handler.dart';
 import '../utils/price_utils.dart';
 import '../services/moneda_venta_service.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../services/smart_offline_manager.dart';
 import '../services/connectivity_service.dart';
 import '../services/product_service.dart';
@@ -28,6 +25,9 @@ import '../services/store_config_service.dart';
 import '../services/mesa_cuenta_service.dart';
 import '../services/sales_mode_service.dart';
 import '../models/product.dart';
+import '../services/auto_sync_service.dart';
+import '../services/price_list_cache_service.dart';
+import '../utils/precio_efectivo.dart';
 import 'product_details_screen.dart';
 import 'dart:async';
 import '../utils/navigation_helper.dart';
@@ -78,6 +78,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
     _redirectIfInventoryOnly();
     _checkForChangelog();
     _loadCategories();
+    _refrescarListaPreciosSiHaceFalta();
     _loadUsdRate();
     _loadDataUsageSettings();
     _loadFluidModeSettings();
@@ -90,10 +91,6 @@ class _CategoriesScreenState extends State<CategoriesScreen>
     _notificationService.initialize();
     // Escuchar eventos del SmartOfflineManager
     _setupSmartOfflineListener();
-    // Verificar actualizaciones después de que el frame esté completamente renderizado
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkForUpdatesAfterNavigation();
-    });
   }
 
   Future<void> _redirectIfInventoryOnly() async {
@@ -262,6 +259,34 @@ class _CategoriesScreenState extends State<CategoriesScreen>
       }
     } catch (e) {
       debugPrint('Error checking changelog: $e');
+    }
+  }
+
+  /// Al abrir el catálogo, si la lista del TPV tiene más de 2 minutos se
+  /// sincroniza antes de que el vendedor vea los precios. Si cambió la
+  /// `version`, se recarga el catálogo para que las tarjetas no muestren el
+  /// precio general de una caché anterior (D21 en la práctica).
+  ///
+  /// Es best-effort: si falla, el catálogo sigue con lo que tenga y el bloqueo
+  /// de D11 (que ahora también auto-sincroniza) es la última red.
+  Future<void> _refrescarListaPreciosSiHaceFalta() async {
+    try {
+      final cache = await PriceListCacheService().leer();
+      final fecha = cache?.fecha;
+      final desfasada =
+          fecha == null || DateTime.now().difference(fecha).inMinutes >= 2;
+      if (!desfasada) return;
+
+      final versionAntes = cache?.version;
+      final ok = await AutoSyncService().refrescarListaPrecios();
+      if (!ok || !mounted) return;
+
+      final nueva = await PriceListCacheService().leer();
+      if (nueva?.version != versionAntes) {
+        await _loadCategories(forceRefresh: true);
+      }
+    } catch (e) {
+      debugPrint('⚠️ Catálogo: no se pudo refrescar la lista de precios: $e');
     }
   }
 
@@ -489,10 +514,14 @@ class _CategoriesScreenState extends State<CategoriesScreen>
       if (mounted) setState(() => _isSearchingProducts = true);
       try {
         final rows = await OfflineDatabaseService().searchProducts(trimmed);
+        // Lista de precios del TPV: el CUP ya viene calculado por el servidor
+        // en la caché; aquí solo se sustituye la base.
+        final listaTpv = await PriceListCacheService().leer();
         final results =
             rows
                 .map(
-                  (p) => Product(
+                  (p) => aplicarListaAProducto(
+                    Product(
                     id: (p['id'] as num?)?.toInt() ?? 0,
                     denominacion: p['denominacion'] as String? ?? 'Sin nombre',
                     descripcion: p['descripcion'] as String?,
@@ -525,6 +554,8 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                             Map<String, dynamic>.from(variant as Map),
                           );
                         }).toList(),
+                    ),
+                    listaTpv,
                   ),
                 )
                 .where(
@@ -1186,296 +1217,6 @@ class _CategoriesScreenState extends State<CategoriesScreen>
           _loadFluidModeSettings();
         });
         break;
-    }
-  }
-
-  /// Verificar actualizaciones después de navegar a la vista principal
-  Future<void> _checkForUpdatesAfterNavigation() async {
-    // Esperar más tiempo para que la navegación se complete totalmente
-    await Future.delayed(const Duration(seconds: 3));
-
-    try {
-      print(
-        '🔍 Verificando actualizaciones automáticamente desde CategoriesScreen...',
-      );
-
-      // Verificar que el contexto sigue siendo válido
-      if (!mounted) {
-        print(
-          '❌ Contexto no válido, cancelando verificación de actualizaciones',
-        );
-        return;
-      }
-
-      // ✅ NUEVO: Verificar si se debe mostrar el diálogo según el tiempo transcurrido
-      final shouldShow = await _preferencesService.shouldShowUpdateDialog();
-
-      if (!shouldShow) {
-        print(
-          '⏳ Diálogo de actualización omitido - Aún no ha pasado el tiempo necesario',
-        );
-        return;
-      }
-
-      final updateInfo = await UpdateService.checkForUpdates();
-
-      if (updateInfo['hay_actualizacion'] == true && mounted) {
-        print('🆕 Actualización disponible detectada desde CategoriesScreen');
-        // Solo mostrar si hay actualización disponible
-        _showUpdateAvailableDialog(updateInfo);
-      } else {
-        print('✅ No hay actualizaciones disponibles desde CategoriesScreen');
-      }
-    } catch (e) {
-      print(
-        '❌ Error verificando actualizaciones automáticamente desde CategoriesScreen: $e',
-      );
-      // No mostrar error al usuario, es una verificación silenciosa
-    }
-  }
-
-  /// Mostrar diálogo cuando hay actualización disponible
-  void _showUpdateAvailableDialog(Map<String, dynamic> updateInfo) {
-    final bool isObligatory = updateInfo['obligatoria'] ?? false;
-    final String newVersion = updateInfo['version_disponible'] ?? 'Desconocida';
-    final String currentVersion =
-        updateInfo['current_version'] ?? 'Desconocida';
-
-    // Verificar que el contexto sea válido antes de mostrar el diálogo
-    if (!mounted) {
-      print('❌ Contexto no válido para mostrar diálogo de actualización');
-      return;
-    }
-
-    print('📱 Mostrando diálogo de actualización desde CategoriesScreen');
-
-    // ✅ NUEVO: Marcar que el diálogo fue mostrado
-    _preferencesService.markUpdateDialogShown();
-
-    showDialog(
-      context: context,
-      barrierDismissible:
-          !isObligatory, // Si es obligatoria, no se puede cerrar
-      builder:
-          (context) => WillPopScope(
-            onWillPop:
-                () async =>
-                    !isObligatory, // Prevenir cierre con botón atrás si es obligatoria
-            child: AlertDialog(
-              title: Row(
-                children: [
-                  Icon(
-                    isObligatory ? Icons.warning : Icons.system_update,
-                    color: isObligatory ? Colors.orange : Colors.blue,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      isObligatory
-                          ? 'Actualización Obligatoria'
-                          : 'Nueva Versión Disponible',
-                      style: const TextStyle(fontSize: 16),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                    ),
-                  ),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Nueva versión disponible: $newVersion'),
-                  Text('Versión actual: $currentVersion'),
-                  const SizedBox(height: 16),
-                  if (isObligatory)
-                    const Text(
-                      'Esta actualización es obligatoria y debe instalarse para continuar usando la aplicación.',
-                      style: TextStyle(
-                        color: Colors.orange,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    )
-                  else
-                    const Text(
-                      'Se recomienda actualizar para obtener las últimas mejoras y correcciones.',
-                    ),
-                ],
-              ),
-              actions: [
-                if (!isObligatory)
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Más tarde'),
-                  ),
-                ElevatedButton(
-                  onPressed: () => _downloadUpdate(),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isObligatory ? Colors.orange : Colors.blue,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('Descargar'),
-                ),
-              ],
-            ),
-          ),
-    );
-  }
-
-  /// Descargar actualización
-  Future<void> _downloadUpdate() async {
-    try {
-      final Uri url = Uri.parse(UpdateService.downloadUrl);
-
-      print('🔗 Intentando abrir URL: ${url.toString()}');
-
-      // Intentar diferentes modos de lanzamiento
-      bool launched = false;
-
-      // Método 1: Intentar con navegador web
-      try {
-        launched = await launchUrl(url, mode: LaunchMode.externalApplication);
-        print('✅ Método 1 (externalApplication): $launched');
-      } catch (e) {
-        print('❌ Método 1 falló: $e');
-      }
-
-      // Método 2: Si falla, intentar con navegador interno
-      if (!launched) {
-        try {
-          launched = await launchUrl(url, mode: LaunchMode.inAppWebView);
-          print('✅ Método 2 (inAppWebView): $launched');
-        } catch (e) {
-          print('❌ Método 2 falló: $e');
-        }
-      }
-
-      // Método 3: Si falla, intentar modo plataforma
-      if (!launched) {
-        try {
-          launched = await launchUrl(url);
-          print('✅ Método 3 (default): $launched');
-        } catch (e) {
-          print('❌ Método 3 falló: $e');
-        }
-      }
-
-      if (launched) {
-        // Cerrar diálogo solo si no es obligatoria
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
-
-        // Mostrar mensaje de confirmación
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('📱 Descarga iniciada - Instala la nueva versión'),
-              backgroundColor: Colors.blue,
-              duration: Duration(seconds: 4),
-            ),
-          );
-        }
-      } else {
-        // Si todos los métodos fallan, mostrar diálogo con URL para copiar
-        _showManualDownloadDialog();
-      }
-    } catch (e) {
-      print('❌ Error general abriendo enlace de descarga: $e');
-      _showManualDownloadDialog();
-    }
-  }
-
-  /// Mostrar diálogo para descarga manual
-  void _showManualDownloadDialog() {
-    showDialog(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.download, color: Colors.blue),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Descarga Manual',
-                    style: TextStyle(fontSize: 16),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'No se pudo abrir automáticamente el enlace de descarga.',
-                ),
-                const SizedBox(height: 16),
-                const Text('Copia este enlace y ábrelo en tu navegador:'),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[100],
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.grey[300]!),
-                  ),
-                  child: SelectableText(
-                    UpdateService.downloadUrl,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).pop(); // Cerrar diálogo manual
-                  Navigator.of(
-                    context,
-                  ).pop(); // Cerrar diálogo de actualización
-                },
-                child: const Text('Cerrar'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  // Intentar copiar al portapapeles
-                  try {
-                    await _copyToClipboard(UpdateService.downloadUrl);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('📋 Enlace copiado al portapapeles'),
-                          backgroundColor: Colors.green,
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    print('❌ Error copiando al portapapeles: $e');
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Copiar Enlace'),
-              ),
-            ],
-          ),
-    );
-  }
-
-  /// Copiar texto al portapapeles
-  Future<void> _copyToClipboard(String text) async {
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-    } catch (e) {
-      print('❌ Error copiando al portapapeles: $e');
-      rethrow;
     }
   }
 }

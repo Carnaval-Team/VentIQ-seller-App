@@ -9,6 +9,7 @@ import 'store_config_service.dart';
 import 'offline_license_service.dart';
 import 'subscription_guard_service.dart';
 import 'session_refresh_service.dart';
+import 'mandatory_update_gate.dart';
 
 /// Gestor inteligente del modo offline
 /// Coordina la activación automática del modo offline y la sincronización automática
@@ -472,6 +473,12 @@ class SmartOfflineManager {
         await _autoSyncService.performReconnectSync();
       }
 
+      // Actualización obligatoria: al volver online el servidor puede exigir
+      // una versión nueva y el vendedor no puede seguir trabajando. Va después
+      // del sync a propósito: la cola de pendientes se sube igual y solo se
+      // bloquea la entrada al home (la pantalla de bloqueo cubre la UI).
+      await MandatoryUpdateGate.instance.bloquearSiObligatoria();
+
       _eventController.add(
         SmartOfflineEvent(
           type: SmartOfflineEventType.offlineModeAutoDeactivated,
@@ -761,6 +768,11 @@ class SmartOfflineManager {
         await _triggerReconnectSync(
           reason: 'conexión restaurada (modo online activo)',
         );
+
+        // Actualización obligatoria: se comprueba al recuperar la red. El sync
+        // de pendientes ya se lanzó arriba; esto solo bloquea la UI si el
+        // servidor exige actualizar.
+        await MandatoryUpdateGate.instance.bloquearSiObligatoria();
       } catch (e) {
         print('❌ Error en proceso de restauración de conexión: $e');
 

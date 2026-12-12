@@ -67,7 +67,7 @@ class _AdminTpvVendorsScreenState extends State<AdminTpvVendorsScreen>
   Future<void> _sync() async {
     setState(() => _syncing = true);
     try {
-      final n = await _service.syncTpvsAndPricesFromServer();
+      final n = await _service.syncTpvsVendorsAndWarehouses();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

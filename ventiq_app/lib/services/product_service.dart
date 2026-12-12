@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/product.dart';
+import '../utils/precio_efectivo.dart';
+import 'price_list_cache_service.dart';
 import 'user_preferences_service.dart';
 import 'supabase_retry_helper.dart';
 import 'offline_database_service.dart';
@@ -88,6 +90,11 @@ class ProductService {
 
       debugPrint('🔍 Estructura de respuesta: ${todos[0]}');
 
+      // Lista de precios del TPV: una sola lectura local por carga de
+      // catálogo (nunca una consulta por producto). El CUP ya viene del
+      // servidor; aquí solo se sustituye la base.
+      final listaTpv = await PriceListCacheService().leer();
+
       // Group products by subcategory_nombre
       final Map<String, List<Product>> productsBySubcategory = {};
 
@@ -100,7 +107,10 @@ class ProductService {
             productData['subcategoria_nombre'] as String? ?? 'General';
 
         // Convert Supabase response to Product model
-        final product = _convertSupabaseToProduct(productData);
+        final product = aplicarListaAProducto(
+          _convertSupabaseToProduct(productData),
+          listaTpv,
+        );
         if (!product.disponibleParaVenta) continue;
 
         // Group by subcategory
@@ -152,14 +162,16 @@ class ProductService {
     return _groupOfflineProductMaps(rows);
   }
 
-  Map<String, List<Product>> _groupOfflineProductMaps(
+  Future<Map<String, List<Product>>> _groupOfflineProductMaps(
     List<Map<String, dynamic>> categoryProducts,
-  ) {
+  ) async {
+    final listaTpv = await PriceListCacheService().leer();
     final products = <String, List<Product>>{};
     for (final prodData in categoryProducts) {
       final subcategory = prodData['subcategoria'] as String? ?? 'General';
       final precioUsd = ProductDetailService.precioUsdDeProductoCache(prodData);
-      final product = Product(
+      final product = aplicarListaAProducto(
+        Product(
         id: (prodData['id'] as num?)?.toInt() ?? 0,
         denominacion: prodData['denominacion'] as String? ?? 'Sin nombre',
         descripcion: prodData['descripcion'] as String?,
@@ -186,6 +198,8 @@ class ProductService {
         modoElaboracion: prodData['modo_elaboracion'] as String?,
         stockEquivalenteBase: prodData['stock_equivalente_base'] as num?,
         variantes: [],
+        ),
+        listaTpv,
       );
       if (product.disponibleParaVenta) {
         products.putIfAbsent(subcategory, () => []).add(product);
@@ -242,11 +256,14 @@ class ProductService {
         soloDisponibles: soloDisponibles,
       );
 
+      final listaTpv = await PriceListCacheService().leer();
       final results =
           _unirCatalogos(response as List, productosCocina)
               .map(
-                (item) =>
-                    _convertSupabaseToProduct(item as Map<String, dynamic>),
+                (item) => aplicarListaAProducto(
+                  _convertSupabaseToProduct(item as Map<String, dynamic>),
+                  listaTpv,
+                ),
               )
               .where((product) => product.disponibleParaVenta)
               .toList();
@@ -337,6 +354,24 @@ class ProductService {
         (data['en_ordenes_carnaval'] as num?) ??
         0;
 
+    // F2 puede devolver ya el precio de la lista del TPV. Si viene, manda el
+    // servidor; si no, `aplicarListaAProducto` lo resuelve desde la caché.
+    final origenServidor =
+        (data['origen_precio'] ?? metadata?['origen_precio'])?.toString();
+    final precioListaCup = _numPositivo(
+      data['precio_lista_cup'] ?? metadata?['precio_lista_cup'],
+    );
+    final precioListaUsd = _numPositivo(
+      data['precio_lista_usd'] ?? metadata?['precio_lista_usd'],
+    );
+    final idLista = _entero(
+      data['id_lista'] ?? metadata?['id_lista'],
+    );
+    final precioGeneralCup =
+        ((data['precio_actual'] as num?) ?? (data['precio_venta'] as num?))
+            ?.toDouble();
+    final usaLista = origenServidor == 'lista' && precioListaCup != null;
+
     return Product(
       id: data['id_producto'] as int? ?? 0,
       denominacion: data['denominacion'] as String? ?? 'Sin nombre',
@@ -345,10 +380,14 @@ class ProductService {
       foto:
           data['imagen'] ??
           _generateProductImage(data['denominacion'] as String? ?? 'producto'),
-      precio:
-          ((data['precio_actual'] as num?) ?? (data['precio_venta'] as num?))
-              ?.toDouble() ??
-          0.0,
+      precio: usaLista
+          ? precioListaCup!
+          : (precioGeneralCup ?? 0.0),
+      precioUsd: usaLista ? precioListaUsd : null,
+      precioGeneralCup: precioGeneralCup,
+      precioCup: usaLista ? precioListaCup : null,
+      origenPrecio: usaLista ? 'lista' : origenServidor,
+      idLista: usaLista ? idLista : null,
       cantidad:
           data['tiene_stock']
               ? stockDisponible
@@ -407,6 +446,22 @@ class ProductService {
       return [Map<String, dynamic>.from(raw)];
     }
     return [];
+  }
+
+  static double? _numPositivo(Object? raw) {
+    if (raw == null) return null;
+    final valor = raw is num ? raw.toDouble() : double.tryParse(raw.toString());
+    if (valor == null || valor <= 0 || valor.isNaN || !valor.isFinite) {
+      return null;
+    }
+    return valor;
+  }
+
+  static int? _entero(Object? raw) {
+    if (raw == null) return null;
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return int.tryParse(raw.toString());
   }
 
   /// Generate a random product image from Unsplash based on product name

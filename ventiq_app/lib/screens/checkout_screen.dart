@@ -36,6 +36,8 @@ import '../money/ticket_v1.dart';
 import '../money/venta_v1_envio.dart';
 import '../services/payment_method_service.dart';
 import '../services/puntos_local_service.dart';
+import '../services/home_extras_service.dart';
+import '../utils/precio_efectivo.dart';
 import '../widgets/puntos_reclamo_sheet.dart';
 import '../widgets/transfer_sms_confirmation_banner.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -84,6 +86,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Map<int, List<Map<String, dynamic>>> _productPromotions =
       {}; // productId -> promotions
   Map<String, dynamic>? _globalPromotionData;
+  /// Oferta de precio fijo (`precio_descuento`) por producto, de la caché local
+  /// del riel de ofertas. D14: se cobra lo que más ahorra.
+  Map<int, double> _ofertasFijas = {};
   double _usdRate = 0.0;
   bool _isLoadingUsdRate = false;
   // `mostrar_selector_moneda` retirado del admin; el selector lo gobiernan
@@ -160,6 +165,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _loadProductPromotions();
     _loadGlobalPromotion();
     _loadUsdRate();
+    _cargarOfertasFijas();
+  }
+
+  /// Carga la oferta de precio fijo de cada producto de la orden (D14) desde la
+  /// caché local del riel de ofertas. Una sola lectura, sin consultas por
+  /// producto.
+  Future<void> _cargarOfertasFijas() async {
+    try {
+      final idTpv = await _userPreferencesService.getIdTpv();
+      if (idTpv == null) return;
+      final ofertas = await HomeExtrasService.ofertasFijasDe(idTpv: idTpv);
+      if (!mounted || ofertas.isEmpty) return;
+      setState(() => _ofertasFijas = ofertas);
+    } catch (e) {
+      debugPrint('⚠️ Ofertas de precio fijo en checkout: $e');
+    }
   }
 
   /// `true` si algún producto de la orden se paga por transferencia.
@@ -512,22 +533,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       applicablePromotion,
     );
 
-    final precioBase = PromotionRules.resolveBasePrice(
-      unitPrice: item.precioUnitario,
-      basePrice: item.precioBase,
-      promotion: applicablePromotion,
+    // D14: la base de la línea (lista si el producto está en la lista del TPV)
+    // se pasa explícita; la promoción se calcula sobre ella y no sobre el
+    // `precio_base` de la RPC, que va contra el precio general. Después se
+    // compara con la oferta de precio fijo y se cobra la que más ahorra.
+    final factorLinea =
+        (item.presentacionFactor ?? 1) <= 0
+            ? 1.0
+            : item.presentacionFactor!;
+    final ofertaBase = _ofertasFijas[productId];
+    final linea = resolverPrecioLinea(
+      baseLista: item.precioBase ?? item.precioUnitario,
+      baseGeneral: item.producto.precioGeneralCup,
+      promocion: applicablePromotion,
+      ofertaFija: ofertaBase == null ? null : ofertaBase * factorLinea,
+      origenBase: item.producto.origenPrecio,
     );
-
-    final prices = PromotionRules.calculatePromotionPrices(
-      basePrice: precioBase,
-      promotion: applicablePromotion,
-    );
-
-    final precioFinal = PromotionRules.selectPriceForPayment(
-      prices: prices,
-      paymentMethodId: paymentMethodId,
-      promotion: applicablePromotion,
-    );
+    final precioFinal = linea.precioUnitario;
 
     final itemTotal = precioFinal * item.cantidad;
 
@@ -535,9 +557,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     print(
       '     - Método Pago ID: $paymentMethodId -> Tipo Pago: ${PromotionRules.resolvePaymentType(paymentMethodId)}',
     );
-    print('     - Precio base: \$${precioBase.toStringAsFixed(2)}');
+    print('     - Precio base: \$${linea.precioBase.toStringAsFixed(2)}');
     print(
-      '     - Precio calculado: \$${precioFinal.toStringAsFixed(2)} ${esRecargo ? "(recargo)" : "(promoción)"}',
+      '     - Precio calculado: \$${precioFinal.toStringAsFixed(2)} '
+      '${linea.ganoOferta ? "(oferta de precio fijo)" : (esRecargo ? "(recargo)" : "(promoción)")}',
     );
     print('     - Cantidad: ${item.cantidad}');
     print('     - Total item: \$${itemTotal.toStringAsFixed(2)}');

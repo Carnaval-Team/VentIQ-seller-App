@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ventiq_admin_app/services/drawer_menu_service.dart';
 import 'package:ventiq_admin_app/services/permissions_service.dart';
 import 'package:ventiq_admin_app/services/store_selector_service.dart';
 import 'package:ventiq_admin_app/config/app_colors.dart';
@@ -50,6 +51,10 @@ class _StoreSelectionScreenState extends State<StoreSelectionScreen> {
       );
       _permissionsService.clearAllCache();
       await selector.selectStore(tienda);
+      // `StoreSelectorService.selectStore` ya precarga el menú; repetirlo es
+      // idempotente (misma clave usuario:tienda) y deja explícito el contrato
+      // de «cambiar tienda prepara las opciones» también desde esta pantalla.
+      await DrawerMenuService.prepare();
       print('✅ Tienda seleccionada: $_selectedStoreId');
 
       // Verificar si el rol en esta tienda es HR para redirigir correctamente

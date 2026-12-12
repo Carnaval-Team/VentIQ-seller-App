@@ -17,7 +17,7 @@
         "add": "/add-product",
         "detail": "/product-detail",
         "categories": "/categories",
-        "tpv_prices": "/tpv-prices",
+        "tpv_prices": "/price-lists",
         "prices_review": "/precios-productos",
         "excel_import": "/excel-import"
       },
@@ -51,7 +51,7 @@
             "Compara precio de venta vs costo para ver el margen.",
             "Edita el precio donde haga falta y guarda los cambios."
           ],
-          "tips": ["Los precios por TPV se gestionan en 'Precios TPV' (/tpv-prices)."]
+          "tips": ["Los precios por TPV se gestionan en 'Listas de precios' (/price-lists)."]
         },
         {
           "id": "importar_excel",
@@ -775,7 +775,7 @@
     },
     {
       "question": "Dónde reviso los precios y márgenes?",
-      "answer": "En Productos, abre 'Precios de productos' (/precios-productos) para revisar precio de venta vs costo. Los precios específicos por punto de venta se ajustan en 'Precios TPV' (/tpv-prices).",
+      "answer": "En Productos, abre 'Precios de productos' (/precios-productos) para revisar precio de venta vs costo. Los precios por punto de venta se ajustan en 'Listas de precios' (/price-lists).",
       "route": "/precios-productos",
       "roles": ["gerente", "supervisor"]
     },

@@ -25,7 +25,7 @@ class OfflineDatabaseService {
   factory OfflineDatabaseService() => _instance;
   OfflineDatabaseService._internal();
 
-  static const int _dbVersion = 2;
+  static const int _dbVersion = 3;
   static const String _dbName = 'ventiq_offline.db';
   static const String _prefsMigratedKey = 'offline_sqlite_migrated_v1';
   static const String _prefsOfflineDataKey = 'offline_data';
@@ -84,6 +84,9 @@ class OfflineDatabaseService {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createAdminOpsTable(db);
+        }
+        if (oldVersion < 3) {
+          await _ensureAdminOpsDiscardColumns(db);
         }
       },
     );
@@ -182,12 +185,42 @@ class OfflineDatabaseService {
         synced INTEGER NOT NULL DEFAULT 0,
         last_error TEXT,
         created_at TEXT NOT NULL,
-        synced_at TEXT
+        synced_at TEXT,
+        discarded INTEGER NOT NULL DEFAULT 0,
+        discard_kind TEXT,
+        discard_reason TEXT
       )
     ''');
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_admin_ops_synced ON admin_pending_ops(synced)',
     );
+  }
+
+  /// Columnas del estado «descartada/rechazada» para colas ya creadas.
+  ///
+  /// Una operación descartada sigue en el historial local con su motivo: no se
+  /// borra en silencio ni se reintenta. Aplica también a instalaciones que ya
+  /// tenían `admin_pending_ops` sin estas columnas.
+  Future<void> _ensureAdminOpsDiscardColumns(Database db) async {
+    final info = await db.rawQuery('PRAGMA table_info(admin_pending_ops)');
+    final cols =
+        info.map((r) => r['name']?.toString() ?? '').toSet();
+    if (!cols.contains('discarded')) {
+      await db.execute(
+        'ALTER TABLE admin_pending_ops '
+        'ADD COLUMN discarded INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (!cols.contains('discard_kind')) {
+      await db.execute(
+        'ALTER TABLE admin_pending_ops ADD COLUMN discard_kind TEXT',
+      );
+    }
+    if (!cols.contains('discard_reason')) {
+      await db.execute(
+        'ALTER TABLE admin_pending_ops ADD COLUMN discard_reason TEXT',
+      );
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -255,14 +288,14 @@ class OfflineDatabaseService {
     await initialize();
     if (_webPrefsMode) {
       return (await _readAdminOpsPrefs())
-          .where((op) => op['synced'] != 1 && op['synced'] != true)
+          .where((op) => _opEstaPendiente(op))
           .toList();
     }
 
     final db = await database;
     final rows = await db.query(
       'admin_pending_ops',
-      where: 'synced = 0',
+      where: 'synced = 0 AND discarded = 0',
       orderBy: 'id ASC',
     );
     return rows.map((r) {
@@ -275,6 +308,12 @@ class OfflineDatabaseService {
         'last_error': r['last_error'],
       };
     }).toList();
+  }
+
+  static bool _opEstaPendiente(Map<String, dynamic> op) {
+    final synced = op['synced'] == 1 || op['synced'] == true;
+    final disc = op['discarded'] == 1 || op['discarded'] == true;
+    return !synced && !disc;
   }
 
   Future<void> markAdminOpSynced(String clientUuid) async {
@@ -327,6 +366,152 @@ class OfflineDatabaseService {
     );
   }
 
+  /// Marca una operación como descartada o rechazada.
+  ///
+  /// No se borra: queda en el historial local con [motivo] para que la pantalla
+  /// de ops lo muestre y nadie la reintente por accidente.
+  /// - [tipo] `descartada`: la operación ya no existe en el cliente (p. ej. el
+  ///   módulo de precios por TPV retirado).
+  /// - [tipo] `rechazada`: el servidor la rechazó y reintentarla no sirve
+  ///   (p. ej. SQLSTATE 42501 sin permisos).
+  Future<void> descartarAdminOp(
+    String clientUuid, {
+    required String motivo,
+    String tipo = 'descartada',
+  }) async {
+    await initialize();
+    if (_webPrefsMode) {
+      final ops = await _readAdminOpsPrefs();
+      for (final op in ops) {
+        if (op['client_uuid'] == clientUuid) {
+          op['discarded'] = 1;
+          op['discard_kind'] = tipo;
+          op['discard_reason'] = motivo;
+        }
+      }
+      await _writeAdminOpsPrefs(ops);
+      return;
+    }
+
+    final db = await database;
+    await db.update(
+      'admin_pending_ops',
+      {
+        'discarded': 1,
+        'discard_kind': tipo,
+        'discard_reason': motivo,
+      },
+      where: 'client_uuid = ?',
+      whereArgs: [clientUuid],
+    );
+  }
+
+  /// Tipo de operación retirado en F6: precios por TPV (módulo viejo).
+  ///
+  /// Se compara contra el literal histórico; el enum `AdminOpType` ya no la
+  /// expone y ninguna vía la vuelve a encolar.
+  static const String opTpvPriceRetirada = 'tpv_price_upsert';
+
+  /// Motivo visible en la pantalla de ops para esas operaciones.
+  static const String motivoTpvPriceRetirada =
+      'Módulo «Precios por TPV» retirado en esta versión: la operación se '
+      'descarta y no se reintenta. Usa «Listas de precios» (Admin Lite).';
+
+  /// Marca como descartadas las operaciones encoladas de tipos ya retirados.
+  ///
+  /// Devuelve cuántas marcó. Es idempotente: las ya descartadas no se tocan.
+  Future<int> descartarOperacionesRetiradas() async {
+    await initialize();
+    if (_webPrefsMode) {
+      final ops = await _readAdminOpsPrefs();
+      var n = 0;
+      for (final op in ops) {
+        if (op['op_type'] == opTpvPriceRetirada &&
+            _opEstaPendiente(op) &&
+            op['discarded'] != 1) {
+          op['discarded'] = 1;
+          op['discard_kind'] = 'descartada';
+          op['discard_reason'] = motivoTpvPriceRetirada;
+          n++;
+        }
+      }
+      if (n > 0) await _writeAdminOpsPrefs(ops);
+      return n;
+    }
+
+    final db = await database;
+    return db.update(
+      'admin_pending_ops',
+      {
+        'discarded': 1,
+        'discard_kind': 'descartada',
+        'discard_reason': motivoTpvPriceRetirada,
+      },
+      where: 'op_type = ? AND synced = 0 AND discarded = 0',
+      whereArgs: [opTpvPriceRetirada],
+    );
+  }
+
+  /// Reescribe el `id_lista` de las operaciones de lista aún pendientes.
+  ///
+  /// Una lista creada offline vive con un id temporal negativo. Cuando su
+  /// cabecera sube y el servidor devuelve el id real, las operaciones que ya
+  /// estaban encoladas para esa lista deben apuntar al id real o el servidor no
+  /// las reconocería. Las claves del payload son las propias de la cola
+  /// (`id_lista`), no las del RPC.
+  Future<int> reemplazarIdListaEnOpsPendientes({
+    required int idTemporal,
+    required int idReal,
+  }) async {
+    if (idTemporal == idReal) return 0;
+    await initialize();
+
+    int reemplazar(Map<String, dynamic> payload) {
+      final actual = (payload['id_lista'] as num?)?.toInt();
+      if (actual != idTemporal) return 0;
+      payload['id_lista'] = idReal;
+      return 1;
+    }
+
+    if (_webPrefsMode) {
+      final ops = await _readAdminOpsPrefs();
+      var n = 0;
+      for (final op in ops) {
+        if (!_opEstaPendiente(op)) continue;
+        final payload = op['payload'];
+        if (payload is! Map) continue;
+        final map = Map<String, dynamic>.from(payload);
+        if (reemplazar(map) == 1) {
+          op['payload'] = map;
+          n++;
+        }
+      }
+      if (n > 0) await _writeAdminOpsPrefs(ops);
+      return n;
+    }
+
+    final db = await database;
+    final rows = await db.query(
+      'admin_pending_ops',
+      where: 'synced = 0 AND discarded = 0',
+    );
+    var n = 0;
+    for (final row in rows) {
+      final payload = jsonDecode(row['payload'] as String);
+      if (payload is! Map) continue;
+      final map = Map<String, dynamic>.from(payload);
+      if (reemplazar(map) != 1) continue;
+      await db.update(
+        'admin_pending_ops',
+        {'payload': jsonEncode(map)},
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+      n++;
+    }
+    return n;
+  }
+
   /// Elimina una operación admin pendiente por su client_uuid.
   Future<void> deleteAdminOp(String clientUuid) async {
     await initialize();
@@ -348,21 +533,21 @@ class OfflineDatabaseService {
   Future<int> countPendingAdminOps() async {
     await initialize();
     if (_webPrefsMode) {
-      return (await _readAdminOpsPrefs())
-          .where((op) => op['synced'] != 1 && op['synced'] != true)
-          .length;
+      return (await _readAdminOpsPrefs()).where(_opEstaPendiente).length;
     }
 
     final db = await database;
     return Sqflite.firstIntValue(
           await db.rawQuery(
-            'SELECT COUNT(*) FROM admin_pending_ops WHERE synced = 0',
+            'SELECT COUNT(*) FROM admin_pending_ops '
+            'WHERE synced = 0 AND discarded = 0',
           ),
         ) ??
         0;
   }
 
-  /// Historial local de ops admin (pendientes + sincronizadas), más recientes primero.
+  /// Historial local de ops admin (pendientes + sincronizadas + descartadas),
+  /// más recientes primero.
   Future<List<Map<String, dynamic>>> getAdminOpsHistory({int limit = 100}) async {
     await initialize();
     if (_webPrefsMode) {
@@ -370,6 +555,7 @@ class OfflineDatabaseService {
       final normalized = ops.map((op) {
         final map = Map<String, dynamic>.from(op);
         map['synced'] = map['synced'] == 1 || map['synced'] == true;
+        map['discarded'] = map['discarded'] == 1 || map['discarded'] == true;
         return map;
       }).toList();
       normalized.sort((a, b) {
@@ -396,6 +582,9 @@ class OfflineDatabaseService {
         'synced_at': r['synced_at'],
         'synced': r['synced'] == 1,
         'last_error': r['last_error'],
+        'discarded': r['discarded'] == 1,
+        'discard_kind': r['discard_kind'],
+        'discard_reason': r['discard_reason'],
       };
     }).toList();
   }
@@ -804,6 +993,26 @@ class OfflineDatabaseService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Borra una sección concreta (p. ej. la caché de la lista de precios del
+  /// TPV). `mergeSections` ignora los valores null, así que no sirve para eso.
+  Future<void> removeSection(String key) async {
+    await initialize();
+    if (_webPrefsMode) {
+      final existing = await _readPrefsMap();
+      if (existing == null) return;
+      existing.remove(key);
+      await _writePrefsMap(existing);
+      return;
+    }
+
+    final db = await database;
+    await db.delete(
+      'offline_sections',
+      where: 'section_key = ?',
+      whereArgs: [key],
+    );
   }
 
   Future<dynamic> getSection(String key) async {
