@@ -20,7 +20,8 @@ class PromotionService {
 
       final now = DateTime.now().toIso8601String();
 
-      // Primer intento: búsqueda directa en tabla
+      // Primer intento: búsqueda directa en tabla.
+      // maybeSingle (no single): 0 filas → null; single devolvía 406 Not Acceptable.
       try {
         final response =
             await _supabase
@@ -36,9 +37,9 @@ class PromotionService {
                 .lte('fecha_inicio', now)
                 .gte('fecha_fin', now)
                 .limit(1)
-                .single();
+                .maybeSingle();
 
-        if (response.isNotEmpty) {
+        if (response != null) {
           final idTipoPromocion =
               (response['id_tipo_promocion'] as num?)?.toInt();
           final tipoDescuento =
@@ -62,7 +63,8 @@ class PromotionService {
             'codigo_promocion': response['codigo_promocion'],
             'nombre': response['nombre'],
             'descripcion': response['descripcion'],
-            'valor_descuento': response['valor_descuento']?.toDouble(),
+            'valor_descuento':
+                (response['valor_descuento'] as num?)?.toDouble(),
             'tipo_descuento': tipoDescuento,
             'tipo_promocion_nombre': _getTipoPromocionNombre(idTipoPromocion),
             'id_tipo_promocion': idTipoPromocion,
@@ -70,11 +72,11 @@ class PromotionService {
             'aplica_todo': response['aplica_todo'] as bool?,
             'requiere_medio_pago': response['requiere_medio_pago'] as bool?,
             'id_medio_pago_requerido':
-                response['id_medio_pago_requerido'] as int?,
+                (response['id_medio_pago_requerido'] as num?)?.toInt(),
           };
         }
       } catch (e) {
-        print('ℹ️ No se encontró promoción directa, usando RPC: $e');
+        print('ℹ️ Búsqueda directa de promoción falló, usando RPC: $e');
       }
 
       // Segundo intento: usar fn_listar_promociones2

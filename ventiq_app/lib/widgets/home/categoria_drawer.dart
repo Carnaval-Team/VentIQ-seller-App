@@ -231,16 +231,21 @@ class _CategoriaDrawerState extends State<CategoriaDrawer> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Row(
                 children: <Widget>[
-                  if (_c.puedeVolverAtras)
-                    IconButton(
-                      tooltip: 'Volver a ${_tituloAnterior()}',
-                      onPressed: () => setState(() => _c.volverNivel()),
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      color: VentiqHomeTheme.primary,
-                      visualDensity: VisualDensity.compact,
-                    )
-                  else
-                    const SizedBox(width: 10),
+                  // La flecha hace lo mismo que el "atrás" del sistema: sube un
+                  // nivel y, en el primero, cierra la hoja.
+                  IconButton(
+                    tooltip:
+                        _c.puedeVolverAtras
+                            ? 'Volver a ${_tituloAnterior()}'
+                            : 'Volver',
+                    onPressed:
+                        _c.puedeVolverAtras
+                            ? () => setState(() => _c.volverNivel())
+                            : _cerrar,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    color: VentiqHomeTheme.primary,
+                    visualDensity: VisualDensity.compact,
+                  ),
                   Expanded(child: _breadcrumb()),
                   IconButton(
                     tooltip: 'Cerrar',
