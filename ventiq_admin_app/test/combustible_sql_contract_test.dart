@@ -209,6 +209,24 @@ void main() {
       expect(cuerpo, contains('al.id_tienda = p_id_tienda'));
     });
 
+    test('el resumen lista los isotanques del más viejo al más nuevo', () {
+      final cuerpo = cuerpoDe(funciones, 'fn_combustible_resumen');
+      expect(
+        cuerpo,
+        contains(
+          "min(m.created_at) FILTER (WHERE m.tipo = 'recepcion') AS primera_recepcion",
+        ),
+      );
+      expect(cuerpo, contains('min(m.id) AS primer_id'));
+      expect(
+        cuerpo,
+        contains(
+          "ORDER BY COALESCE(i.primera_recepcion, 'infinity'::timestamptz), "
+          'COALESCE(i.primer_id, 9223372036854775807), i.isotanque',
+        ),
+      );
+    });
+
     test('el resumen Devuelve sin_asignar del remanente FIFO', () {
       final cuerpo = cuerpoDe(funciones, 'fn_combustible_resumen');
       expect(cuerpo, contains("fp.isotanque = 'SIN ASIGNAR'"));

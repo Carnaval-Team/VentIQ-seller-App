@@ -57,15 +57,17 @@ class _InventoryExportDialogState extends State<InventoryExportDialog> {
 
   Future<void> _loadProfitPermission() async {
     final permissions = PermissionsService();
-    final allowed = await permissions.canViewGanancias();
     final storeId = await _prefsService.getIdTienda();
     final role = storeId == null
         ? await permissions.getUserRole()
         : await permissions.getUserRoleForStore(storeId);
+    final allowed =
+        PermissionsService.puedeExportarInventarioConCostosPara(role);
     if (!mounted) return;
     setState(() {
       _canViewGanancias = allowed;
-      _canViewPrecioVenta = allowed || role == UserRole.gerente;
+      _canViewPrecioVenta =
+          PermissionsService.puedeExportarInventarioConPrecioVentaPara(role);
       if (!allowed) _includePrecios = false;
     });
   }

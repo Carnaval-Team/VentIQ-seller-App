@@ -295,7 +295,12 @@ class _NotificationsPanelState extends State<NotificationsPanel> {
 
                     return ListView.separated(
                       controller: scrollController,
-                      padding: const EdgeInsets.fromLTRB(0, 6, 0, 20),
+                      padding: EdgeInsets.fromLTRB(
+                        0,
+                        6,
+                        0,
+                        20 + MediaQuery.paddingOf(context).bottom,
+                      ),
                       itemCount: notifications.length,
                       separatorBuilder:
                           (context, index) => const SizedBox(height: 2),

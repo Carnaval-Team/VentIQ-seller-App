@@ -2491,7 +2491,12 @@ class _AperturaScreenState extends State<AperturaScreen>
                   ),
 
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      16,
+                      16,
+                      16 + MediaQuery.paddingOf(modalContext).bottom,
+                    ),
                     decoration: const BoxDecoration(
                       color: VentiqHomeTheme.card,
                       border: Border(

@@ -424,6 +424,31 @@ class CompraService {
     return _asMap(resp);
   }
 
+  /// Atribuye quién pagó los costos adicionales de la recepción vinculada
+  /// (`fn_fdi_registrar_recepcion_costo_fuentes`). Obligatorio cuando hay
+  /// compra y costos extras (C7).
+  Future<Map<String, dynamic>> registrarCostoFuentes({
+    required int idCompraRecepcion,
+    required int idInversor,
+    int? idCuenta,
+    List<int>? tiposCosto,
+    String moneda = 'USD',
+    double tasaARef = 1,
+  }) async {
+    final resp = await _supabase.rpc(
+      'fn_fdi_registrar_recepcion_costo_fuentes',
+      params: {
+        'p_id_compra_recepcion': idCompraRecepcion,
+        'p_id_inversor': idInversor,
+        'p_id_cuenta': idCuenta,
+        'p_tipos_costo': tiposCosto,
+        'p_moneda': moneda,
+        'p_tasa_a_ref': tasaARef,
+      },
+    );
+    return _asMap(resp);
+  }
+
   /// Agrega un costo que llega **después de pagar** la compra
   /// (`fn_fdi_compra_ajuste_agregar`). Nace en `por_financiar`: no mueve
   /// `total_financiado`; se cubre con [financiarAjuste].

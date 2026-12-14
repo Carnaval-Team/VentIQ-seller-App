@@ -448,6 +448,7 @@ DECLARE
     v_id_movimiento  bigint;
     v_autorizado_por text;
     v_nota           text := NULLIF(btrim(COALESCE(p_nota, '')), '');
+    v_atribucion     jsonb;
 BEGIN
     -- ---------------------------------------------------------------- permisos
     IF v_uid IS NULL THEN
@@ -475,6 +476,48 @@ BEGIN
      WHERE m.idempotency_key = p_idempotency_key;
 
     IF FOUND THEN
+        -- Sin isotanque la merma se reparte FIFO: la clave cubre la operación
+        -- entera, no una sola fila.
+        IF v_iso IS NULL THEN
+            SELECT COALESCE(sum(x.cantidad), 0)
+              INTO v_existencia
+              FROM public.fdi_dat_combustible_movimiento x
+             WHERE x.id_operacion = v_existente.id_operacion
+               AND x.tipo = 'merma'
+               AND x.id_producto = p_id_producto;
+
+            IF v_existente.tipo <> 'merma'
+               OR v_existente.id_tienda <> p_id_tienda
+               OR v_existente.id_producto <> p_id_producto
+               OR v_existencia <> p_cantidad THEN
+                RAISE EXCEPTION 'IDEMPOTENCY_KEY_REUSED: la clave % ya se usó con otra merma de combustible', p_idempotency_key
+                    USING ERRCODE = '22023';
+            END IF;
+
+            SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                       'isotanque', x.isotanque,
+                       'cantidad',  x.cantidad
+                   ) ORDER BY x.id), '[]'::jsonb)
+              INTO v_atribucion
+              FROM public.fdi_dat_combustible_movimiento x
+             WHERE x.id_operacion = v_existente.id_operacion
+               AND x.tipo = 'merma'
+               AND x.id_producto = p_id_producto;
+
+            RETURN jsonb_build_object(
+                'status',            'ok',
+                'idempotent_replay', true,
+                'id_movimiento',     v_existente.id,
+                'id_operacion',      v_existente.id_operacion,
+                'id_tienda',         v_existente.id_tienda,
+                'id_producto',       v_existente.id_producto,
+                'cantidad',          p_cantidad,
+                'atribucion',        v_atribucion,
+                'tipo',              'merma',
+                'mensaje',           'Merma ya registrada con esa clave: no se duplicó nada'
+            );
+        END IF;
+
         IF v_existente.tipo <> 'merma'
            OR v_existente.id_tienda <> p_id_tienda
            OR v_existente.id_producto <> p_id_producto
@@ -511,11 +554,8 @@ BEGIN
             USING ERRCODE = '22023';
     END IF;
 
-    IF v_iso IS NULL THEN
-        RAISE EXCEPTION 'ISOTANQUE_REQUERIDO: indique el isotanque a mermar'
-            USING ERRCODE = '22023';
-    END IF;
-
+    -- Sin isotanque: la extracción se anota en el producto y el reparto
+    -- FIFO (el mismo de las ventas) elige el tanque que se está consumiendo.
     IF v_iso = 'SIN ASIGNAR' THEN
         RAISE EXCEPTION 'ISOTANQUE_INVALIDO: «SIN ASIGNAR» es el comodín de lectura del FIFO, no un isotanque real'
             USING ERRCODE = '22023';
@@ -635,6 +675,10 @@ BEGIN
     -- CAMINO NORMAL: existencia teórica + extracción + sub-libro en una transacción
     -- ---------------------------------------------------------------------------
 
+    -- Con isotanque explícito se valida ese tanque. Sin él, el reparto FIFO
+    -- de la extracción (fn_combustible_atribuir_merma_fifo) hace la misma
+    -- comprobación y revierte todo si no alcanza.
+    IF v_iso IS NOT NULL THEN
     -- Existencia teórica con las MISMAS reglas que fn_combustible_resumen:
     -- inicial + recepciones vigentes − mermas − vendido asignado FIFO a este
     -- isotanque. (Las recepciones canceladas/devueltas —último estado 3/4— no
@@ -642,7 +686,8 @@ BEGIN
     SELECT COALESCE(sum(
                CASE m.tipo
                    WHEN 'inicial' THEN m.cantidad
-                   WHEN 'merma'   THEN -m.cantidad
+                   WHEN 'merma'   THEN CASE WHEN COALESCE(e.ultimo_estado, 0) IN (3, 4)
+                                              THEN 0 ELSE -m.cantidad END
                    WHEN 'recepcion' THEN CASE WHEN COALESCE(e.ultimo_estado, 0) IN (3, 4)
                                               THEN 0 ELSE m.cantidad END
                    ELSE 0
@@ -671,6 +716,7 @@ BEGIN
         RAISE EXCEPTION 'MERMA_EXCEDE_EXISTENCIA: la merma de % excede la existencia teórica disponible de % en el isotanque %',
             p_cantidad, GREATEST(v_existencia, 0), v_iso
             USING ERRCODE = 'P0001';
+    END IF;
     END IF;
 
     -- Stock real por ubicación (mismo criterio que fn_combustible_resumen: la
@@ -754,13 +800,21 @@ BEGIN
 
     -- Extracción real (descuenta stock) en la misma transacción. La clave de
     -- idempotencia hace doble trabajo: clave del sub-libro y client_request_uuid
-    -- de la solicitud de extracción v2.
+    -- de la solicitud de extracción v2. Con tanque explícito la extracción no
+    -- reparte: este camino escribe la fila. Sin tanque, la extracción atribuye
+    -- por FIFO.
+    IF v_iso IS NOT NULL THEN
+        PERFORM set_config('ventiq.merma_tanque_explicito', '1', true);
+    END IF;
+
     v_extraccion := public.fn_crear_extraccion_con_movimiento_v2(
         p_autorizado_por      := v_autorizado_por,
         p_id_motivo_operacion := v_motivo_id,
         p_id_tienda           := p_id_tienda,
         p_observaciones       := COALESCE(v_nota,
-                                          'Merma de combustible por isotanque ' || v_iso),
+                                          CASE WHEN v_iso IS NULL
+                                               THEN 'Merma de combustible atribuida por orden de llegada'
+                                               ELSE 'Merma de combustible por isotanque ' || v_iso END),
         p_productos           := v_lineas,
         p_client_request_uuid := p_idempotency_key
     );
@@ -778,6 +832,51 @@ BEGIN
         RAISE EXCEPTION 'EXTRACCION_FALLIDA: la extracción no devolvió id_operacion'
             USING ERRCODE = 'P0001',
                   DETAIL  = v_extraccion::text;
+    END IF;
+
+    IF v_iso IS NULL THEN
+        UPDATE public.fdi_dat_combustible_movimiento m
+           SET idempotency_key = p_idempotency_key
+         WHERE m.id = (
+                SELECT x.id
+                  FROM public.fdi_dat_combustible_movimiento x
+                 WHERE x.id_operacion = v_id_operacion
+                   AND x.tipo = 'merma'
+                   AND x.id_producto = p_id_producto
+                 ORDER BY x.id
+                 LIMIT 1
+               )
+           AND m.idempotency_key IS NULL;
+
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                   'isotanque', x.isotanque,
+                   'cantidad',  x.cantidad
+               ) ORDER BY x.id), '[]'::jsonb),
+               min(x.id)
+          INTO v_atribucion, v_id_movimiento
+          FROM public.fdi_dat_combustible_movimiento x
+         WHERE x.id_operacion = v_id_operacion
+           AND x.tipo = 'merma'
+           AND x.id_producto = p_id_producto;
+
+        IF v_atribucion = '[]'::jsonb THEN
+            RAISE EXCEPTION 'EXTRACCION_FALLIDA: la merma no quedó atribuida a ningún isotanque'
+                USING ERRCODE = 'P0001';
+        END IF;
+
+        RETURN jsonb_build_object(
+            'status',            'ok',
+            'idempotent_replay', false,
+            'id_movimiento',     v_id_movimiento,
+            'id_operacion',      v_id_operacion,
+            'id_tienda',         p_id_tienda,
+            'id_producto',       p_id_producto,
+            'cantidad',          p_cantidad,
+            'atribucion',        v_atribucion,
+            'tipo',              'merma',
+            'motivo',            v_motivo_nombre,
+            'mensaje',           'Merma registrada en el producto y atribuida por orden de llegada'
+        );
     END IF;
 
     INSERT INTO public.fdi_dat_combustible_movimiento (

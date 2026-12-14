@@ -295,6 +295,65 @@ void main() {
     });
   });
 
+  group('botón de merma en el detalle de stock', () {
+    test('se habilita con permiso y existencia', () {
+      expect(
+        motivoBotonMermaIsotanque(
+          permisosListos: true,
+          puedeMermar: true,
+          existenciaTeorica: 10,
+        ),
+        isNull,
+      );
+    });
+
+    test('explica el rol y el tanque vacío', () {
+      expect(
+        motivoBotonMermaIsotanque(
+          permisosListos: false,
+          puedeMermar: false,
+          existenciaTeorica: 10,
+        ),
+        'Comprobando permisos…',
+      );
+      expect(
+        motivoBotonMermaIsotanque(
+          permisosListos: true,
+          puedeMermar: false,
+          existenciaTeorica: 10,
+        ),
+        contains('gerente o dueño'),
+      );
+      expect(
+        motivoBotonMermaIsotanque(
+          permisosListos: true,
+          puedeMermar: true,
+          existenciaTeorica: 0,
+        ),
+        contains('no tiene existencia'),
+      );
+      expect(
+        motivoBotonMermaIsotanque(
+          permisosListos: true,
+          puedeMermar: true,
+          existenciaTeorica: 0,
+          delProducto: true,
+        ),
+        contains('los isotanques'),
+      );
+    });
+
+    test('el aviso nombra los tanques que recibieron la merma', () {
+      expect(
+        textoAtribucionMerma([
+          {'isotanque': 'ISO-A', 'cantidad': 20},
+          {'isotanque': 'ISO-B', 'cantidad': 5},
+        ]),
+        'Merma atribuida a ISO-A y ISO-B.',
+      );
+    });
+  });
+
   group('permisos', () {
     test('las claves nuevas existen para gerente', () {
       final fuente =

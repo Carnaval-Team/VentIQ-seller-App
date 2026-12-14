@@ -1644,7 +1644,12 @@ class _CierreScreenState extends State<CierreScreen> {
                   // Botones — se mantienen visibles. El modal ya se eleva con el
                   // teclado desde la ruta del bottom sheet.
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      16,
+                      16,
+                      16 + MediaQuery.paddingOf(modalContext).bottom,
+                    ),
                     decoration: const BoxDecoration(
                       color: VentiqHomeTheme.card,
                       border: Border(

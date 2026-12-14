@@ -153,7 +153,7 @@ class _SyncBlockingOverlayState extends State<SyncBlockingOverlay> {
     return Positioned(
       left: 16,
       right: 16,
-      bottom: 24,
+      bottom: 24 + MediaQuery.paddingOf(context).bottom,
       child: Material(
         elevation: 8,
         borderRadius: BorderRadius.circular(12),

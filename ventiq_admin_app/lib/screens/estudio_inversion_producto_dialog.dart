@@ -16,6 +16,7 @@ Future<bool> showEstudioInversionProducto(
   BuildContext context, {
   required int idProducto,
   required String nombreProducto,
+  String? isotanque,
 }) async {
   var cambio = false;
   await showDialog<void>(
@@ -23,6 +24,7 @@ Future<bool> showEstudioInversionProducto(
     builder: (context) => EstudioInversionProductoDialog(
       idProducto: idProducto,
       nombreProducto: nombreProducto,
+      isotanque: isotanque,
       alCambiarPrecio: () => cambio = true,
     ),
   );
@@ -32,12 +34,14 @@ Future<bool> showEstudioInversionProducto(
 class EstudioInversionProductoDialog extends StatefulWidget {
   final int idProducto;
   final String nombreProducto;
+  final String? isotanque;
   final VoidCallback alCambiarPrecio;
 
   const EstudioInversionProductoDialog({
     super.key,
     required this.idProducto,
     required this.nombreProducto,
+    this.isotanque,
     required this.alCambiarPrecio,
   });
 
@@ -52,14 +56,22 @@ class _EstudioInversionProductoDialogState extends State<EstudioInversionProduct
   @override
   void initState() {
     super.initState();
-    _futuro = EstudioInversionService().cargar(widget.idProducto);
+    _futuro = _estudio();
+  }
+
+  Future<EstudioInversion> _estudio() {
+    final isotanque = widget.isotanque?.trim();
+    if (isotanque == null || isotanque.isEmpty) {
+      return EstudioInversionService().cargar(widget.idProducto);
+    }
+    return EstudioInversionService().cargarIsotanque(widget.idProducto, isotanque);
   }
 
   void _recargarTrasPrecio() {
     widget.alCambiarPrecio();
     setState(() {
       _aviso = 'Precio de venta actualizado';
-      _futuro = EstudioInversionService().cargar(widget.idProducto);
+      _futuro = _estudio();
     });
   }
 
@@ -87,9 +99,11 @@ class _EstudioInversionProductoDialogState extends State<EstudioInversionProduct
                           widget.nombreProducto,
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                         ),
-                        const Text(
-                          'Estudio de inversión · historia completa',
-                          style: TextStyle(color: AppColors.textSecondary),
+                        Text(
+                          widget.isotanque == null || widget.isotanque!.trim().isEmpty
+                              ? 'Estudio de inversión · historia completa'
+                              : 'Estudio de inversión · ${widget.isotanque}',
+                          style: const TextStyle(color: AppColors.textSecondary),
                         ),
                       ],
                     ),

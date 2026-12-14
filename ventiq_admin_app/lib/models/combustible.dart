@@ -94,6 +94,13 @@ class CombustibleIsotanque {
   final double existenciaTeorica;
   final double valor;
 
+  /// Primera recepción del tanque. Null si solo tiene existencia inicial:
+  /// en el FIFO ese tanque se vende después de los que sí tienen recepción.
+  final DateTime? primeraRecepcion;
+
+  /// Movimiento más antiguo del tanque. Desempata dos llegadas el mismo instante.
+  final int primerId;
+
   const CombustibleIsotanque({
     required this.isotanque,
     this.inicial = 0,
@@ -106,6 +113,8 @@ class CombustibleIsotanque {
     this.vendidoTotal = 0,
     this.existenciaTeorica = 0,
     this.valor = 0,
+    this.primeraRecepcion,
+    this.primerId = 0,
   });
 
   factory CombustibleIsotanque.fromJson(Map<String, dynamic> json) {
@@ -121,8 +130,28 @@ class CombustibleIsotanque {
       vendidoTotal: _num(json['vendido_total']),
       existenciaTeorica: _num(json['existencia_teorica']),
       valor: _num(json['valor']),
+      primeraRecepcion: _fecha(json['primera_recepcion']),
+      primerId: _entero(json['primer_id']),
     );
   }
+}
+
+/// Orden de venta: el isotanque de la recepción más antigua primero.
+///
+/// Es el mismo criterio que `fn_combustible_asignacion_fifo`: primera recepción
+/// y, si empatan, el movimiento más antiguo. Sin recepción van al final.
+int compararIsotanquesPorLlegada(CombustibleIsotanque a, CombustibleIsotanque b) {
+  final fa = a.primeraRecepcion;
+  final fb = b.primeraRecepcion;
+  if (fa == null && fb != null) return 1;
+  if (fa != null && fb == null) return -1;
+  if (fa != null && fb != null) {
+    final porFecha = fa.compareTo(fb);
+    if (porFecha != 0) return porFecha;
+  }
+  final porId = a.primerId.compareTo(b.primerId);
+  if (porId != 0) return porId;
+  return a.isotanque.compareTo(b.isotanque);
 }
 
 /// Un producto combustible con sus isotanques.

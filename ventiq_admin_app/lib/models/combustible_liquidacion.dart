@@ -128,8 +128,19 @@ class CombustibleLiquidacionPreview {
   final String? motivoNoLiquidable;
 
   /// Capital que esta liquidación devolvería, calculado en el servidor.
-  /// Vacío si no hay litros atribuibles o si el tanque no se puede liquidar.
+  /// Incluye compra (`venta`) y costos de recepción; ver [capitalCompra] /
+  /// [capitalRecepcion]. Vacío si no hay litros o el tanque no se liquida.
   final List<CapitalADevolver> capital;
+
+  /// Capital de merma cubierto con ganancia (no usa el % de utilidad).
+  final List<CapitalADevolver> capitalMerma;
+
+  /// Suma de [capitalMerma]; 0 si el servidor no la mandó.
+  final double capitalMermaTotal;
+
+  /// Ganancia bruta menos capital de merma. Si el servidor no la manda,
+  /// se deriva de [ganancia] − [capitalMermaTotal].
+  final double gananciaNeta;
 
   const CombustibleLiquidacionPreview({
     this.idTienda,
@@ -152,10 +163,23 @@ class CombustibleLiquidacionPreview {
     this.puedeLiquidar = false,
     this.motivoNoLiquidable,
     this.capital = const [],
+    this.capitalMerma = const [],
+    this.capitalMermaTotal = 0,
+    this.gananciaNeta = 0,
   });
 
   factory CombustibleLiquidacionPreview.fromJson(Map<String, dynamic> json) {
     final motivo = _texto(json['motivo_no_liquidable']);
+    final ganancia = _num(json['ganancia']);
+    final capitalMerma = _listaDeMapas(
+      json['capital_merma_a_devolver'],
+    ).map(CapitalADevolver.fromJson).toList(growable: false);
+    final capitalMermaTotal = json.containsKey('capital_merma')
+        ? _num(json['capital_merma'])
+        : capitalMerma.fold<double>(0, (s, f) => s + f.monto);
+    final gananciaNeta = json.containsKey('ganancia_neta')
+        ? _num(json['ganancia_neta'])
+        : (ganancia - capitalMermaTotal).clamp(0, double.infinity).toDouble();
     return CombustibleLiquidacionPreview(
       idTienda: _enteroNulo(json['id_tienda']),
       idProducto: _enteroNulo(json['id_producto']),
@@ -172,7 +196,7 @@ class CombustibleLiquidacionPreview {
       ).map(CombustibleLiquidacionOrden.fromJson).toList(growable: false),
       ventaTotal: _num(json['venta_total']),
       costoTotal: _num(json['costo_total']),
-      ganancia: _num(json['ganancia']),
+      ganancia: ganancia,
       ordenesYaLiquidadas: _listaDeMapas(json['ordenes_ya_liquidadas'])
           .map(CombustibleOrdenLiquidada.fromJson)
           .toList(growable: false),
@@ -187,6 +211,9 @@ class CombustibleLiquidacionPreview {
       capital: _listaDeMapas(
         json['capital_a_devolver'],
       ).map(CapitalADevolver.fromJson).toList(growable: false),
+      capitalMerma: capitalMerma,
+      capitalMermaTotal: capitalMermaTotal,
+      gananciaNeta: gananciaNeta,
     );
   }
 
@@ -198,6 +225,30 @@ class CombustibleLiquidacionPreview {
   bool get tieneSinAsignar => sinAsignar > 0;
 
   bool get tieneCapital => capital.isNotEmpty;
+
+  bool get tieneCapitalMerma => capitalMerma.isNotEmpty || capitalMermaTotal > 0;
+
+  /// Capital de la compra (tipo_origen venta / vía distinta de recepción).
+  List<CapitalADevolver> get capitalCompra => [
+        for (final f in capital)
+          if (!f.esCostoRecepcion) f,
+      ];
+
+  /// Capital de costos adicionales de recepción.
+  List<CapitalADevolver> get capitalRecepcion => [
+        for (final f in capital)
+          if (f.esCostoRecepcion) f,
+      ];
+
+  bool get tieneCapitalCompra => capitalCompra.isNotEmpty;
+
+  bool get tieneCapitalRecepcion => capitalRecepcion.isNotEmpty;
+
+  double get capitalCompraTotal =>
+      capitalCompra.fold<double>(0, (s, f) => s + f.monto);
+
+  double get capitalRecepcionTotal =>
+      capitalRecepcion.fold<double>(0, (s, f) => s + f.monto);
 }
 
 /// Una fila de `capital_a_devolver`: lo que le tocaría a una fuente en esta
@@ -212,7 +263,11 @@ class CapitalADevolver {
   final int? idAporte;
   final int? idPago;
   final int? idCompraLinea;
+  final int? idRecepcionCostoFuente;
   final String via;
+
+  /// `venta` | `merma` | `costo_recepcion` (servidor); vacío en respuestas viejas.
+  final String tipoOrigen;
 
   const CapitalADevolver({
     required this.idInversor,
@@ -224,8 +279,15 @@ class CapitalADevolver {
     this.idAporte,
     this.idPago,
     this.idCompraLinea,
+    this.idRecepcionCostoFuente,
     this.via = '',
+    this.tipoOrigen = '',
   });
+
+  bool get esCostoRecepcion =>
+      tipoOrigen == 'costo_recepcion' ||
+      via == 'recepcion' ||
+      idRecepcionCostoFuente != null;
 
   factory CapitalADevolver.fromJson(Map<String, dynamic> json) {
     return CapitalADevolver(
@@ -238,7 +300,9 @@ class CapitalADevolver {
       idAporte: _enteroNulo(json['id_aporte']),
       idPago: _enteroNulo(json['id_pago']),
       idCompraLinea: _enteroNulo(json['id_compra_linea']),
+      idRecepcionCostoFuente: _enteroNulo(json['id_recepcion_costo_fuente']),
       via: _texto(json['via']),
+      tipoOrigen: _texto(json['tipo_origen']),
     );
   }
 }

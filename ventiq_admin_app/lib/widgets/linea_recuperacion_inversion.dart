@@ -15,11 +15,13 @@ import '../services/estudio_inversion_service.dart';
 class LineaRecuperacionInversion extends StatefulWidget {
   final int idProducto;
   final String nombreProducto;
+  final bool compacta;
 
   const LineaRecuperacionInversion({
     super.key,
     required this.idProducto,
     required this.nombreProducto,
+    this.compacta = false,
   });
 
   @override
@@ -42,6 +44,7 @@ class _LineaRecuperacionInversionState extends State<LineaRecuperacionInversion>
       future: _futuro,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
+          if (widget.compacta) return const SizedBox.shrink();
           return const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: LinearProgressIndicator(),
@@ -52,6 +55,26 @@ class _LineaRecuperacionInversionState extends State<LineaRecuperacionInversion>
         }
         final marca = marcaRecuperacionDe(snapshot.data!);
         if (marca == null) return const SizedBox.shrink();
+        if (widget.compacta) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Estudio de inversión',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                BarraRecuperacion(marca: marca),
+              ],
+            ),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: _Linea(marca: marca, alAbrir: _abrir),

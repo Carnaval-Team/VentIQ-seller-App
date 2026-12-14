@@ -131,6 +131,39 @@ void main() {
       expect(etiqueta.texto, 'Isotanque: T-01');
     });
 
+    test('sin compra el combustible no se puede recibir', () {
+      expect(
+        motivoRecepcionCombustible(
+          conCompra: false,
+          esCombustible: true,
+          isotanque: null,
+        ),
+        mensajeCombustibleRequiereCompra,
+      );
+    });
+
+    test('la compra sin isotanque no se recibe', () {
+      expect(
+        motivoRecepcionCombustible(
+          conCompra: true,
+          esCombustible: true,
+          isotanque: '  ',
+        ),
+        mensajeCompraCombustibleSinIsotanque,
+      );
+    });
+
+    test('la compra con isotanque sí se recibe', () {
+      expect(
+        motivoRecepcionCombustible(
+          conCompra: true,
+          esCombustible: true,
+          isotanque: 'iso 1',
+        ),
+        isNull,
+      );
+    });
+
     test('sin flag ni isotanque la línea no es de combustible', () {
       expect(
         esLineaDeCombustible(esCombustible: false, isotanque: null),
@@ -150,7 +183,7 @@ void main() {
       final enviado = productoSinDatosDeCompra(producto);
 
       expect(enviado.containsKey('isotanque'), isFalse);
-      expect(enviado.containsKey('id_compra_linea'), isFalse);
+      expect(enviado['id_compra_linea'], 7);
       expect(enviado.containsKey('id_compra_pendiente'), isFalse);
       expect(enviado['id_producto'], 42);
       expect(enviado['cantidad'], 60);

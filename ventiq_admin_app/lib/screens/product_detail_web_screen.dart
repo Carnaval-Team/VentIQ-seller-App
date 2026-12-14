@@ -2318,6 +2318,7 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
           IsotanquesProductoDetalle(
             idProducto: idProducto,
             esCombustible: true,
+            alRegistrarMerma: _loadStock,
           ),
         _panel(
           child: Column(

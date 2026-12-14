@@ -141,6 +141,15 @@ cantidad restante por línea/tanque × `aporte_unidad` → por inversor: unidade
 atribuidas, % del stock, equivalente monetario informativo. Para combustible el
 desglose es por isotanque; para el resto por línea de compra.
 
+**Combustible — dos % de capital/stock (no son % de ganancia):**
+
+1. **Producto** (`por_inversor` / `pct_stock`): sobre todo el stock restante con
+   inversor (suma de tanques).
+2. **Isotanque** (`filas[].inversores` / `pct_linea`): quién financió ese tanque
+   (compras + costos de recepción).
+
+El % de `fdi_dat_inversor.porcentaje` solo reparte **ganancia neta** al liquidar.
+
 ## Fases
 
 | Fase | Contenido | Estado |
@@ -159,6 +168,14 @@ formal del equipo (regla heredada del plan FDI).
 
 ### Bitácora
 
+- 2026-12-14 · Aclaración UI combustible: hay **dos % de participación de capital/stock**, no de ganancia. (1) **Producto** (`por_inversor` / `pct_stock`): sobre todo el stock restante con inversor (suma de tanques). (2) **Isotanque** (`filas[].pct_linea`): quién financió ese tanque (compras + costos de recepción). El % de `fdi_dat_inversor.porcentaje` solo reparte **ganancia neta** al liquidar. Liquidación FIFO: capital compra → capital recepción → capital merma (de ganancia) → ganancia neta.
+- 2026-12-14 · Costos de recepción en participación/capital (`newa`): `09_participacion_y_capital_recepcion.sql` — `id_recepcion_costo_fuente` + CHECK, `fn_fdi_participacion_producto` con desglose compra/recepción, `fn_fdi_capital_a_devolver`/`registrar` con `tipo_origen=costo_recepcion`. Verify 5/5. UI de participación muestra «Recepción: …».
+- 2026-12-14 · Merma en liquidación combustible (`newa`): `08_merma_liquidacion_combustible.sql` — `fn_fdi_capital_merma_a_devolver` / `fn_fdi_registrar_devolucion_merma` (`tipo_origen=merma`, tope ganancia), preview con `capital_merma`/`ganancia_neta`, crear sin cambiar firma de 11 args. Verify 6/6. UI del diálogo muestra bruta / merma / neta.
+- 2026-12-14 · Escritura C7 en `newa`: `07_registrar_costo_fuente.sql` (`fn_fdi_registrar_recepcion_costo_fuentes`) + UI de recepción (selector inversor/cuenta obligatorio con compra + costos). Verify 4/4.
+- 2026-12-14 · Fase esquema+vistas en `newa`: `06_merma_y_costos_recepcion.sql` (`tipo_origen`, `fdi_dat_recepcion_costo_fuente` + RLS) y `06b_vistas_merma_costos_recepcion.sql` (`fdi_v_devolucion_capital.tipo_origen`, `fdi_v_capital_pendiente` resta solo venta/merma, `fdi_v_recepcion_costo_pendiente`, `fdi_v_merma_capital_pendiente`). Verify 10/10.
+- 2026-12-14 · Cierre para implementar: (1) mermas + costos de recepción en el mismo pase; (2) costo adicional de recepción con compra → **obligatorio** elegir quién pagó (inversor/cuenta); (3) mermas solo combustible; costos de recepción en combustible y normal. Planes: `cobertura-mermas-ganancia.md`, `costos-recepcion-retorno-capital.md`.
+- 2026-12-14 · Aclaración de mermas: el producto mermado es **capital a devolver** (no usa el % de ganancia); como no se vende, ese capital se cubre **descontando de la ganancia** del periodo liquidado; las liquidaciones siguen por periodos y el pendiente baja al ir reportando mermas. Plan actualizado: `cobertura-mermas-ganancia.md`.
+- 2026-12-14 · Aclaración de retorno: los **costos adicionales de recepción** (transporte, aterrizaje, etc.) en una recepción vinculada a compra son capital a devolver al inversor que los pagó, en proporción a lo vendido, para combustible por isotanque y producto normal por línea. Plan: `costos-recepcion-retorno-capital.md`. Pendiente de implementar.
 - 2026-12-03 · Fase 6 cerrada en el admin. La cuenta se crea con `id_inversor` y el alta ya no envía `id_concepto`. En el saldo, Extraer llama a `fn_fdi_extraer` con motivo y descripción. El detalle del producto abre la participación (`fn_fdi_participacion_producto`). El alta de compra ofrece el crédito del proveedor cuando hay saldo; el detalle ya lo declaraba y lo usaba. El preview de capital, los destinos y «Repartir a partes iguales» del isotanque ya estaban en los diálogos de las fases 3 y 4. No se abrió la app.
 - 2026-12-03 · Fase 5 cerrada en `newa`. `fdi_dat_proveedor_credito` anota el alta y el consumo; `fdi_v_proveedor_credito` es el saldo (security invoker). Declarar no marca la compra `completada`: pone `cierre_credito` y un disparador impide otra recepción, porque `completada` exige pendiente 0. El pago `wallet_proveedor` no mueve el fondo. La reserva y el pago, con la misma firma, descuentan lo ya cubierto por ese origen. El detalle de la compra muestra el saldo y deja declarar el faltante o usarlo. Prueba con rollback: compra de 1.000 con 400 recibidos → crédito 600; una recepción más se rechaza; la compra siguiente de 600 queda pagada y el saldo en 0. Verify 7/7. Las `fdi_*` siguen vacías.
 - 2026-12-03 · Fase 0 cerrada en `newa`. `00_limpieza_newa.sql` copia todas las `fdi_*` a `fdi_bak_d14` y las vacía en una transacción; el rollback las restaura. Los triggers de usuario se apagan dentro de esa transacción porque `fn_fdi_aporte_validar` rechaza el DELETE. También se desligaron 11 costos de recepción y 5 huellas `fdi_idempotency_key`/`fdi_solicitud` (van en el respaldo). No se tocaron productos, inventario ni operaciones, ni el `precio_promedio` ya escrito. `verify/00_limpieza.sql` 16/16. Contrato: `test/devolucion_capital_limpieza_sql_contract_test.dart`.

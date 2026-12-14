@@ -179,7 +179,7 @@ class CombustibleService {
   static Future<Map<String, dynamic>> registrarMerma({
     required int idTienda,
     required int idProducto,
-    required String isotanque,
+    String? isotanque,
     required double cantidad,
     String motivo = motivoMermaCombustible,
     int? idOperacion,
@@ -187,14 +187,14 @@ class CombustibleService {
     required String idempotencyKey,
     String unidad = unidadCombustiblePorDefecto,
   }) {
-    final etiqueta = _isotanqueRequerido(isotanque);
+    final etiqueta = (isotanque ?? '').trim();
     return _rpcAccion(
       'fn_combustible_registrar_merma',
       'la merma',
       {
         'p_id_tienda': idTienda,
         'p_id_producto': idProducto,
-        'p_isotanque': etiqueta,
+        'p_isotanque': etiqueta.isEmpty ? null : _isotanqueRequerido(etiqueta),
         'p_cantidad': cantidad,
         'p_motivo': motivo,
         'p_id_operacion': idOperacion,

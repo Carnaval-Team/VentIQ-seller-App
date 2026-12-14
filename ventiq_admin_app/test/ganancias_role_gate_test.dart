@@ -1,8 +1,40 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ventiq_admin_app/services/permissions_service.dart';
 
 void main() {
+  group('exportación de inventario con precios', () {
+    test('costos y ganancias: Dueño y Auditor', () {
+      for (final rol in UserRole.values) {
+        expect(
+          PermissionsService.puedeExportarInventarioConCostosPara(rol),
+          rol == UserRole.dueno || rol == UserRole.auditor,
+          reason: '$rol',
+        );
+      }
+    });
+
+    test('precio de venta: Dueño, Gerente y Auditor', () {
+      for (final rol in UserRole.values) {
+        expect(
+          PermissionsService.puedeExportarInventarioConPrecioVentaPara(rol),
+          {UserRole.dueno, UserRole.gerente, UserRole.auditor}.contains(rol),
+          reason: '$rol',
+        );
+      }
+    });
+
+    test('el diálogo usa la regla de exportación, no canViewGanancias', () {
+      final src = File(
+        'lib/widgets/inventory_export_dialog.dart',
+      ).readAsStringSync();
+      expect(src, contains('puedeExportarInventarioConCostosPara(role)'));
+      expect(src, contains('puedeExportarInventarioConPrecioVentaPara(role)'));
+      expect(src, isNot(contains('canViewGanancias()')));
+    });
+  });
+
   test('Tiempo real: KPIs y tabla ocultan ganancia sin permiso', () {
     final src = File('lib/screens/sales_screen.dart').readAsStringSync();
     expect(src, contains('PermissionsService().canViewGanancias()'));

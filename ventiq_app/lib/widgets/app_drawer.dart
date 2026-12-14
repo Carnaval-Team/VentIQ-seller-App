@@ -876,7 +876,12 @@ class _AppDrawerState extends State<AppDrawer> {
 
           // Footer
           Container(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+            padding: EdgeInsets.fromLTRB(
+              18,
+              14,
+              18,
+              16 + MediaQuery.paddingOf(context).bottom,
+            ),
             decoration: const BoxDecoration(
               color: VentiqHomeTheme.card,
               border: Border(top: BorderSide(color: VentiqHomeTheme.border)),

@@ -389,7 +389,12 @@ class _AdminTurnosOfflineScreenState extends State<AdminTurnosOfflineScreen> {
           builder: (context, scrollController) {
             return ListView(
               controller: scrollController,
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                12,
+                20,
+                24 + MediaQuery.paddingOf(context).bottom,
+              ),
               children: [
                 Center(
                   child: Container(
