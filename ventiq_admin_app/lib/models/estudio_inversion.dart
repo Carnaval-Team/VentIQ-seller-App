@@ -109,16 +109,42 @@ TablaPresentaciones tablaPresentaciones(List<FilaPresentacion> filas) {
   ]);
 }
 
-/// [costoReal] es el costo de una unidad de la presentación (precio neto más
-/// adicionales), no el total de la línea. La meta es la cantidad pagada por
-/// ese unitario. Si `costo_real` vino en 0, se usa el precio unitario.
+/// Meta (monto a cubrir) de una línea de recepción.
+///
+/// [costoReal] es el costo **unitario** de la presentación. Idealmente ya
+/// trae los adicionales aterrizados (`precio + Σ adicionales/cantidad`).
+/// [costosAdicionalesUsd] es el importe **total** de
+/// `app_dat_recepcion_producto_costo` de esa línea (no revertidos).
+///
+/// Si `costo_real` todavía es solo la factura, se suman los adicionales.
+/// Si ya los incluye, no se vuelven a sumar.
 double metaDeRecepcion({
   required double costoReal,
   required double cantidadPagada,
   required double precioUnitarioUsd,
+  double costosAdicionalesUsd = 0,
 }) {
-  final unitario = costoReal > 0 ? costoReal : precioUnitarioUsd;
-  return cantidadPagada * unitario;
+  if (cantidadPagada <= 0) return 0;
+  final extras = costosAdicionalesUsd > 0 ? costosAdicionalesUsd : 0.0;
+  final factura = precioUnitarioUsd > 0 ? precioUnitarioUsd : 0.0;
+
+  if (costoReal > 0) {
+    if (extras > 0) {
+      final aterrizadoEsperado = factura + extras / cantidadPagada;
+      // costo_real ya aterrizado ≈ factura + extras/u
+      if ((costoReal - aterrizadoEsperado).abs() <= 0.05) {
+        return cantidadPagada * costoReal;
+      }
+      // costo_real ≈ solo factura → hay que sumar extras
+      if ((costoReal - factura).abs() <= 0.05) {
+        return cantidadPagada * costoReal + extras;
+      }
+      // Ambiguo: no doble-contar
+      return cantidadPagada * costoReal;
+    }
+    return cantidadPagada * costoReal;
+  }
+  return cantidadPagada * factura + extras;
 }
 
 /// CUP por 1 USD a partir del par de precios de referencia de esa fecha.

@@ -153,6 +153,42 @@ void main() {
       );
     });
 
+    test('costos adicionales entran en la meta si costo_real es solo factura', () {
+      expect(
+        metaDeRecepcion(
+          costoReal: 0.5,
+          cantidadPagada: 1000,
+          precioUnitarioUsd: 0.5,
+          costosAdicionalesUsd: 100,
+        ),
+        600,
+      );
+    });
+
+    test('no dobla adicionales cuando costo_real ya está aterrizado', () {
+      expect(
+        metaDeRecepcion(
+          costoReal: 0.6,
+          cantidadPagada: 1000,
+          precioUnitarioUsd: 0.5,
+          costosAdicionalesUsd: 100,
+        ),
+        600,
+      );
+    });
+
+    test('sin costo_real: factura más adicionales', () {
+      expect(
+        metaDeRecepcion(
+          costoReal: 0,
+          cantidadPagada: 1000,
+          precioUnitarioUsd: 0.5,
+          costosAdicionalesUsd: 100,
+        ),
+        600,
+      );
+    });
+
     test('el id guardado es el de la fila y la base con cantidad 24 no multiplica', () {
       const base = FilaPresentacion(
         idFila: 8,

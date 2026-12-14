@@ -13,6 +13,7 @@ import '../services/user_preferences_service.dart';
 import '../utils/combustible_acciones.dart';
 import '../utils/formato_combustible.dart';
 import 'combustible/combustible_mermar_dialog.dart';
+import 'fdi_participacion_producto_dialog.dart';
 import 'linea_recuperacion_inversion.dart';
 
 /// Isotanques de un combustible en el detalle del producto.
@@ -524,32 +525,10 @@ class _Tanque extends StatelessWidget {
                     ),
                   ),
                   children: [
-                    for (final inv in inversores)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${inv['nombre'] ?? ''} · '
-                                '${((inv['unidades'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} u',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '${((inv['pct_linea'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} %',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    BarraParticipacionInversores(
+                      filas: inversores,
+                      clavePct: 'pct_linea',
+                    ),
                   ],
                 ),
               ),

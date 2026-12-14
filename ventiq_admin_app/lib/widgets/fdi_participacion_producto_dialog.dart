@@ -153,7 +153,6 @@ class _FdiParticipacionProductoDialogState
       for (final e in eqs)
         '${(e as Map)['monto']} ${e['moneda']}',
     ].join(' · ');
-    final unidades = (fila['unidades'] as num?)?.toDouble() ?? 0;
     final pct = (fila['pct_stock'] as num?)?.toDouble() ?? 0;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -161,7 +160,7 @@ class _FdiParticipacionProductoDialogState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${fila['nombre'] ?? ''} · ${unidades.toStringAsFixed(2)} · ${pct.toStringAsFixed(2)} %',
+            '${fila['nombre'] ?? ''} · ${pct.toStringAsFixed(2)} %',
             style: const TextStyle(
               fontWeight: FontWeight.w600,
               color: AppColors.textPrimary,
@@ -188,7 +187,8 @@ class _FdiParticipacionProductoDialogState
           Text('$titulo · quedan ${restante.toStringAsFixed(2)}'),
           for (final raw in duenos)
             Text(
-              '  ${(raw as Map)['nombre'] ?? ''} · ${raw['unidades']} · ${raw['pct_linea']} %',
+              '  ${(raw as Map)['nombre'] ?? ''} · '
+              '${((raw['pct_linea'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} %',
               style: const TextStyle(color: AppColors.textSecondary),
             ),
         ],
@@ -253,17 +253,6 @@ class _ParticipacionInversoresDetalleState
     }
   }
 
-  static const _paleta = <Color>[
-    AppColors.primary,
-    Color(0xFF0E9F6E),
-    Color(0xFFD97706),
-    Color(0xFF7C3AED),
-    Color(0xFFDB2777),
-    Color(0xFF0284C7),
-  ];
-
-  Color _colorPara(int indice) => _paleta[indice % _paleta.length];
-
   Future<void> _abrirDialogoCompleto() async {
     final idTienda =
         widget.idTienda ?? await UserPreferencesService().getIdTienda();
@@ -324,37 +313,7 @@ class _ParticipacionInversoresDetalleState
               ),
             ],
             const SizedBox(height: 4),
-            _barraParticipacion(filasProducto),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              children: [
-                for (var i = 0; i < filasProducto.length; i++)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: _colorPara(i),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${filasProducto[i]['nombre'] ?? ''} '
-                        '${((filasProducto[i]['pct_stock'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)}%',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
+            BarraParticipacionInversores(filas: filasProducto),
             if (combustible && filasTanque.isNotEmpty) ...[
               const SizedBox(height: 4),
               Align(
@@ -437,45 +396,16 @@ class _ParticipacionInversoresDetalleState
               ),
             ],
             const SizedBox(height: 10),
-            _barraParticipacion(filasProducto),
+            BarraParticipacionInversores(
+              filas: filasProducto,
+              mostrarLeyenda: false,
+            ),
             const SizedBox(height: 12),
             for (var i = 0; i < filasProducto.length; i++) ...[
               if (i > 0) const SizedBox(height: 8),
-              _filaInversor(filasProducto[i], _colorPara(i)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _barraParticipacion(List<Map<String, dynamic>> filas) {
-    final segmentos = <({int flex, Color color})>[];
-    for (var i = 0; i < filas.length; i++) {
-      final pct = (filas[i]['pct_stock'] as num?)?.toDouble() ?? 0;
-      final flex = (pct * 100).round();
-      if (flex > 0) {
-        segmentos.add((flex: flex, color: _colorPara(i)));
-      }
-    }
-    if (segmentos.isEmpty) return const SizedBox.shrink();
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: SizedBox(
-        width: double.infinity,
-        height: 14,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < segmentos.length; i++) ...[
-              if (i > 0) const SizedBox(width: 2),
-              Expanded(
-                flex: segmentos[i].flex,
-                child: Container(
-                  height: 14,
-                  color: segmentos[i].color,
-                ),
+              _filaInversor(
+                filasProducto[i],
+                BarraParticipacionInversores.colorPara(i),
               ),
             ],
           ],
@@ -486,7 +416,6 @@ class _ParticipacionInversoresDetalleState
 
   Widget _filaInversor(Map<String, dynamic> fila, Color color) {
     final nombre = fila['nombre']?.toString() ?? '';
-    final unidades = (fila['unidades'] as num?)?.toDouble() ?? 0;
     final pct = (fila['pct_stock'] as num?)?.toDouble() ?? 0;
     final eqs = (fila['equivalentes'] as List?) ?? const [];
     final eqsCompra = (fila['equivalentes_compra'] as List?) ?? const [];
@@ -529,15 +458,14 @@ class _ParticipacionInversoresDetalleState
                   color: AppColors.textPrimary,
                 ),
               ),
-              Text(
-                montos.isEmpty
-                    ? '${unidades.toStringAsFixed(2)} u'
-                    : '${unidades.toStringAsFixed(2)} u · $montos',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
+              if (montos.isNotEmpty)
+                Text(
+                  montos,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
-              ),
               if (hayDesglose && detalleRx.isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(
@@ -570,6 +498,104 @@ class _ParticipacionInversoresDetalleState
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// Barra de colores + leyenda de % (mismo look que el listado de stock).
+class BarraParticipacionInversores extends StatelessWidget {
+  const BarraParticipacionInversores({
+    super.key,
+    required this.filas,
+    this.clavePct = 'pct_stock',
+    this.mostrarLeyenda = true,
+  });
+
+  final List<Map<String, dynamic>> filas;
+  final String clavePct;
+  final bool mostrarLeyenda;
+
+  static const paleta = <Color>[
+    AppColors.primary,
+    Color(0xFF0E9F6E),
+    Color(0xFFD97706),
+    Color(0xFF7C3AED),
+    Color(0xFFDB2777),
+    Color(0xFF0284C7),
+  ];
+
+  static Color colorPara(int indice) => paleta[indice % paleta.length];
+
+  @override
+  Widget build(BuildContext context) {
+    final segmentos = <({int flex, Color color})>[];
+    for (var i = 0; i < filas.length; i++) {
+      final pct = (filas[i][clavePct] as num?)?.toDouble() ?? 0;
+      final flex = (pct * 100).round();
+      if (flex > 0) {
+        segmentos.add((flex: flex, color: colorPara(i)));
+      }
+    }
+    if (segmentos.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            width: double.infinity,
+            height: 14,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < segmentos.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 2),
+                  Expanded(
+                    flex: segmentos[i].flex,
+                    child: Container(
+                      height: 14,
+                      color: segmentos[i].color,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (mostrarLeyenda) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            children: [
+              for (var i = 0; i < filas.length; i++)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: colorPara(i),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${filas[i]['nombre'] ?? ''} '
+                      '${((filas[i][clavePct] as num?)?.toDouble() ?? 0).toStringAsFixed(1)}%',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }

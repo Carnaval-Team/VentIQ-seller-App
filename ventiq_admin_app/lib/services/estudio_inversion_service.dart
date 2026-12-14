@@ -377,7 +377,7 @@ class EstudioInversionService {
         () => _supabase
             .from('app_dat_recepcion_productos')
             .select(
-              'id_producto, id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
+              'id, id_producto, id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
             )
             .inFilter('id_producto', lote)
             .order('id'),
@@ -387,13 +387,23 @@ class EstudioInversionService {
       lineas.map((linea) => (linea['id_operacion'] as num?)?.toInt()).whereType<int>(),
       idTienda,
     );
+    final extrasPorLinea = await _costosAdicionalesPorLinea(
+      lineas.map((linea) => (linea['id'] as num?)?.toInt()).whereType<int>(),
+    );
     final porProducto = <int, List<RecepcionInversion>>{};
     for (final linea in lineas) {
       final idOperacion = (linea['id_operacion'] as num?)?.toInt();
       if (!completadas.contains(idOperacion)) continue;
       final id = (linea['id_producto'] as num?)?.toInt();
       if (id == null) continue;
-      (porProducto[id] ??= []).add(_recepcion(linea, factores[id] ?? const TablaPresentaciones([])));
+      final idLinea = (linea['id'] as num?)?.toInt();
+      (porProducto[id] ??= []).add(
+        _recepcion(
+          linea,
+          factores[id] ?? const TablaPresentaciones([]),
+          costosAdicionalesUsd: extrasPorLinea[idLinea] ?? 0,
+        ),
+      );
     }
     return porProducto;
   }
@@ -565,7 +575,7 @@ class EstudioInversionService {
       () => _supabase
           .from('app_dat_recepcion_productos')
           .select(
-            'id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
+            'id, id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
           )
           .eq('id_producto', idProducto)
           .order('id'),
@@ -574,28 +584,63 @@ class EstudioInversionService {
       lineas.map((linea) => (linea['id_operacion'] as num?)?.toInt()).whereType<int>(),
       idTienda,
     );
+    final extrasPorLinea = await _costosAdicionalesPorLinea(
+      lineas.map((linea) => (linea['id'] as num?)?.toInt()).whereType<int>(),
+    );
 
     return [
       for (final linea in lineas)
         if (completadas.contains((linea['id_operacion'] as num?)?.toInt()))
-          _recepcion(linea, factores),
+          _recepcion(
+            linea,
+            factores,
+            costosAdicionalesUsd:
+                extrasPorLinea[(linea['id'] as num?)?.toInt()] ?? 0,
+          ),
     ];
   }
 
-  RecepcionInversion _recepcion(Map<String, dynamic> linea, TablaPresentaciones factores) {
+  /// Totales USD de costos adicionales activos por línea de recepción.
+  Future<Map<int, double>> _costosAdicionalesPorLinea(Iterable<int> idsLinea) async {
+    final ids = idsLinea.toSet().toList();
+    if (ids.isEmpty) return const {};
+    final filas = await _porLotes<Map<String, dynamic>>(ids, (lote) {
+      return _paginaDonde(
+        () => _supabase
+            .from('app_dat_recepcion_producto_costo')
+            .select('id_recepcion_producto, monto_usd')
+            .inFilter('id_recepcion_producto', lote)
+            .isFilter('revertido_at', null)
+            .order('id'),
+      );
+    });
+    final porLinea = <int, double>{};
+    for (final fila in filas) {
+      final id = (fila['id_recepcion_producto'] as num?)?.toInt();
+      if (id == null) continue;
+      porLinea[id] = (porLinea[id] ?? 0) + (_numero(fila['monto_usd']) ?? 0);
+    }
+    return porLinea;
+  }
+
+  RecepcionInversion _recepcion(
+    Map<String, dynamic> linea,
+    TablaPresentaciones factores, {
+    double costosAdicionalesUsd = 0,
+  }) {
     final cantidad = _numero(linea['cantidad']) ?? 0;
     final bonificacion = _numero(linea['bonificacion_cantidad']) ?? 0;
     final presentacion = (linea['id_presentacion'] as num?)?.toInt();
     final unidades = _unidades(presentacion, cantidad + bonificacion, factores);
-    final unitario = (_numero(linea['costo_real']) ?? 0) > 0
-        ? _numero(linea['costo_real'])!
-        : (_numero(linea['precio_unitario']) ?? 0);
     final total = metaDeRecepcion(
       costoReal: _numero(linea['costo_real']) ?? 0,
       cantidadPagada: cantidad,
       precioUnitarioUsd: _numero(linea['precio_unitario']) ?? 0,
+      costosAdicionalesUsd: costosAdicionalesUsd,
     );
-    final unitarioBase = unidades != null && unidades > 0 ? total / unidades : unitario;
+    final unitarioBase = unidades != null && unidades > 0
+        ? total / unidades
+        : (cantidad > 0 ? total / cantidad : 0.0);
     return RecepcionInversion(
       fecha: DateTime.parse(linea['created_at'].toString()).toLocal(),
       unidadesBase: unidades ?? 0,
@@ -679,7 +724,7 @@ class EstudioInversionService {
       () => _supabase
           .from('app_dat_recepcion_productos')
           .select(
-            'id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
+            'id, id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
           )
           .eq('id_producto', idProducto)
           .order('id'),
@@ -688,11 +733,19 @@ class EstudioInversionService {
       lineas.map((linea) => (linea['id_operacion'] as num?)?.toInt()).whereType<int>(),
       idTienda,
     );
+    final extrasPorLinea = await _costosAdicionalesPorLinea(
+      lineas.map((linea) => (linea['id'] as num?)?.toInt()).whereType<int>(),
+    );
     final aportes = <AporteRecepcion>[];
     for (final linea in lineas) {
       final id = (linea['id_operacion'] as num?)?.toInt();
       if (id == null || !completadas.contains(id)) continue;
-      final recepcion = _recepcion(linea, factores);
+      final idLinea = (linea['id'] as num?)?.toInt();
+      final recepcion = _recepcion(
+        linea,
+        factores,
+        costosAdicionalesUsd: extrasPorLinea[idLinea] ?? 0,
+      );
       aportes.add(
         AporteRecepcion(
           idOperacion: id,
