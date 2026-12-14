@@ -8,6 +8,7 @@
 // `aplicarListaAProducto` es idempotente con una lista ya resuelta, el precio
 // general se quedaba hasta la venta.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ventiq_app/models/home_catalogo.dart';
 import 'package:ventiq_app/models/product.dart';
 import 'package:ventiq_app/services/product_detail_service.dart';
 
@@ -183,6 +184,39 @@ void main() {
       expect(variante.precio, 2125);
       expect(variante.precioUsd, 2.5);
       expect(variante.origenPrecio, 'lista');
+    });
+  });
+
+  // Tercera ruta que pintaba el general: la tarjeta del Home y su drawer, que
+  // salen de `get_productos_by_categoria_tpv_search_meta_v4` y se mapean a
+  // `HomeProducto` (no a `Product`).
+  group('HomeProducto.fromJson con origen lista', () {
+    test('usa el CUP de la lista', () {
+      final p = HomeProducto.fromJson({
+        'id_producto': 167,
+        'denominacion': 'Gasolina',
+        'precio_venta': 2550,
+        'precio_lista_cup': 2125,
+        'origen_precio': 'lista',
+        'stock_disponible': 10,
+        'tiene_stock': true,
+      });
+
+      expect(p.precio, 2125);
+      expect(p.nombre, 'Gasolina');
+    });
+
+    test('sin lista manda el precio general', () {
+      final p = HomeProducto.fromJson({
+        'id_producto': 167,
+        'denominacion': 'Gasolina',
+        'precio_venta': 2550,
+        'origen_precio': 'general',
+        'stock_disponible': 10,
+        'tiene_stock': true,
+      });
+
+      expect(p.precio, 2550);
     });
   });
 }

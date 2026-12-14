@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/home_catalogo.dart';
+import '../utils/rpc_disponible.dart';
 import 'elaborated_availability_service.dart';
 import 'home_offline_mapper.dart';
 import 'offline_database_service.dart';
@@ -274,16 +275,35 @@ class HomeCatalogService implements HomeCatalogoGateway {
       final List<List<HomeProducto>> partes = await Future.wait(
         categorias.map((int? idCategoria) async {
           final List<dynamic> filas = await withNetworkRetry(
-            () => _supabase.rpc(
-              'get_productos_by_categoria_tpv_search_meta_v3',
-              params: <String, dynamic>{
-                'id_categoria_param': idCategoria,
-                'id_tienda_param': contexto.idTienda,
-                'id_tpv_param': contexto.idTpv,
-                'text_search': busqueda,
-                'solo_disponibles_param': soloDisponibles,
-              },
-            ),
+            () async {
+              // F2: la v4 resuelve el precio del TPV en el servidor (la tarjeta
+              // del Home/drawer pintaba el general). Si la v4 no existe, v3.
+              try {
+                return await _supabase.rpc(
+                  'get_productos_by_categoria_tpv_search_meta_v4',
+                  params: <String, dynamic>{
+                    'id_categoria_param': idCategoria,
+                    'id_tienda_param': contexto.idTienda,
+                    'id_tpv_param': contexto.idTpv,
+                    'text_search': busqueda,
+                    'solo_disponibles_param': soloDisponibles,
+                  },
+                );
+              } catch (e) {
+                if (!esRpcNoDisponible(e)) rethrow;
+                debugPrint('⚠️ Home: catálogo v4 no disponible ($e). Uso v3.');
+                return await _supabase.rpc(
+                  'get_productos_by_categoria_tpv_search_meta_v3',
+                  params: <String, dynamic>{
+                    'id_categoria_param': idCategoria,
+                    'id_tienda_param': contexto.idTienda,
+                    'id_tpv_param': contexto.idTpv,
+                    'text_search': busqueda,
+                    'solo_disponibles_param': soloDisponibles,
+                  },
+                );
+              }
+            },
             description: 'Cargar productos',
           );
 

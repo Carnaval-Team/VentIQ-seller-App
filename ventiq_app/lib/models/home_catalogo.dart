@@ -388,6 +388,13 @@ class HomeProducto {
         (json['metadata'] as Map?)?.cast<String, dynamic>() ??
         const <String, dynamic>{};
 
+    // D5: si la RPC trae el precio de la lista del TPV, la tarjeta muestra ese.
+    // `precio_venta` sigue siendo el general y queda como referencia de la
+    // ficha; antes el drawer y el Home pintaban siempre el general.
+    final cupLista = _decimal(json['precio_lista_cup'] ?? json['precio_cup']);
+    final usaLista =
+        json['origen_precio']?.toString() == 'lista' && cupLista > 0;
+
     return HomeProducto(
       id: _entero(json['id_producto'] ?? json['id']),
       nombre:
@@ -395,7 +402,7 @@ class HomeProducto {
       sku: _texto(json['sku']),
       descripcion: _texto(json['descripcion']),
       imagen: _texto(json['imagen']),
-      precio: _decimal(json['precio_venta']),
+      precio: usaLista ? cupLista : _decimal(json['precio_venta']),
       stock: _decimal(json['stock_disponible']),
       tieneStock: json['tiene_stock'] == true,
       esElaborado: meta['es_elaborado'] == true,
