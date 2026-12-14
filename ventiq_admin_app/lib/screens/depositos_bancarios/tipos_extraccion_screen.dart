@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../config/app_colors.dart';
 import '../../models/depositos_bancarios.dart';
 import '../../services/depositos_bancarios_service.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class TiposExtraccionScreen extends StatefulWidget {
   const TiposExtraccionScreen({super.key});
@@ -352,10 +354,12 @@ class _TiposExtraccionScreenState extends State<TiposExtraccionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Tipos de Extracción'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           if (_tipos.isEmpty)
             TextButton.icon(
               onPressed: _inicializarEstandar,
@@ -372,6 +376,7 @@ class _TiposExtraccionScreenState extends State<TiposExtraccionScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body:
           _isLoading
               ? const Center(

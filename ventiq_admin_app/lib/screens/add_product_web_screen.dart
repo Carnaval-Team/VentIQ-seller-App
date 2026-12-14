@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../widgets/admin_drawer.dart';
 import 'add_product_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 /// Alta de producto optimizada para la vista web de escritorio.
 ///
@@ -18,6 +19,7 @@ class AddProductWebScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Nuevo producto',
           style: TextStyle(
@@ -32,6 +34,7 @@ class AddProductWebScreen extends StatelessWidget {
         scrolledUnderElevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           Builder(
             builder:
                 (context) => IconButton(

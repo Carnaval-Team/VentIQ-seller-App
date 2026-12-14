@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../widgets/admin_drawer.dart';
 import '../widgets/admin_bottom_navigation.dart';
@@ -133,7 +133,7 @@ class _CustomersScreenState extends State<CustomersScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+title: const Text(
           'CRM Clientes',
           style: TextStyle(
             color: Colors.white,
@@ -146,6 +146,7 @@ class _CustomersScreenState extends State<CustomersScreen>
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           if (_canManageCustomers)
             IconButton(
               icon: const Icon(Icons.add, color: Colors.white),

@@ -12,6 +12,8 @@ import '../widgets/location_selector_widget.dart';
 import '../services/product_search_service.dart';
 import '../utils/combustible_acciones.dart';
 import '../utils/presentation_converter.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class InventoryExtractionScreen extends StatefulWidget {
   const InventoryExtractionScreen({super.key});
@@ -1072,6 +1074,8 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text(
           'Extracción de Productos',
           style: TextStyle(
@@ -1085,6 +1089,7 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.background),
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Form(

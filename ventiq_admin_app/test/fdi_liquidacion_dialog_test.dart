@@ -7,7 +7,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:ventiq_admin_app/services/sales_service.dart';
-import 'package:ventiq_admin_app/widgets/fdi_liquidacion_dialog.dart';
+import 'package:ventiq_admin_app/screens/fondo_inversion/fdi_liquidacion_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -170,24 +170,13 @@ void main() {
   }) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showDialog<bool>(
-                context: context,
-                builder: (_) => FdiLiquidacionDialog(
-                  desde: DateTime(2026, 11, 1),
-                  hasta: DateTime(2026, 11, 7),
-                  totalesPorMoneda: totales,
-                ),
-              ),
-              child: const Text('Abrir'),
-            ),
-          ),
+        home: FdiLiquidacionScreen(
+          desde: DateTime(2026, 11, 1),
+          hasta: DateTime(2026, 11, 7),
+          totalesPorMoneda: totales,
         ),
       ),
     );
-    await tester.tap(find.text('Abrir'));
     await tester.pumpAndSettle();
   }
 

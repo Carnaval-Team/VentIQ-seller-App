@@ -43,9 +43,9 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
   final _pendientes = PendientesService();
   final _fondo = FondoInversionService();
 
-  /// Secciones que participan de la entrada escalonada: cuatro KPI y cuatro
+  /// Secciones que participan de la entrada escalonada: cinco KPI y cuatro
   /// bloques (los tres gráficos y los pendientes).
-  static const int _seccionesReveladas = 8;
+  static const int _seccionesReveladas = 9;
 
   bool _cargando = true;
 
@@ -309,6 +309,23 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
 
   // ── Acciones rápidas ────────────────────────────────────────────────────
 
+  Future<void> _abrirLiquidacion() async {
+    final result = await Navigator.pushNamed(
+      context,
+      '/fondo-inversion/liquidacion',
+      arguments: const {'mostrarSelectorFechas': true},
+    );
+    if (result == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Liquidación creada correctamente'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+      _cargar();
+    }
+  }
+
   Widget _accionesRapidas(bool compact) {
     final acciones = <_AccionRapida>[
       const _AccionRapida(
@@ -486,12 +503,23 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
         error: errorLiquidaciones,
         onReintentar: _cargar,
       ),
+      ResumenKpiCard(
+        label: 'Liquidación',
+        value: 'Crear',
+        subtitle: 'Reparto de ventas del período',
+        icon: Icons.account_balance_wallet_outlined,
+        accent: AppColors.primaryDark,
+        compact: compact,
+        onTap: _abrirLiquidacion,
+      ),
     ];
 
     return LayoutBuilder(
       builder: (context, cc) {
         const gap = 12.0;
-        final columnas = cc.maxWidth >= 860 ? 4 : (cc.maxWidth >= 520 ? 2 : 1);
+        final columnas = cc.maxWidth >= 1100
+            ? 5
+            : (cc.maxWidth >= 860 ? 3 : (cc.maxWidth >= 520 ? 2 : 1));
         final ancho = (cc.maxWidth - gap * (columnas - 1)) / columnas;
         return Wrap(
           spacing: gap,
@@ -547,9 +575,9 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           ? 'Por estado de compra'
           : 'Por estado de compra · $monedaEstados',
       compact: compact,
-      // 4..7: después de los cuatro KPI. El tope de `MotionTokens.staggerCap`
+      // 5..8: después de los cinco KPI. El tope de `MotionTokens.staggerCap`
       // hace que las tres últimas secciones entren casi a la vez.
-      revealIndex: 4,
+      revealIndex: 5,
       child: _errores['compras'] != null
           ? ResumenEstado(
               texto: _errores['compras']!,
@@ -569,7 +597,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           ? 'Saldos del fondo'
           : 'Saldos del fondo · $monedaSaldo',
       compact: compact,
-      revealIndex: 5,
+      revealIndex: 6,
       child: _errores['caja'] != null
           ? ResumenEstado(texto: _errores['caja']!, onReintentar: _cargar)
           : _cargando && _caja == null
@@ -588,7 +616,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           : 'Entradas ${cifraMoneda(totalFlujo.entradas)} · '
                 'salidas ${cifraMoneda(totalFlujo.salidas)} · $monedaFlujo',
       compact: compact,
-      revealIndex: 6,
+      revealIndex: 7,
       child: _errores['movimientos'] != null
           ? ResumenEstado(
               texto: _errores['movimientos']!,
@@ -653,7 +681,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       titulo: 'Pendientes más antiguos',
       subtitulo: 'Lo pedido que lleva más días sin movimiento',
       compact: compact,
-      revealIndex: 7,
+      revealIndex: 8,
       accion: _panel == null || filas.isEmpty
           ? null
           : TextButton(

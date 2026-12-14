@@ -7,6 +7,8 @@ import '../widgets/tpv_managements/caja_turnos.dart';
 import '../widgets/tpv_managements/asignate_vendor.dart';
 import '../services/tpv_service.dart';
 import '../utils/navigation_guard.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Pantalla principal de gestión de TPVs y Vendedores
 /// Responsabilidad: Coordinar tabs, búsqueda y navegación
@@ -63,6 +65,8 @@ class _TpvManagementScreenState extends State<TpvManagementScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Gestión de TPVs'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
@@ -79,6 +83,7 @@ class _TpvManagementScreenState extends State<TpvManagementScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           _buildSearchBar(),

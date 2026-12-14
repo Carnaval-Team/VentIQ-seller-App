@@ -52,6 +52,8 @@ import '../widgets/asignar_lote_dialog.dart';
 import '../widgets/product_costos_adicionales_section.dart';
 
 import 'package:flutter/foundation.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ProductDetailScreen extends StatefulWidget {
   final Product product;
@@ -506,6 +508,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       backgroundColor: Colors.grey[50],
 
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(
           'Detalles del Producto',
 
@@ -523,6 +526,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         iconTheme: IconThemeData(color: Colors.grey[800]),
 
         actions: [
+          const EndDrawerButton(),
           if (_product.imageUrl.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.download),
@@ -649,6 +653,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
 
       body: _isLoadingPricingData
           ? Center(

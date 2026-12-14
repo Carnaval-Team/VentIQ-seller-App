@@ -26,6 +26,8 @@ import '../services/currency_service.dart';
 import '../services/financial_service.dart';
 import '../utils/recepcion_combustible.dart';
 import 'compras/compras_widgets.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class InventoryReceptionScreen extends StatefulWidget {
   const InventoryReceptionScreen({super.key});
@@ -1632,6 +1634,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Recepción de Inventario',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
@@ -1640,6 +1643,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
         iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.auto_awesome),
             tooltip: 'Asistente IA',
@@ -1647,6 +1651,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: Form(
         key: _formKey,
         child: Column(

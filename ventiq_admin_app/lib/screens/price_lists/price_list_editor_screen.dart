@@ -11,6 +11,8 @@ import '../../utils/navigation_guard.dart';
 import '../../utils/price_list_calculos.dart';
 import '../../widgets/price_lists/price_list_ui.dart';
 import 'price_list_import_screen.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 /// Editor de una lista de precios (plan §4.1.1).
 ///
@@ -169,7 +171,8 @@ class _PriceListEditorScreenState extends State<PriceListEditorScreen> {
         child: Scaffold(
           backgroundColor: AppColors.background,
           appBar: AppBar(
-            title: Column(
+        leading: const AdminBackButton(color: Colors.white),
+        title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -191,6 +194,7 @@ class _PriceListEditorScreenState extends State<PriceListEditorScreen> {
               ],
             ),
             actions: [
+          const EndDrawerButton(),
               IconButton(
                 tooltip: 'Exportar a Excel',
                 onPressed: _exportar,

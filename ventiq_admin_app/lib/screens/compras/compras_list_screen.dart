@@ -12,6 +12,7 @@ import '../../widgets/admin_drawer.dart';
 import 'compra_detail_screen.dart';
 import 'compra_form_screen.dart';
 import 'compras_widgets.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 /// Listado del módulo Compras (`fn_fdi_compra_listar`).
 class ComprasListScreen extends StatefulWidget {
@@ -258,6 +259,7 @@ class _ComprasListScreenState extends State<ComprasListScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Compras',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),

@@ -15,6 +15,7 @@ import '../widgets/product_barcode_dialog.dart';
 import '../widgets/product_image_dialog.dart';
 import 'product_detail_screen.dart';
 import 'product_detail_web_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 /// Listado de productos optimizado para la vista web de escritorio.
 ///
@@ -251,6 +252,7 @@ class _ProductsWebScreenState extends State<ProductsWebScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Gestión de Productos',
           style: TextStyle(
@@ -265,6 +267,7 @@ class _ProductsWebScreenState extends State<ProductsWebScreen> {
         scrolledUnderElevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadProducts,

@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+﻿import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -235,7 +235,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       child: Scaffold(
         backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Column(
+title: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
@@ -288,6 +288,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               )
             : null,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.price_change_outlined, color: Colors.white),
             onPressed: () => Navigator.pushNamed(context, '/precios-productos'),

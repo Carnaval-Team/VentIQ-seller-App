@@ -8,6 +8,8 @@ import 'operaciones_venta_consignacion_screen.dart';
 import 'productos_zona_destino_screen.dart';
 import '../utils/navigation_guard.dart';
 import '../services/currency_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class DetalleContratoConsignacionScreen extends StatefulWidget {
   final Map<String, dynamic> contrato;
@@ -174,10 +176,13 @@ class _DetalleContratoConsignacionScreenState
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Detalle del Contrato'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body:
           _isLoading
               ? const Center(child: CircularProgressIndicator())

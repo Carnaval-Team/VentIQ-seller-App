@@ -4,6 +4,8 @@ import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/expense_category_tree_widget.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class FinancialExpensesScreen extends StatefulWidget {
   const FinancialExpensesScreen({super.key});
@@ -265,10 +267,12 @@ class _FinancialExpensesScreenState extends State<FinancialExpensesScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Gestión de Gastos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadDataForCurrentTab,
@@ -288,6 +292,7 @@ class _FinancialExpensesScreenState extends State<FinancialExpensesScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: TabBarView(
         controller: _tabController,
         children: [

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../widgets/admin_drawer.dart';
 import '../widgets/admin_bottom_navigation.dart';
@@ -246,7 +246,7 @@ class _WorkersScreenState extends State<WorkersScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+title: const Text(
           'Gestión de Personal',
           style: TextStyle(
             color: Colors.white,
@@ -259,6 +259,7 @@ class _WorkersScreenState extends State<WorkersScreen>
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           FutureBuilder<bool>(
             future: NavigationGuard.canPerformAction('worker.create'),
             builder: (context, snapshot) {

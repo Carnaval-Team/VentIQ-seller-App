@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../services/consignacion_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ConsignacionesConsignataiaScreen extends StatefulWidget {
   final int idTienda;
@@ -51,10 +53,13 @@ class _ConsignacionesConsignataiaScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Consignaciones Recibidas'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/financial_service.dart';
 import '../widgets/profit_gate.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ProfitMarginsManagementScreen extends StatefulWidget {
   const ProfitMarginsManagementScreen({Key? key}) : super(key: key);
@@ -76,10 +78,13 @@ class _ProfitMarginsManagementScreenState extends State<ProfitMarginsManagementS
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Márgenes Comerciales'),
         backgroundColor: Colors.red[800],
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: ProfitGate(
         title: 'Márgenes comerciales restringidos',
         child: _isLoading

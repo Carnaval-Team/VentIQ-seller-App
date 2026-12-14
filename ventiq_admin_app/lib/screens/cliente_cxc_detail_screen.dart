@@ -5,6 +5,8 @@ import '../models/payment_method.dart';
 import '../services/cxc_service.dart';
 import '../services/payment_method_service.dart';
 import '../utils/navigation_guard.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ClienteCxcDetailScreen extends StatefulWidget {
   final int idCliente;
@@ -131,6 +133,7 @@ class _ClienteCxcDetailScreenState extends State<ClienteCxcDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(
           widget.nombreCliente,
           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
@@ -138,6 +141,7 @@ class _ClienteCxcDetailScreenState extends State<ClienteCxcDetailScreen> {
         backgroundColor: AppColors.primary,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           if (_canBlock)
             IconButton(
               icon: Icon(
@@ -151,6 +155,7 @@ class _ClienteCxcDetailScreenState extends State<ClienteCxcDetailScreen> {
             ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

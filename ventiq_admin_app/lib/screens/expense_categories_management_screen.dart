@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/financial_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ExpenseCategoriesManagementScreen extends StatefulWidget {
   const ExpenseCategoriesManagementScreen({Key? key}) : super(key: key);
@@ -44,7 +46,9 @@ class _ExpenseCategoriesManagementScreenState extends State<ExpenseCategoriesMan
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Categorías de Gastos'),
+        leading: const AdminBackButton(color: Colors.white),
+          actions: const [EndDrawerButton()],
+        title: const Text('Categorías de Gastos'),
           backgroundColor: Colors.green[800],
           foregroundColor: Colors.white,
           bottom: const TabBar(

@@ -18,6 +18,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/web_download_stub.dart'
     if (dart.library.html) '../services/web_download_web.dart'
     as web_download;
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ProductMovementsScreen extends StatefulWidget {
   final Product product;
@@ -460,10 +462,12 @@ class _ProductMovementsScreenState extends State<ProductMovementsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text('Movimientos - ${_product.denominacion}'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           // Botón filtros con badge si hay filtros activos
           Stack(
             clipBehavior: Clip.none,
@@ -535,6 +539,7 @@ class _ProductMovementsScreenState extends State<ProductMovementsScreen> {
             ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Column(
@@ -2245,7 +2250,7 @@ class _ProductMovementsScreenState extends State<ProductMovementsScreen> {
               return Scaffold(
                 backgroundColor: Colors.white,
                 appBar: AppBar(
-                  backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
                   title: Text(
                     ok

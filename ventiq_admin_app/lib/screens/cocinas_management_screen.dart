@@ -8,6 +8,7 @@ import '../widgets/cocinas/cocina_form_dialog.dart';
 import '../widgets/cocinas/cocinas_list_widget.dart';
 import '../widgets/cocinas/cocinas_platos_widget.dart';
 import '../widgets/cocinas/cocinas_categorias_widget.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 /// Pantalla de gestión de cocinas (Fase 1 del plan restaurante/cocina).
 ///
@@ -117,6 +118,8 @@ class _CocinasManagementScreenState extends State<CocinasManagementScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Cocinas'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/restaurant_service.dart';
 import '../models/restaurant_models.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class UnitsManagementScreen extends StatefulWidget {
   const UnitsManagementScreen({Key? key}) : super(key: key);
@@ -99,6 +101,8 @@ class _UnitsManagementScreenState extends State<UnitsManagementScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Gestión de Unidades de Medida'),
         backgroundColor: Colors.orange[800],
         foregroundColor: Colors.white,
@@ -119,6 +123,7 @@ class _UnitsManagementScreenState extends State<UnitsManagementScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: TabBarView(
         controller: _tabController,
         children: [

@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config/app_colors.dart';
 import '../services/image_picker_service.dart';
 import '../services/store_data_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class StoreDetailScreen extends StatefulWidget {
   final int storeId;
@@ -234,9 +236,11 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
     if (_isLoading) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Detalle de Tienda'),
+        leading: const AdminBackButton(color: Colors.white),
+        title: const Text('Detalle de Tienda'),
           backgroundColor: AppColors.primary,
         ),
+      endDrawer: const AdminDrawer(),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -272,6 +276,7 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
         backgroundColor: AppColors.primary,
         elevation: 0,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             tooltip: 'Cambiar imagen',
             onPressed: _isUpdatingImage ? null : _changeStoreImage,

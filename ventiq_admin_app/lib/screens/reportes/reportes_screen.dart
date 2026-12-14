@@ -21,6 +21,7 @@ import 'reportes_seccion_compras.dart';
 import 'reportes_seccion_conciliacion.dart';
 import 'reportes_seccion_movimientos.dart';
 import 'reportes_widgets.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 /// Ventana de fechas elegida en la cabecera.
 enum _ModoFecha { ultimos30, esteMes, personalizado }
@@ -322,6 +323,7 @@ class _ReportesScreenState extends State<ReportesScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Reportes',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),

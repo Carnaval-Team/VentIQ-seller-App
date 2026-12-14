@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import '../services/liquidacion_service.dart';
 import '../services/consignacion_movimientos_service.dart';
 import '../widgets/crear_liquidacion_dialog.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Pantalla para listar y gestionar liquidaciones de un contrato
 /// Funciona para ambos roles: consignatario y consignador
@@ -406,6 +408,7 @@ class _LiquidacionesListScreenState extends State<LiquidacionesListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -419,6 +422,7 @@ class _LiquidacionesListScreenState extends State<LiquidacionesListScreen> {
           ],
         ),
         actions: [
+          const EndDrawerButton(),
           // Filtro por estado
           PopupMenuButton<int?>(
             icon: const Icon(Icons.filter_list),
@@ -484,6 +488,7 @@ class _LiquidacionesListScreenState extends State<LiquidacionesListScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Column(

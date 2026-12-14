@@ -10,6 +10,7 @@ import '../widgets/fdi_inversores_section.dart';
 import '../widgets/fdi_liquidacion_detalle_dialog.dart';
 import 'compras/compras_widgets.dart';
 import 'fondo_inversion/fondo_resumen_tab.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 /// Vista principal del Fondo de Inversión (solo gerente).
 /// Tabs: Resumen · Saldos · Movimientos · Liquidaciones · Transferencias ·
@@ -136,12 +137,14 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Fondo de Inversión',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
         ),
         backgroundColor: AppColors.primary,
         iconTheme: const IconThemeData(color: Colors.white),
+        actions: const [EndDrawerButton()],
         bottom: TabBar(
           controller: _tabs,
           isScrollable: true,
@@ -630,6 +633,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
               ),
             ),
             actions: [
+          const EndDrawerButton(),
               TextButton(
                 onPressed: guardando ? null : () => Navigator.pop(ctx, false),
                 child: const Text('Cancelar'),

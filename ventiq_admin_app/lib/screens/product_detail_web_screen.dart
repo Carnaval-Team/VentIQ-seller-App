@@ -25,6 +25,8 @@ import '../widgets/product_costos_adicionales_section.dart';
 import '../widgets/product_image_dialog.dart';
 import 'add_product_screen.dart';
 import 'product_movements_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Detalle de producto para la vista web de escritorio.
 ///
@@ -484,6 +486,7 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Detalle del producto',
           style: TextStyle(
@@ -498,6 +501,7 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
         scrolledUnderElevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.pie_chart_outline, color: Colors.white),
             onPressed: _verParticipacion,
@@ -510,6 +514,7 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: DefaultTabController(
         length: 4,
         child: Column(

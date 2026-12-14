@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../config/app_colors.dart';
 import '../../models/depositos_bancarios.dart';
 import '../../services/depositos_bancarios_service.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class BancosScreen extends StatefulWidget {
   const BancosScreen({super.key});
@@ -233,10 +235,12 @@ class _BancosScreenState extends State<BancosScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Bancos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
@@ -245,6 +249,7 @@ class _BancosScreenState extends State<BancosScreen> {
         backgroundColor: AppColors.primary,
         child: const Icon(Icons.add, color: Colors.white),
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _bancos.isEmpty

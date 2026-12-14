@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../services/financial_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class FinancialActivityHistoryScreen extends StatefulWidget {
   const FinancialActivityHistoryScreen({super.key});
@@ -105,10 +107,13 @@ class _FinancialActivityHistoryScreenState extends State<FinancialActivityHistor
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Historial de Actividades'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           _buildFilterSection(),

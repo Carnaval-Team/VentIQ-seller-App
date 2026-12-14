@@ -11,6 +11,8 @@ import 'financial_configuration_screen.dart';
 import 'financial_expenses_screen.dart';
 import 'financial_activity_history_screen.dart';
 import 'cost_assignments_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class FinancialScreen extends StatefulWidget {
   const FinancialScreen({super.key});
@@ -141,10 +143,12 @@ class _FinancialScreenState extends State<FinancialScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Módulo Financiero'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _isLoading ? null : _loadData,
@@ -155,6 +159,7 @@ class _FinancialScreenState extends State<FinancialScreen>
           const SizedBox(width: 8),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body:
           _isLoading
               ? _buildLoadingOverlay()

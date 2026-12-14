@@ -14,6 +14,8 @@ import '../services/inventory_service.dart';
 import '../services/web_download_stub.dart'
     if (dart.library.html) '../services/web_download_web.dart'
     as web_download;
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class InventoryIPVReportScreen extends StatefulWidget {
   const InventoryIPVReportScreen({super.key});
@@ -627,10 +629,12 @@ class _InventoryIPVReportScreenState extends State<InventoryIPVReportScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Reporte IPV'),
         backgroundColor: AppColors.primary,
         elevation: 0,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.tune),
             onPressed: _showFilterBottomSheet,
@@ -641,6 +645,7 @@ class _InventoryIPVReportScreenState extends State<InventoryIPVReportScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(
               child: CircularProgressIndicator(color: AppColors.primary),

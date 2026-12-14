@@ -11,6 +11,8 @@ import '../services/store_selector_service.dart';
 import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Análisis de marketing.
 ///
@@ -154,14 +156,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Análisis'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: const [
+          const EndDrawerButton(),
           AppBarStoreSelectorWidget(),
           MarketingMenuWidget(),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: RefreshIndicator(
         onRefresh: _cargar,
         child: SingleChildScrollView(

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../config/app_colors.dart';
 import '../widgets/motion/motion.dart';
@@ -6,6 +6,7 @@ import '../widgets/admin_drawer.dart';
 import '../widgets/admin_bottom_navigation.dart';
 import '../services/dashboard_service.dart';
 import '../services/currency_service.dart';
+import '../services/fondo_inversion_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/permissions_service.dart';
 import '../services/notification_service.dart';
@@ -35,6 +36,7 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
   List<Map<String, dynamic>> _userStores = [];
   double _usdRate = 0.0;
   bool _isLoadingUsdRate = false;
+  Map<String, double> _fondoTotalesPorMoneda = {};
 
   final List<String> _timeFilterOptions = [
     '5 años',
@@ -52,10 +54,31 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
     super.initState();
     _loadStoreInfo();
     _loadDashboardData();
+    _loadFondo();
     // En web `/dashboard` resuelve a ESTA pantalla, no a `DashboardScreen`
     // (móvil). Sin esta línea el dashboard web se quedaba sin campana, sin
     // realtime y sin aviso de producto agotado, aunque el móvil sí los tenía.
     _notificationService.initialize();
+  }
+
+  Future<void> _loadFondo() async {
+    try {
+      final idTienda = await _userPreferencesService.getIdTienda();
+      if (idTienda == null) return;
+      final res = await FondoInversionService().saldos(idTienda);
+      if (!mounted) return;
+      setState(() => _fondoTotalesPorMoneda = res.totalesPorMoneda);
+    } catch (e) {
+      print('⚠️ Error cargando saldo del fondo: $e');
+    }
+  }
+
+  String _fondoSubtitle() {
+    final otras = _fondoTotalesPorMoneda.entries
+        .where((e) => e.key != 'CUP')
+        .map((e) => '${e.key}: \$${_formatCurrency(e.value)}')
+        .toList();
+    return otras.isEmpty ? 'Fondo de inversión' : otras.join(' · ');
   }
 
   Future<void> _loadStoreInfo() async {
@@ -277,6 +300,7 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
             ),
           ),
           actions: [
+          const EndDrawerButton(),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Cancelar'),
@@ -369,6 +393,7 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         _currentStoreName = tienda!.denominacion;
       });
       _loadDashboardData();
+      _loadFondo();
 
       // Close loading dialog
       if (mounted) {
@@ -409,7 +434,7 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        titleSpacing: 20,
+titleSpacing: 20,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -617,7 +642,10 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
             color: AppColors.textSecondary,
           ),
           tooltip: 'Actualizar datos',
-          onPressed: _loadDashboardData,
+          onPressed: () {
+            _loadDashboardData();
+            _loadFondo();
+          },
         ),
       ],
     );
@@ -763,7 +791,6 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
   Widget _buildWebKPISection({required bool isWide, required bool isMedium}) {
     final salesChange = (_dashboardData['salesChange'] as num?)?.toDouble();
     final ordersChange = (_dashboardData['ordersChange'] as num?)?.toDouble();
-    final expensesChange = (_dashboardData['expensesChange'] as num?)?.toDouble();
     final salesData = _dashboardData['salesData'] as List<FlSpot>? ?? const [];
     final outOfStock = (_dashboardData['outOfStock'] as num?)?.toInt() ?? 0;
 
@@ -791,7 +818,11 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         trend: ordersChange,
         hint: 'Órdenes del período',
         sparkline: salesData,
-        onTap: () => Navigator.pushNamed(context, '/inventory'),
+        onTap: () => Navigator.pushNamed(
+          context,
+          '/inventory',
+          arguments: const {'tab': 2}, // Movimientos
+        ),
       ),
       _buildKpiCard(
         label: 'Productos',
@@ -803,23 +834,17 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         accent: AppColors.warning,
         note: '$outOfStock sin stock',
         hint: 'Catálogo activo',
-        onTap: () => Navigator.pushNamed(context, '/products'),
+        onTap: () => Navigator.pushNamed(context, '/products-dashboard'),
       ),
       _buildKpiCard(
-        label: 'Gastos',
+        label: 'Fondo',
         value:
-            '\$${_formatCurrency((_dashboardData['totalExpenses'] as num?)?.toDouble() ?? 0.0)}',
-        numericValue:
-            (_dashboardData['totalExpenses'] as num?)?.toDouble() ?? 0.0,
+            '\$${_formatCurrency(_fondoTotalesPorMoneda['CUP'] ?? 0.0)}',
+        numericValue: _fondoTotalesPorMoneda['CUP'] ?? 0.0,
         formatValue: (v) => '\$${_formatCurrency(v)}',
-        icon: Icons.money_off,
-        accent: AppColors.error,
-        trend: expensesChange,
-        hint: 'Egresos del período · se registran en el fondo',
-        sparkline: salesData,
-        trendIsGoodWhenPositive: false,
-        // Los egresos se cargan al Fondo de Inversión: esta cifra solo tiene
-        // sentido como puerta a la pantalla que los registra.
+        icon: Icons.savings,
+        accent: AppColors.primary,
+        hint: _fondoSubtitle(),
         onTap: () => Navigator.pushNamed(context, '/fondo-inversion'),
       ),
     ];
@@ -1863,7 +1888,7 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
                   'Productos',
                   Icons.inventory_2,
                   AppColors.primary,
-                  () => Navigator.pushNamed(context, '/products'),
+                  () => Navigator.pushNamed(context, '/products-dashboard'),
                 ),
                 _buildQuickActionItem(
                   'Categorías',

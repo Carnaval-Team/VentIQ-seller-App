@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:share_plus/share_plus.dart';
@@ -78,6 +78,7 @@ void _showDownloadAppDialog(BuildContext context) {
         ),
       ),
       actions: [
+          const EndDrawerButton(),
         TextButton.icon(
           onPressed: () => Share.share(_adminAppDownloadUrl),
           icon: const Icon(Icons.share, size: 20),
@@ -231,7 +232,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+title: const Text(
           'Configuración',
           style: TextStyle(
             color: Colors.white,

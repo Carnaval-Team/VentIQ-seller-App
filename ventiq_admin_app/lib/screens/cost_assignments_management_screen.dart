@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../services/financial_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class CostAssignmentsManagementScreen extends StatefulWidget {
   const CostAssignmentsManagementScreen({super.key});
@@ -84,6 +86,7 @@ class _CostAssignmentsManagementScreenState extends State<CostAssignmentsManagem
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Asignaciones de Costos',
           style: TextStyle(
@@ -97,6 +100,7 @@ class _CostAssignmentsManagementScreenState extends State<CostAssignmentsManagem
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadData,
@@ -104,6 +108,7 @@ class _CostAssignmentsManagementScreenState extends State<CostAssignmentsManagem
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading ? _buildLoadingState() : _buildContent(),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showAssignmentDialog(),

@@ -3,6 +3,8 @@ import '../config/app_colors.dart';
 import '../services/interacciones_service.dart';
 import '../services/user_preferences_service.dart';
 import 'interacciones_listado_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class InteraccionesClientesScreen extends StatefulWidget {
   const InteraccionesClientesScreen({super.key});
@@ -83,9 +85,12 @@ class _InteraccionesClientesScreenState extends State<InteraccionesClientesScree
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Gestión de Interacciones'),
         elevation: 0,
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

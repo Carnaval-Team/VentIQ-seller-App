@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../services/interacciones_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class InteraccionesListadoScreen extends StatefulWidget {
   final int idTienda;
@@ -133,9 +135,12 @@ class _InteraccionesListadoScreenState extends State<InteraccionesListadoScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: Text(titulo),
         elevation: 0,
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           // Filtro de productos (solo si es tipo productos)

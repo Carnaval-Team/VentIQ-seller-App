@@ -9,6 +9,8 @@ import '../models/wapi_destinatario.dart';
 import '../models/wapi_session.dart';
 import '../services/wapi_notification_service.dart';
 import '../widgets/wapi_destinatario_picker.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Configuración de los AVISOS DE AGOTADO: cuando un producto llega a stock 0,
 /// el backend avisa a los grupos elegidos aquí, con esta plantilla y estos
@@ -284,10 +286,13 @@ class _WapiAgotadoConfigScreenState extends State<WapiAgotadoConfigScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Avisos de producto agotado'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: ConstrainedBox(

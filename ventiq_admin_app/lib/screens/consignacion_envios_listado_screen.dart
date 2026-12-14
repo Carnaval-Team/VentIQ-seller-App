@@ -8,6 +8,8 @@ import 'consignacion_envio_detalles_screen.dart';
 import 'asignar_productos_consignacion_screen.dart';
 import '../config/app_colors.dart';
 import '../utils/navigation_guard.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ConsignacionEnviosListadoScreen extends StatefulWidget {
   final int? idContrato;
@@ -81,11 +83,14 @@ class _ConsignacionEnviosListadoScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Envíos de Consignación'),
         elevation: 0,
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           // Filtros

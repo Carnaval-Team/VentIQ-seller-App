@@ -8,6 +8,7 @@ import '../../services/user_preferences_service.dart';
 import '../../widgets/hr/hr_drawer.dart';
 import '../../widgets/hr/hr_modalidad_badge.dart';
 import '../../widgets/hr/hr_worker_salary_days_sheet.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 class HRSalaryReportScreen extends StatefulWidget {
   const HRSalaryReportScreen({super.key});
@@ -168,6 +169,7 @@ class _HRSalaryReportScreenState extends State<HRSalaryReportScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Reporte de Salarios',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 20),
@@ -177,6 +179,7 @@ class _HRSalaryReportScreenState extends State<HRSalaryReportScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadReport,

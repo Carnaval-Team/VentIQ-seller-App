@@ -4,6 +4,8 @@ import '../services/vendedor_service.dart';
 import '../services/tpv_service.dart';
 import '../services/user_preferences_service.dart';
 import '../config/app_colors.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class VendedorManagementScreen extends StatefulWidget {
   @override
@@ -49,10 +51,13 @@ class _VendedorManagementScreenState extends State<VendedorManagementScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text('Gestión de Vendedores'),
         backgroundColor: AppColors.primary,
-        actions: [IconButton(icon: Icon(Icons.refresh), onPressed: _loadData)],
+        actions: [
+          const EndDrawerButton(),IconButton(icon: Icon(Icons.refresh), onPressed: _loadData)],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading ? _buildLoadingWidget() : _buildContent(),
       floatingActionButton: _buildFloatingActionButtons(),
     );

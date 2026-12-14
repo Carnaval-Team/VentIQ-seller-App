@@ -4,6 +4,8 @@ import '../../models/supplier_contact.dart';
 import '../../services/supplier_service.dart';
 import 'add_edit_supplier_screen.dart';
 import '../../utils/navigation_guard.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class SupplierDetailScreen extends StatefulWidget {
   final Supplier supplier;
@@ -88,8 +90,10 @@ class _SupplierDetailScreenState extends State<SupplierDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(_supplier.denominacion),
         actions: [
+          const EndDrawerButton(),
           FutureBuilder<bool>(
             future: NavigationGuard.canPerformAction('supplier.edit'),
             builder: (context, snapshot) {
@@ -110,6 +114,7 @@ class _SupplierDetailScreenState extends State<SupplierDetailScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: RefreshIndicator(
         onRefresh: _loadSupplierData,
         child: SingleChildScrollView(

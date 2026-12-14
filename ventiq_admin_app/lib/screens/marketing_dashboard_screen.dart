@@ -8,6 +8,8 @@ import '../utils/screen_protection_mixin.dart';
 import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Dashboard de Marketing.
 ///
@@ -87,15 +89,18 @@ class _MarketingDashboardScreenState extends State<MarketingDashboardScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Marketing'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: const [
+          const EndDrawerButton(),
           AppBarStoreSelectorWidget(),
           MarketingMenuWidget(),
           SizedBox(width: 8),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: RefreshIndicator(
         onRefresh: _cargar,
         child: SingleChildScrollView(

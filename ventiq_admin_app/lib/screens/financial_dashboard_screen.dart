@@ -3,6 +3,8 @@ import 'package:fl_chart/fl_chart.dart';
 import '../services/financial_dashboard_service.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/profit_gate.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class FinancialDashboardScreen extends StatefulWidget {
   const FinancialDashboardScreen({Key? key}) : super(key: key);
@@ -107,6 +109,7 @@ class _FinancialDashboardScreenState extends State<FinancialDashboardScreen> {
     return Scaffold(
       backgroundColor: Colors.grey[50],
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Dashboard Financiero',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -115,6 +118,7 @@ class _FinancialDashboardScreenState extends State<FinancialDashboardScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
+          const EndDrawerButton(),
           Container(
             margin: const EdgeInsets.only(right: 16),
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -144,6 +148,7 @@ class _FinancialDashboardScreenState extends State<FinancialDashboardScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: ProfitGate(
         title: 'Dashboard financiero restringido',
         child: _isLoading

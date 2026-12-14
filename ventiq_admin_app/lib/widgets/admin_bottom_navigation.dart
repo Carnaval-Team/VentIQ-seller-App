@@ -171,6 +171,11 @@ class _AdminBottomNavigationState extends State<AdminBottomNavigation> {
 
   @override
   Widget build(BuildContext context) {
+    // Escritorio: la navegación es el endDrawer; la barra inferior rompe densidad.
+    if (MediaQuery.sizeOf(context).width >= 1100) {
+      return const SizedBox.shrink();
+    }
+
     if (_isLoading) {
       return Container(
         height: 60,

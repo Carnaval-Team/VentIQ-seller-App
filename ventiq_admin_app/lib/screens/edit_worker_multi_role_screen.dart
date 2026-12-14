@@ -5,6 +5,8 @@ import '../models/cocina.dart';
 import '../services/worker_service.dart';
 import '../services/cocina_service.dart';
 import '../services/permissions_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class EditWorkerMultiRoleScreen extends StatefulWidget {
   final WorkerData worker;
@@ -167,6 +169,7 @@ class _EditWorkerMultiRoleScreenState extends State<EditWorkerMultiRoleScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(
           'Editar: ${widget.worker.nombreCompleto}',
           style: const TextStyle(
@@ -177,6 +180,7 @@ class _EditWorkerMultiRoleScreenState extends State<EditWorkerMultiRoleScreen>
         backgroundColor: AppColors.primary,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           if (widget.canDelete)
             IconButton(
               icon: const Icon(Icons.delete_outline, color: Colors.white),
@@ -198,6 +202,7 @@ class _EditWorkerMultiRoleScreenState extends State<EditWorkerMultiRoleScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: TabBarView(
         controller: _tabController,
         children: [_buildBasicInfoTab(), _buildRolesTab()],

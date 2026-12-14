@@ -92,15 +92,14 @@ class TpvService {
     }
   }
 
-  /// Actualiza un TPV existente.
+  /// Actualiza un TPV existente (denominación y almacén).
   ///
-  /// `app_dat_tpv` solo tiene `denominacion` como campo editable por esta vía:
-  /// no existen `descripcion`, `id_vendedor`, `ubicacion`, `es_activo` ni
-  /// `updated_at`. El vendedor se asigna en `app_dat_vendedor` y el servicentro
-  /// tiene su propia pantalla.
+  /// El vendedor se asigna en `app_dat_vendedor`; el servicentro tiene su
+  /// propia pantalla. No hay `descripcion`, `ubicacion` ni `es_activo`.
   static Future<bool> updateTpv({
     required int id,
     required String denominacion,
+    required int idAlmacen,
   }) async {
     try {
       final userPrefs = UserPreferencesService();
@@ -111,7 +110,10 @@ class TpvService {
 
       await _supabase
           .from('app_dat_tpv')
-          .update({'denominacion': denominacion})
+          .update({
+            'denominacion': denominacion,
+            'id_almacen': idAlmacen,
+          })
           .eq('id', id)
           .eq('id_tienda', storeId);
 

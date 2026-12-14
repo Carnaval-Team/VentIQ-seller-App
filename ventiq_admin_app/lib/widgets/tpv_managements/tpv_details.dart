@@ -8,72 +8,181 @@ import '../../config/app_colors.dart';
 /// - Diálogo de estadísticas
 /// - Diálogo de confirmación de eliminación
 class TpvDetailsDialog {
-  /// Muestra diálogo para editar TPV
+  /// Muestra diálogo para editar TPV (nombre y almacén).
   static void showEditDialog({
     required BuildContext context,
     required Map<String, dynamic> tpv,
     required VoidCallback onSuccess,
   }) {
-    final denominacionController = TextEditingController(text: tpv['denominacion']);
+    final denominacionController =
+        TextEditingController(text: tpv['denominacion']?.toString() ?? '');
+    final idActual = () {
+      final directo = tpv['id_almacen'];
+      if (directo is num) return directo.toInt();
+      final anidado = tpv['almacen'];
+      if (anidado is Map && anidado['id'] is num) {
+        return (anidado['id'] as num).toInt();
+      }
+      return null;
+    }();
+    int? selectedAlmacenId = idActual;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.edit, color: AppColors.primary),
-            const SizedBox(width: 8),
-            const Text('Editar TPV'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: denominacionController,
-              decoration: const InputDecoration(
-                labelText: 'Denominación *',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.point_of_sale),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.edit, color: AppColors.primary),
+              SizedBox(width: 8),
+              Text('Editar TPV'),
+            ],
           ),
-          ElevatedButton(
-            onPressed: () async {
-              if (denominacionController.text.isNotEmpty) {
-                final success = await TpvService.updateTpv(
-                  id: tpv['id'] is int ? tpv['id'] : int.parse(tpv['id'].toString()),
-                  denominacion: denominacionController.text,
-                );
-                Navigator.pop(context);
-                if (success) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('TPV actualizado exitosamente'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                  onSuccess();
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Error al actualizar TPV'),
-                      backgroundColor: Colors.red,
+          content: SizedBox(
+            width: double.maxFinite,
+            child: FutureBuilder<List<Map<String, dynamic>>>(
+              future: TpvService.getAlmacenesByStore(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const SizedBox(
+                    height: 80,
+                    child: Center(
+                      child: CircularProgressIndicator(color: AppColors.primary),
                     ),
                   );
                 }
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            child: const Text('Guardar'),
+                if (snapshot.hasError) {
+                  return Text('Error: ${snapshot.error}');
+                }
+                final almacenes = snapshot.data ?? [];
+                final ids = {
+                  for (final a in almacenes)
+                    if (a['id'] is num) (a['id'] as num).toInt(),
+                };
+                final valorDropdown =
+                    selectedAlmacenId != null && ids.contains(selectedAlmacenId)
+                        ? selectedAlmacenId
+                        : null;
+
+                return SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: denominacionController,
+                        decoration: const InputDecoration(
+                          labelText: 'Denominación *',
+                          border: OutlineInputBorder(),
+                          prefixIcon: Icon(Icons.point_of_sale),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Almacén *',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (almacenes.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.orange.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Icons.warning_amber, color: Colors.orange),
+                              SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'No hay almacenes disponibles',
+                                  style: TextStyle(fontSize: 14),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        DropdownButtonFormField<int>(
+                          value: valorDropdown,
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                            prefixIcon: Icon(Icons.warehouse_outlined),
+                          ),
+                          hint: const Text('Seleccione un almacén'),
+                          items: [
+                            for (final almacen in almacenes)
+                              DropdownMenuItem<int>(
+                                value: (almacen['id'] as num).toInt(),
+                                child: Text(
+                                  almacen['denominacion']?.toString() ??
+                                      'Sin nombre',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (id) {
+                            setState(() => selectedAlmacenId = id);
+                          },
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: denominacionController.text.trim().isEmpty ||
+                      selectedAlmacenId == null
+                  ? null
+                  : () async {
+                      final success = await TpvService.updateTpv(
+                        id: tpv['id'] is int
+                            ? tpv['id'] as int
+                            : int.parse(tpv['id'].toString()),
+                        denominacion: denominacionController.text.trim(),
+                        idAlmacen: selectedAlmacenId!,
+                      );
+                      if (!context.mounted) return;
+                      Navigator.pop(context);
+                      if (success) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('TPV actualizado exitosamente'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                        onSuccess();
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Error al actualizar TPV'),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -306,7 +306,7 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+title: const Text(
           'Dashboard de Productos',
           style: TextStyle(
             color: Colors.white,
@@ -320,6 +320,7 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
         scrolledUnderElevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _refreshData,

@@ -13,6 +13,7 @@ import '../services/user_preferences_service.dart';
 import '../utils/combustible_acciones.dart';
 import '../utils/formato_combustible.dart';
 import 'combustible/combustible_mermar_dialog.dart';
+import 'fdi_participacion_producto_dialog.dart';
 import 'linea_recuperacion_inversion.dart';
 
 /// Isotanques de un combustible en el detalle del producto.
@@ -56,6 +57,8 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
   bool _cargandoEstudio = false;
   bool _permisosListos = false;
   bool _puedeMermar = false;
+  /// Estudio y participación: solo dueño (`canViewGanancias`).
+  bool _puedeVerInversion = false;
   Map<String, MarcaRecuperacion> _marcas = const {};
   /// Participación por tanque (`pct_linea`), clave = isotanque normalizado.
   Map<String, List<Map<String, dynamic>>> _inversoresPorTanque = const {};
@@ -81,6 +84,9 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
         throw StateError('No hay tienda seleccionada');
       }
       _idTienda = idTienda;
+      final puedeVerInversion = await PermissionsService().canViewGanancias();
+      if (!mounted) return;
+      _puedeVerInversion = puedeVerInversion;
       if (!_permisosListos) {
         _cargarPermisoMerma();
       }
@@ -116,7 +122,9 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
         _producto = producto;
         _cargando = false;
       });
-      if (producto != null && producto.isotanques.isNotEmpty) {
+      if (_puedeVerInversion &&
+          producto != null &&
+          producto.isotanques.isNotEmpty) {
         await Future.wait([
           _cargarEstudios(producto),
           _cargarParticipacion(idTienda),
@@ -409,10 +417,14 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
     return _Tanque(
       isotanque: isotanque,
       unidad: unidad,
-      marca: _marcas[isotanque.isotanque],
-      cargandoEstudio: _cargandoEstudio && _marcas[isotanque.isotanque] == null,
-      inversores:
-          _inversoresPorTanque[_claveIsotanque(isotanque.isotanque)] ?? const [],
+      marca: _puedeVerInversion ? _marcas[isotanque.isotanque] : null,
+      cargandoEstudio: _puedeVerInversion &&
+          _cargandoEstudio &&
+          _marcas[isotanque.isotanque] == null,
+      inversores: _puedeVerInversion
+          ? (_inversoresPorTanque[_claveIsotanque(isotanque.isotanque)] ??
+              const [])
+          : const [],
       alAbrir: () => _abrirEstudio(isotanque),
     );
   }
@@ -502,55 +514,36 @@ class _Tanque extends StatelessWidget {
             ),
             if (inversores.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Theme(
-                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(bottom: 4),
-                  visualDensity: VisualDensity.compact,
-                  title: const Text(
-                    'Participación de inversores',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: const Text(
-                    'Quién financió este tanque (no es el % de ganancia).',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  children: [
-                    for (final inv in inversores)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${inv['nombre'] ?? ''} · '
-                                '${((inv['unidades'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} u',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '${((inv['pct_linea'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} %',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
+              Material(
+                color: Colors.transparent,
+                child: Theme(
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(bottom: 4),
+                    visualDensity: VisualDensity.compact,
+                    title: const Text(
+                      'Participación de inversores',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
                       ),
-                  ],
+                    ),
+                    subtitle: const Text(
+                      'Quién financió este tanque (no es el % de ganancia).',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    children: [
+                      BarraParticipacionInversores(
+                        filas: inversores,
+                        clavePct: 'pct_linea',
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],

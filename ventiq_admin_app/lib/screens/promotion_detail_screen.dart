@@ -7,6 +7,8 @@ import '../services/promotion_service.dart';
 import '../services/product_service.dart';
 import '../widgets/marketing_menu_widget.dart';
 import 'promotion_form_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class PromotionDetailScreen extends StatefulWidget {
   final Promotion promotion;
@@ -213,10 +215,12 @@ class _PromotionDetailScreenState extends State<PromotionDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(_promotion.nombre),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           const MarketingMenuWidget(),
           IconButton(
             icon: const Icon(Icons.edit),
@@ -261,6 +265,7 @@ class _PromotionDetailScreenState extends State<PromotionDetailScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body:
           _isLoading
               ? const Center(child: CircularProgressIndicator())

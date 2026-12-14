@@ -11,6 +11,7 @@ import '../../services/subscription_service.dart';
 import '../../widgets/hr/hr_drawer.dart';
 import '../../widgets/hr/hr_kpi_card.dart';
 import '../../widgets/hr/hr_modalidad_badge.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 class HRDashboardScreen extends StatefulWidget {
   const HRDashboardScreen({super.key});
@@ -150,6 +151,7 @@ class _HRDashboardScreenState extends State<HRDashboardScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Dashboard RR.HH.',
           style: TextStyle(
@@ -163,6 +165,7 @@ class _HRDashboardScreenState extends State<HRDashboardScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadData,

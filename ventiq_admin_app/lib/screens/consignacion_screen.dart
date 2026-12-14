@@ -9,6 +9,7 @@ import 'asignar_productos_consignacion_screen.dart';
 import 'detalle_contrato_consignacion_screen.dart';
 import 'lista_productos_pendientes_consignacion_screen.dart';
 import 'consignacion_envios_listado_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 class ConsignacionScreen extends StatefulWidget {
   const ConsignacionScreen({Key? key}) : super(key: key);
@@ -146,6 +147,7 @@ class _ConsignacionScreenState extends State<ConsignacionScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Gestión de Consignaciones'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
@@ -985,6 +987,7 @@ class _ConsignacionScreenState extends State<ConsignacionScreen>
               ],
             ),
             actions: [
+          const EndDrawerButton(),
               TextButton(
                 onPressed: () => Navigator.pop(context),
                 child: const Text('Cerrar'),

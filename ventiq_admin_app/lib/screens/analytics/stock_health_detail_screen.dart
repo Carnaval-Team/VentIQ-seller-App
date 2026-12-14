@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../models/analytics/inventory_metrics.dart';
 import '../../services/analytics_service.dart';
 import '../../widgets/analytics/metric_card.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class StockHealthDetailScreen extends StatefulWidget {
   const StockHealthDetailScreen({super.key});
@@ -120,10 +122,13 @@ class _StockHealthDetailScreenState extends State<StockHealthDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Estado de Stock - Análisis Detallado'),
         backgroundColor: Colors.orange,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading ? _buildLoadingState() : _buildContent(),
     );
   }

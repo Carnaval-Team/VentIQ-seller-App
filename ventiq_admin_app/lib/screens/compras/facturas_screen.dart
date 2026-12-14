@@ -31,6 +31,7 @@ import '../reportes/reportes_widgets.dart'
 import 'compras_widgets.dart';
 import 'pendiente_detalle_screen.dart';
 import 'pendientes_widgets.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 /// Listado de facturas con su estado de recepción.
 class FacturasScreen extends StatefulWidget {
@@ -202,6 +203,7 @@ class _FacturasScreenState extends State<FacturasScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Facturas',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),

@@ -1536,11 +1536,12 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     return payments.isNotEmpty;
   }
 
-  /// Indica si el usuario actual (gerente/supervisor) puede registrar pagos
-  /// faltantes en operaciones de venta.
+  /// Indica si el usuario actual puede registrar pagos faltantes en ventas.
   Future<bool> _canRegisterMissingPayment() async {
-    final role = await _getUserRole();
-    return role == 'gerente' || role == 'supervisor';
+    final role = await _resolveUserRole();
+    return role == UserRole.dueno ||
+        role == UserRole.gerente ||
+        role == UserRole.supervisor;
   }
 
   /// Registra el `app_dat_pago_venta` faltante de una operación de venta.
@@ -1611,8 +1612,8 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
         print('⚠️ RPC retornó $response; intentando insert directo');
       } catch (rpcError) {
         // La función fn_registrar_pago_venta rechaza pagos cuando el creador de
-        // la venta no es un vendedor. En admin app un gerente/supervisor puede
-        // registrar pagos, así que fallback a insert directo cubierto por RLS.
+        // la venta no es un vendedor. En admin app dueño/gerente/supervisor
+        // pueden registrar pagos; fallback a insert directo cubierto por RLS.
         print('⚠️ RPC falló ($rpcError); intentando insert directo');
       }
 
@@ -3620,9 +3621,11 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     print('   - Is completed: $isCompleted');
     print('   - Should show cancel button: ${isPending || isCompleted}');
 
-    // Pendientes: quien ve la operación. Completadas: dueño o gerente
-    // (se comprueba al confirmar).
-    return isPending || isCompleted;
+    // Pendientes: quien ve la operación. Completadas: solo dueño o gerente.
+    if (isCompleted) {
+      return _userRole == UserRole.dueno || _userRole == UserRole.gerente;
+    }
+    return isPending;
   }
 
   Widget _buildCompleteButton(Map<String, dynamic> operation) {
@@ -3884,10 +3887,12 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
 
       if (isCompleted) {
         // El dueño también figura en app_dat_gerente, pero la app lo
-        // resuelve como Dueño. La RPC no filtra por rol.
-        final userRole = await _getUserRole();
-        const permitidos = {'gerente', 'dueño', 'dueno'};
-        if (!permitidos.contains(userRole)) {
+        // resuelve como Dueño. Comparar el enum: el nombre en español
+        // ('Dueño') no debe decidir el permiso.
+        final userRole = await _resolveUserRole();
+        final puedeCancelar =
+            userRole == UserRole.dueno || userRole == UserRole.gerente;
+        if (!puedeCancelar) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
@@ -4056,11 +4061,8 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
   Future<void> _showCashRegisterOpeningDialog(
     Map<String, dynamic> operation,
   ) async {
-    // Check user role for access control
-    final userRole = await _getUserRole();
-    final hasAccess = _hasAccessToOpeningDetails(userRole);
-
-    if (!hasAccess) {
+    final userRole = await _resolveUserRole();
+    if (!_hasAccessToOpeningDetails(userRole)) {
       _showAccessDeniedDialog();
       return;
     }
@@ -4513,39 +4515,29 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     );
   }
 
-  Future<String> _getUserRole() async {
+  Future<UserRole> _resolveUserRole() async {
     try {
       final userPrefs = UserPreferencesService();
       final permissionsService = PermissionsService();
-
-      // Obtener tienda actual
       final currentStoreId = await userPrefs.getIdTienda();
-      UserRole role;
 
       if (currentStoreId != null) {
-        // Obtener rol para la tienda actual
-        role = await permissionsService.getUserRoleForStore(currentStoreId);
-
-        // Si no se encuentra el rol en la tienda, intentar con el rol principal
-        if (role == UserRole.none) {
-          role = await permissionsService.getUserRole();
-        }
-      } else {
-        // Fallback al rol principal si no hay tienda seleccionada
-        role = await permissionsService.getUserRole();
+        final role =
+            await permissionsService.getUserRoleForStore(currentStoreId);
+        if (role != UserRole.none) return role;
       }
-
-      return permissionsService.getRoleName(role).toLowerCase();
+      return await permissionsService.getUserRole();
     } catch (e) {
       print('Error getting user role: $e');
-      return 'trabajador'; // Default role
+      return UserRole.none;
     }
   }
 
-  bool _hasAccessToOpeningDetails(String role) {
-    // Allow access for managers, supervisors, and warehouse staff
-    final allowedRoles = ['gerente', 'supervisor', 'almacenero'];
-    return allowedRoles.contains(role.toLowerCase());
+  bool _hasAccessToOpeningDetails(UserRole role) {
+    return role == UserRole.dueno ||
+        role == UserRole.gerente ||
+        role == UserRole.supervisor ||
+        role == UserRole.almacenero;
   }
 
   void _showAccessDeniedDialog() {
@@ -4576,7 +4568,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
             ),
             SizedBox(height: 8),
             Text(
-              'Solo los gerentes, supervisores y almaceneros pueden acceder a esta información.',
+              'Solo el dueño, gerentes, supervisores y almaceneros pueden acceder a esta información.',
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
           ],

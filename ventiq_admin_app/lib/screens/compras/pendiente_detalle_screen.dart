@@ -22,6 +22,8 @@ import '../inventory_reception_screen.dart';
 import 'compra_detail_screen.dart';
 import 'compras_widgets.dart';
 import 'pendientes_widgets.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 /// Detalle de faltantes por producto y línea de una compra.
 class PendienteDetalleScreen extends StatefulWidget {
@@ -307,6 +309,7 @@ class _PendienteDetalleScreenState extends State<PendienteDetalleScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(
           _detalle == null
               ? 'Compra #${widget.idCompra}'
@@ -318,6 +321,7 @@ class _PendienteDetalleScreenState extends State<PendienteDetalleScreen> {
         backgroundColor: AppColors.primary,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           if (puedeVerImportes)
             IconButton(
               icon: const Icon(Icons.download),
@@ -333,6 +337,7 @@ class _PendienteDetalleScreenState extends State<PendienteDetalleScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: RefreshIndicator(
         onRefresh: _cargar,
         child: LayoutBuilder(

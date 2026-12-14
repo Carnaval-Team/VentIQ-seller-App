@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../config/app_colors.dart';
 import '../../models/depositos_bancarios.dart';
 import '../../services/depositos_bancarios_service.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class EstadosDepositoScreen extends StatefulWidget {
   const EstadosDepositoScreen({super.key});
@@ -351,10 +353,12 @@ class _EstadosDepositoScreenState extends State<EstadosDepositoScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Estados de Depósito'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           if (_estados.isEmpty)
             TextButton.icon(
               onPressed: _inicializarEstandar,
@@ -371,6 +375,7 @@ class _EstadosDepositoScreenState extends State<EstadosDepositoScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body:
           _isLoading
               ? const Center(

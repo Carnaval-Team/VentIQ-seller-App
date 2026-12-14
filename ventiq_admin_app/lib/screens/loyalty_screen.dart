@@ -11,6 +11,8 @@ import '../widgets/puntos/producto_selector_dialog.dart';
 import '../widgets/puntos/puntos_precio_dialog.dart';
 import '../widgets/puntos/puntos_regla_dialog.dart';
 import '../widgets/store_selector_widget.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Programa de puntos de la tienda.
 ///
@@ -375,10 +377,12 @@ class _LoyaltyScreenState extends State<LoyaltyScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Programa de Puntos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
-        actions: const [AppBarStoreSelectorWidget(), MarketingMenuWidget()],
+        actions: const [
+          const EndDrawerButton(),AppBarStoreSelectorWidget(), MarketingMenuWidget()],
         bottom: TabBar(
           controller: _tabs,
           indicatorColor: Colors.white,
@@ -391,6 +395,7 @@ class _LoyaltyScreenState extends State<LoyaltyScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: _idTienda == null
           ? const Center(child: Text('Elige una tienda para configurar puntos'))
           : Column(

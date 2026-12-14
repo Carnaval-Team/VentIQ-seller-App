@@ -5,6 +5,7 @@ import '../models/lote_stock.dart';
 import '../services/inventory_service.dart';
 import '../utils/stock_mixto_formatter.dart';
 import '../services/user_preferences_service.dart';
+import '../services/permissions_service.dart';
 import '../widgets/inventory_summary_card.dart';
 import '../widgets/inventory_export_dialog.dart';
 import '../widgets/fdi_participacion_producto_dialog.dart';
@@ -66,12 +67,16 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
       UserPreferencesService();
   final SupabaseClient _supabase = Supabase.instance.client;
 
+  /// «Exportar IPV» solo para Dueño y Gerente.
+  bool _puedeExportarIpv = false;
+
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_scrollListener);
     _loadShowDescriptionConfig();
     _loadWarehouses();
+    _loadIpvPermission();
 
     // Si es almacenero, establecer filtro por defecto
     if (widget.isAlmacenero && widget.assignedWarehouseId != null) {
@@ -79,6 +84,18 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
     }
 
     _loadInventoryData();
+  }
+
+  Future<void> _loadIpvPermission() async {
+    final permissions = PermissionsService();
+    final storeId = await _userPreferencesService.getIdTienda();
+    final role = storeId == null
+        ? await permissions.getUserRole()
+        : await permissions.getUserRoleForStore(storeId);
+    if (!mounted) return;
+    setState(
+      () => _puedeExportarIpv = PermissionsService.puedeExportarIpvPara(role),
+    );
   }
 
   void _scrollListener() {
@@ -1790,6 +1807,21 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                   showInventoryExportDialog(context);
                 },
               ),
+              if (_puedeExportarIpv)
+                ListTile(
+                  leading: const Icon(
+                    Icons.fact_check_outlined,
+                    color: AppColors.success,
+                  ),
+                  title: const Text('Exportar IPV'),
+                  subtitle: const Text(
+                    'Inventario con columna Disponible (inicial + entradas)',
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    showInventoryExportDialog(context, ipv: true);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.list_alt, color: AppColors.info),
                 title: const Text('Mostrar listado'),

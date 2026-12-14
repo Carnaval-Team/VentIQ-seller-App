@@ -3,10 +3,14 @@ import 'package:intl/intl.dart';
 
 import '../config/app_colors.dart';
 import '../services/estudio_inversion_service.dart';
+import '../services/permissions_service.dart';
 import '../widgets/linea_recuperacion_inversion.dart';
 import 'estudio_inversion_producto_dialog.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Productos con saldo positivo. Cada uno abre el mismo estudio de inversión.
+/// Solo el dueño.
 class ProductosConExistenciaScreen extends StatefulWidget {
   const ProductosConExistenciaScreen({super.key});
 
@@ -18,6 +22,7 @@ class _ProductosConExistenciaScreenState extends State<ProductosConExistenciaScr
   List<ProductoConExistencia>? _productos;
   Object? _error;
   bool _cargando = true;
+  bool _permitido = false;
   String _busqueda = '';
 
   @override
@@ -34,9 +39,20 @@ class _ProductosConExistenciaScreenState extends State<ProductosConExistenciaScr
       });
     }
     try {
+      final permitido = await PermissionsService().canViewGanancias();
+      if (!mounted) return;
+      if (!permitido) {
+        setState(() {
+          _permitido = false;
+          _productos = const [];
+          _cargando = false;
+        });
+        return;
+      }
       final lista = await EstudioInversionService().listarConExistencia();
       if (!mounted) return;
       setState(() {
+        _permitido = true;
         _productos = lista;
         _cargando = false;
       });
@@ -54,11 +70,25 @@ class _ProductosConExistenciaScreenState extends State<ProductosConExistenciaScr
     final productos = _productos;
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Productos con existencia'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
-      body: productos == null
+      endDrawer: const AdminDrawer(),
+      body: !_cargando && !_permitido
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Solo el dueño puede ver el estudio de inversión.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
+            )
+          : productos == null
           ? _cargando
               ? const Center(child: CircularProgressIndicator())
               : Center(

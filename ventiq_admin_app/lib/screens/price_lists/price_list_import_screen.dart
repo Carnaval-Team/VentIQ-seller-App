@@ -7,6 +7,8 @@ import '../../services/price_list_excel_service.dart';
 import '../../services/price_list_service.dart';
 import '../../utils/price_list_calculos.dart';
 import '../../widgets/price_lists/price_list_ui.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 /// Importación Excel de una lista de precios (D28, contrato §6).
 ///
@@ -160,7 +162,8 @@ class _PriceListImportScreenState extends State<PriceListImportScreen> {
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
-          title: Column(
+        leading: const AdminBackButton(color: Colors.white),
+        title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -172,6 +175,7 @@ class _PriceListImportScreenState extends State<PriceListImportScreen> {
             ],
           ),
           actions: [
+          const EndDrawerButton(),
             IconButton(
               tooltip: 'Descargar errores',
               onPressed: (_preview?.errores.isEmpty ?? true)
