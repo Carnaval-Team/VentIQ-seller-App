@@ -379,6 +379,8 @@ class _ParticipacionInversoresDetalleState
       );
     }
 
+    // Detalle de stock: solo participación general del producto.
+    // El % por tanque vive en el desplegable de cada isotanque.
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Container(
@@ -412,14 +414,6 @@ class _ParticipacionInversoresDetalleState
                     ),
                   ),
                 ),
-                if (combustible)
-                  TextButton(
-                    onPressed: _abrirDialogoCompleto,
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: const Text('Detalle'),
-                  ),
               ],
             ),
             const SizedBox(height: 4),
@@ -449,61 +443,9 @@ class _ParticipacionInversoresDetalleState
               if (i > 0) const SizedBox(height: 8),
               _filaInversor(filasProducto[i], _colorPara(i)),
             ],
-            if (combustible && filasTanque.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              const Text(
-                'Por isotanque',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              const Text(
-                'Financiación de cada tanque (quién pagó esa compra).',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              for (final fila in filasTanque) ...[
-                const SizedBox(height: 8),
-                _filaIsotanque(fila),
-              ],
-            ],
           ],
         ),
       ),
-    );
-  }
-
-  Widget _filaIsotanque(Map<String, dynamic> fila) {
-    final titulo = fila['isotanque']?.toString() ?? 'Sin tanque';
-    final restante = (fila['cantidad_restante'] as num?)?.toDouble() ?? 0;
-    final duenos = (fila['inversores'] as List?) ?? const [];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '$titulo · quedan ${restante.toStringAsFixed(restante == restante.roundToDouble() ? 0 : 2)}',
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        for (final raw in duenos)
-          Text(
-            '  ${(raw as Map)['nombre'] ?? ''} · '
-            '${((raw['unidades'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} · '
-            '${((raw['pct_linea'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} %',
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.textSecondary,
-            ),
-          ),
-      ],
     );
   }
 

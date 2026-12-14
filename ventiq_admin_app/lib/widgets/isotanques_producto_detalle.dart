@@ -7,6 +7,7 @@ import '../models/estudio_inversion.dart';
 import '../screens/estudio_inversion_producto_dialog.dart';
 import '../services/combustible_service.dart';
 import '../services/estudio_inversion_service.dart';
+import '../services/fondo_inversion_service.dart';
 import '../services/permissions_service.dart';
 import '../services/user_preferences_service.dart';
 import '../utils/combustible_acciones.dart';
@@ -40,6 +41,13 @@ class IsotanquesProductoDetalle extends StatefulWidget {
       _IsotanquesProductoDetalleState();
 }
 
+String _claveIsotanque(String? valor) {
+  return (valor ?? '')
+      .trim()
+      .toUpperCase()
+      .replaceAll(RegExp(r'\s+'), ' ');
+}
+
 class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
   bool? _esCombustible;
   CombustibleProducto? _producto;
@@ -49,6 +57,8 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
   bool _permisosListos = false;
   bool _puedeMermar = false;
   Map<String, MarcaRecuperacion> _marcas = const {};
+  /// Participación por tanque (`pct_linea`), clave = isotanque normalizado.
+  Map<String, List<Map<String, dynamic>>> _inversoresPorTanque = const {};
   String? _error;
 
   @override
@@ -107,7 +117,10 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
         _cargando = false;
       });
       if (producto != null && producto.isotanques.isNotEmpty) {
-        await _cargarEstudios(producto);
+        await Future.wait([
+          _cargarEstudios(producto),
+          _cargarParticipacion(idTienda),
+        ]);
       }
     } catch (error) {
       if (!mounted) return;
@@ -186,6 +199,32 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _cargandoEstudio = false);
+    }
+  }
+
+  Future<void> _cargarParticipacion(int idTienda) async {
+    try {
+      final datos = await FondoInversionService().participacionProducto(
+        idTienda: idTienda,
+        idProducto: widget.idProducto,
+      );
+      if (!mounted) return;
+      final porTanque = <String, List<Map<String, dynamic>>>{};
+      for (final raw in (datos['filas'] as List?) ?? const []) {
+        final fila = Map<String, dynamic>.from(raw as Map);
+        final clave = _claveIsotanque(fila['isotanque']?.toString());
+        if (clave.isEmpty) continue;
+        final inversores = [
+          for (final inv in (fila['inversores'] as List?) ?? const [])
+            Map<String, dynamic>.from(inv as Map),
+        ];
+        if (inversores.isEmpty) continue;
+        porTanque[clave] = inversores;
+      }
+      setState(() => _inversoresPorTanque = porTanque);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _inversoresPorTanque = const {});
     }
   }
 
@@ -372,6 +411,8 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
       unidad: unidad,
       marca: _marcas[isotanque.isotanque],
       cargandoEstudio: _cargandoEstudio && _marcas[isotanque.isotanque] == null,
+      inversores:
+          _inversoresPorTanque[_claveIsotanque(isotanque.isotanque)] ?? const [],
       alAbrir: () => _abrirEstudio(isotanque),
     );
   }
@@ -382,6 +423,7 @@ class _Tanque extends StatelessWidget {
   final String unidad;
   final MarcaRecuperacion? marca;
   final bool cargandoEstudio;
+  final List<Map<String, dynamic>> inversores;
   final VoidCallback alAbrir;
 
   const _Tanque({
@@ -389,6 +431,7 @@ class _Tanque extends StatelessWidget {
     required this.unidad,
     required this.marca,
     required this.cargandoEstudio,
+    required this.inversores,
     required this.alAbrir,
   });
 
@@ -457,6 +500,60 @@ class _Tanque extends StatelessWidget {
                 ),
               ],
             ),
+            if (inversores.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 4),
+                  visualDensity: VisualDensity.compact,
+                  title: const Text(
+                    'Participación de inversores',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Quién financió este tanque (no es el % de ganancia).',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  children: [
+                    for (final inv in inversores)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${inv['nombre'] ?? ''} · '
+                                '${((inv['unidades'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} u',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${((inv['pct_linea'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} %',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             if (marca != null) ...[
               const SizedBox(height: 12),
               const Divider(height: 1),
