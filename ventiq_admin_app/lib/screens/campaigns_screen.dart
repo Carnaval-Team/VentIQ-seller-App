@@ -6,6 +6,8 @@ import '../widgets/store_selector_widget.dart';
 import '../services/marketing_service.dart';
 import '../services/store_selector_service.dart';
 import '../widgets/admin_ui/admin_ui.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class CampaignsScreen extends StatefulWidget {
   const CampaignsScreen({super.key});
@@ -65,14 +67,17 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Gestión de Campañas'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: const [
+          const EndDrawerButton(),
           AppBarStoreSelectorWidget(),
           MarketingMenuWidget(),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

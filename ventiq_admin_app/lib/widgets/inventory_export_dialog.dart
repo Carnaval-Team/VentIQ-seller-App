@@ -9,7 +9,12 @@ import '../services/user_preferences_service.dart';
 import '../services/permissions_service.dart';
 
 class InventoryExportDialog extends StatefulWidget {
-  const InventoryExportDialog({super.key});
+  /// Modo «Exportar IPV»: mismos datos que exportar inventario más la columna
+  /// Disponible (inicial + entradas), con precios y ganancia marcados por
+  /// defecto. Los precios solo se ofrecen al Dueño.
+  final bool ipv;
+
+  const InventoryExportDialog({super.key, this.ipv = false});
 
   @override
   State<InventoryExportDialog> createState() => _InventoryExportDialogState();
@@ -61,14 +66,18 @@ class _InventoryExportDialogState extends State<InventoryExportDialog> {
     final role = storeId == null
         ? await permissions.getUserRole()
         : await permissions.getUserRoleForStore(storeId);
-    final allowed =
-        PermissionsService.puedeExportarInventarioConCostosPara(role);
+    final ipv = widget.ipv;
+    final allowed = ipv
+        ? PermissionsService.puedeVerPreciosIpvPara(role)
+        : PermissionsService.puedeExportarInventarioConCostosPara(role);
     if (!mounted) return;
     setState(() {
       _canViewGanancias = allowed;
-      _canViewPrecioVenta =
+      // En el IPV «Incluir Precios» ya trae el precio de venta.
+      _canViewPrecioVenta = !ipv &&
           PermissionsService.puedeExportarInventarioConPrecioVentaPara(role);
-      if (!allowed) _includePrecios = false;
+      _includePrecios = ipv ? allowed : (allowed && _includePrecios);
+      if (!_canViewPrecioVenta) _includePrecioVenta = false;
     });
   }
 
@@ -176,6 +185,9 @@ class _InventoryExportDialogState extends State<InventoryExportDialog> {
         includePrecioVenta: _includePrecioVenta && _canViewPrecioVenta,
         includeReservado: true,
         includePresentacion: true,
+        includeDisponible: widget.ipv,
+        reportTitle: widget.ipv ? 'REPORTE IPV' : 'REPORTE DE INVENTARIO',
+        filePrefix: widget.ipv ? 'ipv' : 'inventario',
       );
 
       // Cerrar el diálogo después de la exportación exitosa
@@ -346,10 +358,10 @@ class _InventoryExportDialogState extends State<InventoryExportDialog> {
                   ),
                 ),
                 const SizedBox(width: 16),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Exportar Inventario',
-                    style: TextStyle(
+                    widget.ipv ? 'Exportar IPV' : 'Exportar Inventario',
+                    style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
@@ -798,7 +810,9 @@ class _InventoryExportDialogState extends State<InventoryExportDialog> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'El reporte incluirá las columnas básicas (nombre del producto, stock disponible, cantidad inicial, cantidad final, precio de venta y presentación) más las columnas adicionales seleccionadas.',
+                              widget.ipv
+                                  ? 'El IPV incluye los movimientos del período (inicial, entradas, Disponible = inicial + entradas, extracciones, ventas, pendiente y final) y la presentación${_canViewGanancias ? ', más los precios si están marcados' : ''}.'
+                                  : 'El reporte incluirá las columnas básicas (nombre del producto, stock disponible, cantidad inicial, cantidad final, precio de venta y presentación) más las columnas adicionales seleccionadas.',
                               style: TextStyle(
                                 color: AppColors.info.withOpacity(0.8),
                                 fontSize: 13,
@@ -907,12 +921,15 @@ class _InventoryExportDialogState extends State<InventoryExportDialog> {
 }
 
 /// Función helper para mostrar el diálogo de exportación de inventario
-Future<void> showInventoryExportDialog(BuildContext context) {
+Future<void> showInventoryExportDialog(
+  BuildContext context, {
+  bool ipv = false,
+}) {
   return showDialog<void>(
     context: context,
     barrierDismissible: true,
     builder: (BuildContext context) {
-      return const InventoryExportDialog();
+      return InventoryExportDialog(ipv: ipv);
     },
   );
 }

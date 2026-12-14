@@ -9,6 +9,8 @@ import '../services/user_preferences_service.dart';
 import '../services/permissions_service.dart';
 import '../utils/stock_mixto_formatter.dart';
 import '../widgets/presentacion_equivalencia_widget.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class InventoryTransferScreen extends StatefulWidget {
   const InventoryTransferScreen({super.key});
@@ -668,6 +670,8 @@ class _InventoryTransferScreenState extends State<InventoryTransferScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text(
           'Transferencia de Inventario',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
@@ -676,6 +680,7 @@ class _InventoryTransferScreenState extends State<InventoryTransferScreen> {
         iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
       ),
+      endDrawer: const AdminDrawer(),
       body: Form(
         key: _formKey,
         child: Column(

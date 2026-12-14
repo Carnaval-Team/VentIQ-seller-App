@@ -27,6 +27,7 @@ import 'compras_widgets.dart';
 import 'facturas_screen.dart';
 import 'pendiente_detalle_screen.dart';
 import 'pendientes_widgets.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 /// Panel de compras abiertas.
 class PendientesScreen extends StatefulWidget {
@@ -286,7 +287,8 @@ class _PendientesScreenState extends State<PendientesScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        // Título corto en la barra: el completo va en la cabecera del cuerpo,
+        leading: const AdminBackButton(color: Colors.white),
+// Título corto en la barra: el completo va en la cabecera del cuerpo,
         // que sí tiene ancho para leerlo.
         title: const Text(
           'Pendientes',

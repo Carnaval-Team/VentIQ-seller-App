@@ -7,6 +7,8 @@ import '../widgets/marketing_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 import 'promotion_detail_screen.dart';
 import 'promotion_form_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class PromotionsScreen extends StatefulWidget {
   const PromotionsScreen({super.key});
@@ -244,11 +246,14 @@ class _PromotionsScreenState extends State<PromotionsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Promociones'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
-        actions: const [AppBarStoreSelectorWidget(), MarketingMenuWidget()],
+        actions: const [
+          const EndDrawerButton(),AppBarStoreSelectorWidget(), MarketingMenuWidget()],
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           _buildStatsCards(),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../models/supplier.dart';
 import '../../services/supplier_service.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class AddEditSupplierScreen extends StatefulWidget {
   final Supplier? supplier;
@@ -121,8 +123,10 @@ class _AddEditSupplierScreenState extends State<AddEditSupplierScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(_isEditing ? 'Editar Proveedor' : 'Nuevo Proveedor'),
         actions: [
+          const EndDrawerButton(),
           if (_isLoading)
             const Center(
               child: Padding(
@@ -144,6 +148,7 @@ class _AddEditSupplierScreenState extends State<AddEditSupplierScreen> {
             ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: Form(
         key: _formKey,
         child: SingleChildScrollView(

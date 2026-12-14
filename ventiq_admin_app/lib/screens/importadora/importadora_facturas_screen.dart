@@ -10,6 +10,8 @@ import '../../models/importadora_factura.dart';
 import '../../services/importadora_facturas_service.dart';
 import '../../services/file_picker_service.dart';
 import 'estados_factura_screen.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class ImportadoraFacturasScreen extends StatefulWidget {
   const ImportadoraFacturasScreen({super.key});
@@ -1131,10 +1133,12 @@ class _ImportadoraFacturasScreenState extends State<ImportadoraFacturasScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Pagos a Importadora'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.label_outline),
             tooltip: 'Estados de Factura',
@@ -1164,6 +1168,7 @@ class _ImportadoraFacturasScreenState extends State<ImportadoraFacturasScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: TabBarView(
         controller: _tabController,
         children: [_buildSaldoTab(), _buildFacturasTab()],

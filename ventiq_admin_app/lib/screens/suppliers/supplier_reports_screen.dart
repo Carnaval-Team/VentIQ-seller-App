@@ -4,6 +4,8 @@ import '../../config/app_colors.dart';
 import '../../services/supplier_service.dart';
 import '../../widgets/supplier/supplier_performance_widget.dart';
 import '../../widgets/supplier/supplier_alerts_widget.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class SupplierReportsScreen extends StatefulWidget {
   const SupplierReportsScreen({super.key});
@@ -52,10 +54,12 @@ class _SupplierReportsScreenState extends State<SupplierReportsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Reportes de Proveedores'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           _buildPeriodSelector(),
           const SizedBox(width: 8),
         ],
@@ -71,6 +75,7 @@ class _SupplierReportsScreenState extends State<SupplierReportsScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: TabBarView(
         controller: _tabController,
         children: [

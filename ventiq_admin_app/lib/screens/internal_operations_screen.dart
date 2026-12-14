@@ -6,6 +6,8 @@ import '../services/product_service.dart';
 import '../services/user_preferences_service.dart';
 import '../models/warehouse.dart';
 import '../models/product.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class InternalOperationsScreen extends StatefulWidget {
   const InternalOperationsScreen({super.key});
@@ -34,6 +36,8 @@ class _InternalOperationsScreenState extends State<InternalOperationsScreen> wit
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text(
           'Operaciones Internas',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
@@ -58,6 +62,7 @@ class _InternalOperationsScreenState extends State<InternalOperationsScreen> wit
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: TabBarView(
         controller: _tabController,
         children: const [

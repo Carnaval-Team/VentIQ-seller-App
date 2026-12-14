@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../models/analytics/inventory_metrics.dart';
 import '../../services/analytics_service.dart';
 import '../../widgets/analytics/metric_card.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class StockAlertsDetailScreen extends StatefulWidget {
   final String? initialFilter; // 'critical', 'warning', 'all'
@@ -87,6 +89,7 @@ class _StockAlertsDetailScreenState extends State<StockAlertsDetailScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Alertas de Stock'),
         backgroundColor: Colors.orange,
         foregroundColor: Colors.white,
@@ -130,9 +133,11 @@ class _StockAlertsDetailScreenState extends State<StockAlertsDetailScreen>
                   ],
                 ),
         actions: [
+          const EndDrawerButton(),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAlerts),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading ? _buildLoadingState() : _buildContent(),
     );
   }

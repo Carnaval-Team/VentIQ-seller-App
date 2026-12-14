@@ -5,6 +5,7 @@ import '../../models/hr/hr_attendance.dart';
 import '../../services/hr/hr_attendance_service.dart';
 import '../../services/store_service.dart';
 import '../../widgets/hr/hr_drawer.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 class HRAttendanceHistoryScreen extends StatefulWidget {
   const HRAttendanceHistoryScreen({super.key});
@@ -200,6 +201,7 @@ class _HRAttendanceHistoryScreenState
                 ],
               ),
               actions: [
+          const EndDrawerButton(),
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(),
                   child: const Text('Cancelar'),
@@ -316,6 +318,7 @@ class _HRAttendanceHistoryScreenState
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Historial de Asistencia',
           style: TextStyle(

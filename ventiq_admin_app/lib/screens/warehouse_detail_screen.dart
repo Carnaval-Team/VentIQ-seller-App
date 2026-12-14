@@ -4,6 +4,8 @@ import '../services/warehouse_service.dart';
 import '../models/warehouse.dart';
 import '../utils/navigation_guard.dart';
 import '../utils/stock_mixto_formatter.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class WarehouseDetailScreen extends StatefulWidget {
   final String warehouseId;
@@ -140,11 +142,14 @@ class _WarehouseDetailScreenState extends State<WarehouseDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Detalle de Almacén'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
       backgroundColor: AppColors.background,
+      endDrawer: const AdminDrawer(),
       body:
           _loading || _warehouse == null
               ? const Center(child: CircularProgressIndicator())

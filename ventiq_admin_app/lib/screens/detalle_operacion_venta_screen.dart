@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Pantalla para ver el detalle de una operación de venta específica
 class DetalleOperacionVentaScreen extends StatefulWidget {
@@ -84,6 +86,8 @@ class _DetalleOperacionVentaScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -96,6 +100,7 @@ class _DetalleOperacionVentaScreenState
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _operacion == null

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../config/app_colors.dart';
 import '../services/servicentro_service.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 /// Gestión de combustibles del modo servicentro (gerente).
 ///
@@ -265,6 +266,7 @@ class _ServicentroManagementScreenState
     return Scaffold(
       endDrawer: const AdminDrawer(),
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(
           (widget.tpvNombre == null || widget.tpvNombre!.isEmpty)
               ? 'Servicentro'

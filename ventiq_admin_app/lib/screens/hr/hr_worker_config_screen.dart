@@ -9,6 +9,7 @@ import '../../services/hr/hr_salary_report_service.dart';
 import '../../utils/navigation_guard.dart';
 import '../../widgets/hr/hr_drawer.dart';
 import '../../widgets/hr/hr_modalidad_badge.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 class HRWorkerConfigScreen extends StatefulWidget {
   const HRWorkerConfigScreen({super.key});
@@ -287,6 +288,7 @@ class _HRWorkerConfigScreenState extends State<HRWorkerConfigScreen> {
             ),
           ),
           actions: [
+          const EndDrawerButton(),
             TextButton(
               onPressed:
                   isSaving ? null : () => Navigator.pop(dialogContext),
@@ -794,6 +796,7 @@ class _HRWorkerConfigScreenState extends State<HRWorkerConfigScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Configurar Trabajador',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 20),

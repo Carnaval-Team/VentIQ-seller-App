@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/carnaval_service.dart';
 import '../widgets/bitacora_tile.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// BITÁCORA DE CAPITÁN
 ///
@@ -164,8 +166,10 @@ class _CarnavalBitacoraScreenState extends State<CarnavalBitacoraScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Bitácora de capitán'),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             onPressed: _isLoading ? null : _load,
             icon: const Icon(Icons.refresh),
@@ -173,6 +177,7 @@ class _CarnavalBitacoraScreenState extends State<CarnavalBitacoraScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           Padding(

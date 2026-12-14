@@ -31,6 +31,7 @@ import '../widgets/wapi_ui.dart';
 import 'wapi_agotado_config_screen.dart';
 import 'wapi_product_selector_screen.dart';
 import 'wapi_schedule_config_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 class WapiNotificationsScreen extends StatefulWidget {
   const WapiNotificationsScreen({super.key});
@@ -429,6 +430,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
                   'el pago.',
         ),
         actions: [
+          const EndDrawerButton(),
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
@@ -1616,6 +1618,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Notificación a Clientes'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

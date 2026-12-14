@@ -44,6 +44,11 @@ class ExportService {
     return _boldFont!;
   }
 
+  /// Columna «Disponible» del IPV: lo que hubo para vender en el período,
+  /// cantidad inicial más entradas.
+  static double disponibleInventario(num? inicial, num? entradas) =>
+      (inicial ?? 0).toDouble() + (entradas ?? 0).toDouble();
+
   Future<void> exportCommercialOfferPdf({
     required BuildContext context,
     required String storeName,
@@ -1386,6 +1391,9 @@ class ExportService {
     bool includeReservado = false,
     bool includePresentacion = false,
     bool includeValorInventarioCosto = false,
+    bool includeDisponible = false,
+    String reportTitle = 'REPORTE DE INVENTARIO',
+    String filePrefix = 'inventario',
   }) async {
     try {
       final now = DateTime.now();
@@ -1413,10 +1421,11 @@ class ExportService {
           includeReservado: includeReservado,
           includePresentacion: includePresentacion,
           includeValorInventarioCosto: includeValorInventarioCosto,
+          includeDisponible: includeDisponible,
         );
         mimeType =
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-        fileName = 'inventario_${cleanWarehouse}_$dateStr.xlsx';
+        fileName = '${filePrefix}_${cleanWarehouse}_$dateStr.xlsx';
       } else {
         // Generar PDF
         final pdf = pw.Document();
@@ -1444,7 +1453,7 @@ class ExportService {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'REPORTE DE INVENTARIO',
+                      reportTitle,
                       style: pw.TextStyle(fontSize: 24, font: boldFont),
                     ),
                     pw.SizedBox(height: 8),
@@ -1531,10 +1540,11 @@ class ExportService {
                       includeDescripcionCorta: includeDescripcionCorta,
                       includeDescripcion: includeDescripcion,
                       includePrecios: includePrecios,
-          includePrecioVenta: includePrecioVenta,
+                      includePrecioVenta: includePrecioVenta,
                       includeReservado: includeReservado,
                       includePresentacion: includePresentacion,
                       includeValorInventarioCosto: includeValorInventarioCosto,
+                      includeDisponible: includeDisponible,
                     ),
                   );
 
@@ -1576,7 +1586,7 @@ class ExportService {
 
         fileBytes = await pdf.save();
         mimeType = 'application/pdf';
-        fileName = 'inventario_${cleanWarehouse}_$dateStr.pdf';
+        fileName = '${filePrefix}_${cleanWarehouse}_$dateStr.pdf';
       }
 
       // Manejar descarga según la plataforma
@@ -2107,6 +2117,7 @@ class ExportService {
     bool includeReservado = false,
     bool includePresentacion = false,
     bool includeValorInventarioCosto = false,
+    bool includeDisponible = false,
   }) async {
     final excel = Excel.createExcel();
 
@@ -2169,6 +2180,7 @@ class ExportService {
           includeReservado: includeReservado,
           includePresentacion: includePresentacion,
           includeValorInventarioCosto: includeValorInventarioCosto,
+          includeDisponible: includeDisponible,
         );
       }
     }
@@ -2383,6 +2395,7 @@ class ExportService {
     bool includeReservado = false,
     bool includeValorInventarioCosto = false,
     bool includePresentacion = false,
+    bool includeDisponible = false,
   }) {
     // Crear lista de encabezados dinámicamente
     final headers = <String>['Nombre'];
@@ -2394,13 +2407,16 @@ class ExportService {
     if (includeDescripcionCorta) headers.add('Descripción Corta');
     if (includeDescripcion) headers.add('Descripción');
 
-    final qtyColCount = includeValorInventarioCosto ? 1 : 6;
+    final qtyColCount = includeValorInventarioCosto
+        ? 1
+        : (includeDisponible ? 7 : 6);
     if (includeValorInventarioCosto) {
       headers.add('Cant. Final');
     } else {
       headers.addAll([
         'Cant. Inicial',
         'Entradas',
+        if (includeDisponible) 'Disponible',
         'Extracciones',
         'Ventas',
         'Pendiente',
@@ -2582,6 +2598,11 @@ class ExportService {
         rowData.addAll([
           product.cantidadInicial.toStringAsFixed(1),
           (product.entradasPeriodo ?? 0).toStringAsFixed(1),
+          if (includeDisponible)
+            disponibleInventario(
+              product.cantidadInicial,
+              product.entradasPeriodo,
+            ).toStringAsFixed(1),
           (product.extraccionesPeriodo ?? 0).toStringAsFixed(1),
           (product.ventasPeriodo ?? 0).toStringAsFixed(1),
           reservadoStr,
@@ -2740,6 +2761,7 @@ class ExportService {
     bool includeReservado = false,
     bool includePresentacion = false,
     bool includeValorInventarioCosto = false,
+    bool includeDisponible = false,
   }) {
     // Crear lista de encabezados dinámicamente
     final headers = <String>['Nombre'];
@@ -2782,13 +2804,16 @@ class ExportService {
     }
 
     // Agregar columnas numéricas
-    final qtyColCount = includeValorInventarioCosto ? 1 : 6;
+    final qtyColCount = includeValorInventarioCosto
+        ? 1
+        : (includeDisponible ? 7 : 6);
     if (includeValorInventarioCosto) {
       headers.add('Cant. Fin');
     } else {
       headers.addAll([
         'Cant. Ini',
         'Entradas',
+        if (includeDisponible) 'Disponible',
         'Extracc.',
         'Ventas',
         'Pendiente',
@@ -2879,6 +2904,11 @@ class ExportService {
           (double.tryParse(producto['entradas_periodo']?.toString() ?? '0') ??
                   0)
               .toStringAsFixed(1),
+          if (includeDisponible)
+            disponibleInventario(
+              double.tryParse(producto['cantidad_inicial']?.toString() ?? ''),
+              double.tryParse(producto['entradas_periodo']?.toString() ?? ''),
+            ).toStringAsFixed(1),
           (double.tryParse(
                     producto['extracciones_periodo']?.toString() ?? '0',
                   ) ??

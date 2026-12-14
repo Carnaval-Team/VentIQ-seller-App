@@ -12,6 +12,7 @@ import '../widgets/carnaval_pickup_products_sheet.dart';
 import 'carnaval_audit_screen.dart';
 import 'carnaval_bitacora_screen.dart';
 import 'carnaval_orders_dashboard_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 class CarnavalOrdersScreen extends StatefulWidget {
   const CarnavalOrdersScreen({Key? key}) : super(key: key);
@@ -561,6 +562,7 @@ class _CarnavalOrdersScreenState extends State<CarnavalOrdersScreen> {
                 ),
         ),
         actions: [
+          const EndDrawerButton(),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cerrar'),
@@ -1052,6 +1054,7 @@ class _CarnavalOrdersScreenState extends State<CarnavalOrdersScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Órdenes Carnaval'),
         actions: [
           if (_isAdmin)

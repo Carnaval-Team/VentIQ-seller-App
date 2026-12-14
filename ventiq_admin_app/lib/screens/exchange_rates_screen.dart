@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/currency_display_service.dart';
 import '../widgets/currency_converter_widget.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Pantalla para visualizar tasas de cambio (solo lectura)
 class ExchangeRatesScreen extends StatefulWidget {
@@ -75,10 +77,12 @@ class _ExchangeRatesScreenState extends State<ExchangeRatesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Tasas de Cambio'),
         backgroundColor: Colors.blue,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _refreshRates,
@@ -86,6 +90,7 @@ class _ExchangeRatesScreenState extends State<ExchangeRatesScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(

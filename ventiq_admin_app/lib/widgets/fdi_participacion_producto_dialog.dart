@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
 import '../services/fondo_inversion_service.dart';
+import '../services/permissions_service.dart';
 import '../services/user_preferences_service.dart';
 
 /// Lo que queda de un producto, atribuido a cada inversor.
@@ -222,6 +223,7 @@ class _ParticipacionInversoresDetalleState
     extends State<ParticipacionInversoresDetalle> {
   final _service = FondoInversionService();
   bool _cargando = true;
+  bool _permitido = false;
   Map<String, dynamic> _datos = const {};
 
   @override
@@ -232,10 +234,24 @@ class _ParticipacionInversoresDetalleState
 
   Future<void> _cargar() async {
     try {
+      final permitido = await PermissionsService().canViewGanancias();
+      if (!mounted) return;
+      if (!permitido) {
+        setState(() {
+          _permitido = false;
+          _cargando = false;
+        });
+        return;
+      }
       final idTienda =
           widget.idTienda ?? await UserPreferencesService().getIdTienda();
       if (idTienda == null) {
-        if (mounted) setState(() => _cargando = false);
+        if (mounted) {
+          setState(() {
+            _permitido = true;
+            _cargando = false;
+          });
+        }
         return;
       }
       final datos = await _service.participacionProducto(
@@ -244,6 +260,7 @@ class _ParticipacionInversoresDetalleState
       );
       if (!mounted) return;
       setState(() {
+        _permitido = true;
         _datos = datos;
         _cargando = false;
       });
@@ -271,7 +288,7 @@ class _ParticipacionInversoresDetalleState
 
   @override
   Widget build(BuildContext context) {
-    if (_cargando) return const SizedBox.shrink();
+    if (_cargando || !_permitido) return const SizedBox.shrink();
     final inversores = (_datos['por_inversor'] as List?) ?? const [];
     if (inversores.isEmpty) return const SizedBox.shrink();
 

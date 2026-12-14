@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../config/app_colors.dart';
@@ -413,6 +413,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
           actions: [
+          const EndDrawerButton(),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Cancelar'),
@@ -528,7 +529,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
-          title: const Text(
+title: const Text(
             'Dashboard Ejecutivo',
             style: TextStyle(
               color: Colors.white,
@@ -822,7 +823,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   onTap:
                       () => NavigationGuard.navigateWithPermission(
                         context,
-                        '/products',
+                        '/products-dashboard',
                       ),
                 ),
               ),

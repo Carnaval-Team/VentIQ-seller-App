@@ -3,6 +3,8 @@ import '../config/app_colors.dart';
 import '../services/consignacion_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/subscription_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class CrearContratoConsignacionScreen extends StatefulWidget {
   const CrearContratoConsignacionScreen({Key? key}) : super(key: key);
@@ -121,10 +123,13 @@ class _CrearContratoConsignacionScreenState extends State<CrearContratoConsignac
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Crear Contrato de Consignación'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(

@@ -11,6 +11,8 @@ import '../../services/depositos_bancarios_service.dart';
 import '../../services/file_picker_service.dart';
 import 'estados_deposito_screen.dart';
 import 'bancos_screen.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class DepositosBancariosScreen extends StatefulWidget {
   const DepositosBancariosScreen({super.key});
@@ -1667,10 +1669,12 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Fondo de Caja'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           PopupMenuButton<String>(
             tooltip: 'Más opciones',
             onSelected: (value) async {
@@ -1756,6 +1760,7 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
                 ],
               ),
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           _buildBancoSelector(),

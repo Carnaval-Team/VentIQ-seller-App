@@ -8,6 +8,8 @@ import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/financial_menu_widget.dart';
 import '../widgets/profit_gate.dart';
 import '../widgets/store_selector_widget.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Reportes financieros.
 ///
@@ -89,10 +91,12 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Reportes Financieros'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: const [
+          const EndDrawerButton(),
           AppBarStoreSelectorWidget(),
           FinancialMenuWidget(),
           SizedBox(width: 8),
@@ -111,6 +115,7 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: ProfitGate(
         title: 'Reportes financieros restringidos',
         child: _cargando

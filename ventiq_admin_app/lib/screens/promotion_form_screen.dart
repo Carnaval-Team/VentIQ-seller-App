@@ -10,6 +10,8 @@ import '../services/store_selector_service.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/marketing_menu_widget.dart';
 import '../models/payment_method.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class PromotionFormScreen extends StatefulWidget {
   final promo.Promotion? promotion;
@@ -700,10 +702,12 @@ class _PromotionFormScreenState extends State<PromotionFormScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(_isEditing ? 'Editar Promoción' : 'Nueva Promoción'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           const MarketingMenuWidget(),
           if (_isLoading)
             const Center(
@@ -732,6 +736,7 @@ class _PromotionFormScreenState extends State<PromotionFormScreen> {
             ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: Form(
         key: _formKey,
         child: SingleChildScrollView(

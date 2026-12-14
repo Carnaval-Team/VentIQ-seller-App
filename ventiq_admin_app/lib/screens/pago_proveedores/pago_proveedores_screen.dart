@@ -20,6 +20,8 @@ import '../../services/supplier_service.dart';
 import '../../services/file_picker_service.dart';
 import 'estados_factura_proveedores_screen.dart';
 import 'monedas_proveedores_screen.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class PagoProveedoresScreen extends StatefulWidget {
   const PagoProveedoresScreen({super.key});
@@ -1632,10 +1634,12 @@ class _PagoProveedoresScreenState extends State<PagoProveedoresScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Pago a proveedores'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           PopupMenuButton<String>(
             tooltip: 'Más opciones',
             onSelected: (value) async {
@@ -1704,6 +1708,7 @@ class _PagoProveedoresScreenState extends State<PagoProveedoresScreen>
                 ],
               ),
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           _buildProveedorSelector(),

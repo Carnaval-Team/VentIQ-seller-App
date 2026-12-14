@@ -5,6 +5,7 @@ import '../../services/hr/hr_attendance_service.dart';
 import '../../services/store_service.dart';
 import '../../widgets/hr/hr_drawer.dart';
 import '../../widgets/hr/hr_worker_list_tile.dart';
+import '../../widgets/admin_navigation_chrome.dart';
 
 class HRCheckinScreen extends StatefulWidget {
   const HRCheckinScreen({super.key});
@@ -150,6 +151,7 @@ class _HRCheckinScreenState extends State<HRCheckinScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Firmar Entrada',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 20),
@@ -159,6 +161,7 @@ class _HRCheckinScreenState extends State<HRCheckinScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadWorkers,

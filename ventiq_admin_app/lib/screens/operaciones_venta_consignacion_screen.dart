@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/consignacion_movimientos_service.dart';
 import 'detalle_operacion_venta_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Pantalla para listar operaciones de venta de un contrato con filtros por fechas
 class OperacionesVentaConsignacionScreen extends StatefulWidget {
@@ -126,6 +128,8 @@ class _OperacionesVentaConsignacionScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -137,6 +141,7 @@ class _OperacionesVentaConsignacionScreenState
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Column(

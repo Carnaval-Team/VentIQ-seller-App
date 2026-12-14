@@ -5,19 +5,23 @@ import '../config/app_colors.dart';
 import '../models/estudio_inversion.dart';
 import '../services/currency_service.dart';
 import '../services/estudio_inversion_service.dart';
+import '../services/permissions_service.dart';
 import '../services/product_service.dart';
 import '../widgets/linea_recuperacion_inversion.dart';
 
 /// Abre el estudio histórico de inversión del producto.
 ///
-/// Devuelve true si durante el diálogo se guardó un precio de venta. Quien
-/// lo abrió refresca su listado al cerrar, sea con el botón o tocando fuera.
+/// Solo el dueño. Devuelve true si durante el diálogo se guardó un precio de
+/// venta. Quien lo abrió refresca su listado al cerrar.
 Future<bool> showEstudioInversionProducto(
   BuildContext context, {
   required int idProducto,
   required String nombreProducto,
   String? isotanque,
 }) async {
+  final permitido = await PermissionsService().canViewGanancias();
+  if (!permitido || !context.mounted) return false;
+
   var cambio = false;
   await showDialog<void>(
     context: context,

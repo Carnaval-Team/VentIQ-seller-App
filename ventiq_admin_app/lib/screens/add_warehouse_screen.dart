@@ -3,6 +3,8 @@ import '../config/app_colors.dart';
 import '../models/warehouse.dart';
 import '../services/warehouse_service.dart';
 import '../services/user_preferences_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class AddWarehouseScreen extends StatefulWidget {
   final Warehouse? initialWarehouse;
@@ -121,6 +123,7 @@ class _AddWarehouseScreenState extends State<AddWarehouseScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(
           _isEdit ? 'Editar Almacén' : 'Agregar Almacén',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
@@ -129,6 +132,7 @@ class _AddWarehouseScreenState extends State<AddWarehouseScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
+          const EndDrawerButton(),
           TextButton(
             onPressed: _isLoading ? null : _saveWarehouse,
             child: Text(
@@ -142,6 +146,7 @@ class _AddWarehouseScreenState extends State<AddWarehouseScreen> {
         ],
       ),
       backgroundColor: AppColors.background,
+      endDrawer: const AdminDrawer(),
       body:
           _isLoadingData
               ? const Center(child: CircularProgressIndicator())

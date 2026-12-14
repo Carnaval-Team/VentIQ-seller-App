@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_drawer.dart';
@@ -106,7 +106,7 @@ class _FinancialSetupScreenState extends State<FinancialSetupScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+title: const Text(
           'Configuración Financiera',
           style: TextStyle(
             color: Colors.white,
@@ -119,6 +119,7 @@ class _FinancialSetupScreenState extends State<FinancialSetupScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _checkInitializationStatus,

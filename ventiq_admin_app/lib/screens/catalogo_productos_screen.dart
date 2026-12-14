@@ -4,6 +4,8 @@ import 'dart:io';
 import '../config/app_colors.dart';
 import '../services/catalogo_service.dart';
 import '../services/user_preferences_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class CatalogoProductosScreen extends StatefulWidget {
   const CatalogoProductosScreen({super.key});
@@ -569,10 +571,12 @@ class _CatalogoProductosScreenState extends State<CatalogoProductosScreen> {
       canPop: !_isUpdating,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Gestionar Catálogo'),
+        leading: const AdminBackButton(color: Colors.white),
+        title: const Text('Gestionar Catálogo'),
           backgroundColor: AppColors.primary,
           elevation: 0,
           actions: [
+          const EndDrawerButton(),
             IconButton(
               tooltip: 'Notificaciones WAPI',
               icon: const Icon(Icons.notifications_outlined),

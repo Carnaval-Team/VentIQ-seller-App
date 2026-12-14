@@ -6,6 +6,8 @@ import '../config/app_colors.dart';
 import '../services/consignacion_service.dart';
 import '../services/inventory_service.dart';
 import '../services/user_preferences_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ProductosZonaDestinoScreen extends StatefulWidget {
   final int idContrato;
@@ -107,6 +109,8 @@ class _ProductosZonaDestinoScreenState extends State<ProductosZonaDestinoScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -120,6 +124,7 @@ class _ProductosZonaDestinoScreenState extends State<ProductosZonaDestinoScreen>
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: RefreshIndicator(
         onRefresh: _loadData,
         child: widget.idZonaDestino == null

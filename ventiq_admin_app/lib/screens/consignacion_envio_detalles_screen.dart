@@ -9,6 +9,8 @@ import '../services/export_service.dart';
 import 'confirmar_recepcion_consignacion_screen.dart';
 import '../utils/navigation_guard.dart';
 import '../services/inventory_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ConsignacionEnvioDetallesScreen extends StatefulWidget {
   final int idEnvio;
@@ -201,9 +203,11 @@ class _ConsignacionEnvioDetallesScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Detalles del Envío'),
         elevation: 0,
         actions: [
+          const EndDrawerButton(),
           if (_isExporting)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
@@ -223,6 +227,7 @@ class _ConsignacionEnvioDetallesScreenState
             ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: FutureBuilder<Map<String, dynamic>?>(
         future: _detallesFuture,
         builder: (context, snapshot) {

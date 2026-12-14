@@ -3,6 +3,8 @@ import '../config/app_colors.dart';
 import '../models/analytics/inventory_metrics.dart';
 import '../services/analytics_service.dart';
 import '../widgets/lote_expiry_widgets.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Lista operativa de productos por vencer / vencidos.
 class CaducidadesScreen extends StatefulWidget {
@@ -77,6 +79,7 @@ class _CaducidadesScreenState extends State<CaducidadesScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Caducidades'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
@@ -95,12 +98,14 @@ class _CaducidadesScreenState extends State<CaducidadesScreen>
           ],
         ),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loading ? null : _load,
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null

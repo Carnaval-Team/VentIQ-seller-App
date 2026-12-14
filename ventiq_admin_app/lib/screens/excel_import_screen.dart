@@ -13,6 +13,7 @@ import '../widgets/admin_drawer.dart';
 import '../services/user_preferences_service.dart';
 import '../services/warehouse_service.dart';
 import '../services/currency_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 class ExcelImportScreen extends StatefulWidget {
   const ExcelImportScreen({super.key});
@@ -187,6 +188,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Importar Productos desde Excel'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
@@ -1310,6 +1312,7 @@ class _ExcelImportScreenState extends State<ExcelImportScreen> {
                 ],
               ),
               actions: [
+          const EndDrawerButton(),
                 TextButton(
                   onPressed: () => Navigator.pop(context, null),
                   child: const Text('Cancelar'),

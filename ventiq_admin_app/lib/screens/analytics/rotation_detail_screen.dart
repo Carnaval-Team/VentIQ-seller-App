@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../models/analytics/inventory_metrics.dart';
 import '../../services/analytics_service.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class RotationDetailScreen extends StatefulWidget {
   const RotationDetailScreen({super.key});
@@ -160,10 +162,13 @@ class _RotationDetailScreenState extends State<RotationDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Rotación de Inventario - Análisis Detallado'),
         backgroundColor: Colors.purple,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading ? _buildLoadingState() : _buildContent(),
     );
   }

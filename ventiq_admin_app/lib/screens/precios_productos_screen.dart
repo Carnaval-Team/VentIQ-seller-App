@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_colors.dart';
 import '../services/costos_adicionales_service.dart';
@@ -1113,7 +1113,7 @@ class _PreciosProductosScreenState extends State<PreciosProductosScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+title: const Text(
           'Gestión de Precios',
           style: TextStyle(
             color: Colors.white,

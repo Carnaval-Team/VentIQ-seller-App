@@ -9,6 +9,8 @@ import '../../utils/navigation_guard.dart';
 import '../../utils/price_list_calculos.dart';
 import '../../widgets/price_lists/price_list_ui.dart';
 import 'price_list_editor_screen.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 /// Listado de listas de precios de la tienda (plan §4.1.1).
 ///
@@ -281,8 +283,10 @@ class _PriceListsScreenState extends State<PriceListsScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Listas de precios'),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             tooltip: 'Actualizar',
             onPressed: _cargando ? null : _cargar,
@@ -318,6 +322,7 @@ class _PriceListsScreenState extends State<PriceListsScreen> {
               label: const Text('Nueva lista'),
             )
           : null,
+      endDrawer: const AdminDrawer(),
       body: _cuerpo(),
     );
   }

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_colors.dart';
@@ -405,6 +405,7 @@ class _InventoryAdjustmentScreenState extends State<InventoryAdjustmentScreen> {
                 ],
               ),
               actions: [
+          const EndDrawerButton(),
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(),
                   child: const Text('Cancelar'),
@@ -583,7 +584,7 @@ class _InventoryAdjustmentScreenState extends State<InventoryAdjustmentScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(
+title: Text(
           title,
           style: const TextStyle(
             color: Colors.white,

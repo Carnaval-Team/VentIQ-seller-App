@@ -11,6 +11,8 @@ import '../services/currency_display_service.dart';
 import '../widgets/currency_converter_widget.dart';
 import '../widgets/profit_gate.dart';
 import '../services/permissions_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ProductionCostsScreen extends StatefulWidget {
   const ProductionCostsScreen({super.key});
@@ -306,10 +308,12 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Costos de Producción'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: Icon(
               _showCurrencyConverter
@@ -336,6 +340,7 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
           ],
         ),
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           // Convertidor de monedas (mostrar/ocultar)

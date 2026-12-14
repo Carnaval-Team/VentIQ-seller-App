@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../services/consignacion_categoria_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class MapeoCategoriesConsignacionScreen extends StatefulWidget {
   const MapeoCategoriesConsignacionScreen({Key? key}) : super(key: key);
@@ -202,10 +204,13 @@ class _MapeoCategoriesConsignacionScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Mapear Categorías de Consignación'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _productosSinMapeo.isEmpty

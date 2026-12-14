@@ -7,6 +7,8 @@ import '../services/user_preferences_service.dart';
 import '../services/warehouse_service.dart';
 import '../widgets/conversion_info_widget.dart';
 import '../models/warehouse.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ElaboratedProductsExtractionScreen extends StatefulWidget {
   const ElaboratedProductsExtractionScreen({super.key});
@@ -700,6 +702,7 @@ class _ElaboratedProductsExtractionScreenState
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: Text(
           isTablet ? 'Extracción de Productos Elaborados' : 'Extracción Elaborados',
           style: TextStyle(
@@ -712,6 +715,7 @@ class _ElaboratedProductsExtractionScreenState
         iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
         actions: [
+          const EndDrawerButton(),
           if (_selectedProducts.isNotEmpty)
             Container(
               margin: const EdgeInsets.only(right: 16),
@@ -751,6 +755,7 @@ class _ElaboratedProductsExtractionScreenState
             ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/carnaval_service.dart';
 import '../widgets/carnaval_order_detail_sheet.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Auditoría Carnaval ↔ Inventtia.
 ///
@@ -145,8 +147,10 @@ class _CarnavalAuditScreenState extends State<CarnavalAuditScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Auditoría Carnaval'),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             onPressed: _isLoading ? null : _runAudit,
             icon: const Icon(Icons.refresh),
@@ -154,6 +158,7 @@ class _CarnavalAuditScreenState extends State<CarnavalAuditScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           _buildDateRangeRow(),

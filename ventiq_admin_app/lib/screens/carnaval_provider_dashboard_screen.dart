@@ -4,6 +4,8 @@ import '../config/app_colors.dart';
 import '../models/carnaval_provider_dashboard_data.dart';
 import '../services/carnaval_service.dart';
 import '../services/store_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class CarnavalProviderDashboardScreen extends StatefulWidget {
   const CarnavalProviderDashboardScreen({super.key});
@@ -101,9 +103,12 @@ class _CarnavalProviderDashboardScreenState
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Dashboard de Carnaval'),
         centerTitle: true,
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _error != null

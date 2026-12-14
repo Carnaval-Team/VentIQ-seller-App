@@ -734,6 +734,9 @@ class PermissionsService {
     // Cuentas por Cobrar (solo gerente/supervisor)
     '/cuentas-por-cobrar': [UserRole.gerente, UserRole.supervisor],
     '/fondo-inversion': [UserRole.dueno, UserRole.gerente],
+    // Crear liquidación: misma puerta que el Fondo; el botón/card se
+    // oculta además con canViewGanancias (solo dueño) en la UI.
+    '/fondo-inversion/liquidacion': [UserRole.dueno, UserRole.gerente],
     '/compras': [UserRole.dueno, UserRole.gerente],
     // Fase 9 de Compras: el almacenero entra al panel de pendientes y a la
     // vista de facturas porque es quien recibe la mercancía, pero **sin
@@ -978,6 +981,14 @@ class PermissionsService {
 
   static bool puedeExportarInventarioConPrecioVentaPara(UserRole rol) =>
       rolesExportInventarioConPrecioVenta.contains(rol);
+
+  /// «Exportar IPV» (inventario + columna Disponible): Dueño y Gerente.
+  static bool puedeExportarIpvPara(UserRole rol) =>
+      rol == UserRole.dueno || rol == UserRole.gerente;
+
+  /// En el IPV los precios (costo, venta y ganancia) solo los ve el Dueño; al
+  /// Gerente le llegan únicamente los movimientos de inventario.
+  static bool puedeVerPreciosIpvPara(UserRole rol) => rol == UserRole.dueno;
 
   // =====================================================
   // IMPORTES DE COMPRAS (fase 9: pendientes y facturas)

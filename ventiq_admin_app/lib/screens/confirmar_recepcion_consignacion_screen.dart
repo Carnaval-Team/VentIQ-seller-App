@@ -7,6 +7,8 @@ import '../services/consignacion_envio_listado_service.dart';
 import '../services/currency_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/permissions_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class ConfirmarRecepcionConsignacionScreen extends StatefulWidget {
   final int idContrato;
@@ -190,10 +192,13 @@ class _ConfirmarRecepcionConsignacionScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Revisar Envío de Productos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

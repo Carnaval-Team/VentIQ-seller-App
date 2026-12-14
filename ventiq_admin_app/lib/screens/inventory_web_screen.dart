@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
 import '../services/combustible_service.dart';
 import '../services/permissions_service.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/notification_widget.dart';
 import 'consignacion_screen.dart';
 import 'elaborated_products_extraction_screen.dart';
@@ -23,11 +24,15 @@ import 'inventory_warehouse_screen.dart';
 /// Inventario para la vista web de escritorio.
 ///
 /// Monta las mismas pestañas y pantallas que la versión móvil
-/// (`InventoryScreen`), con cabecera de escritorio, acciones en menú y sin
-/// `AdminBottomNavigation`. La pestaña Resumen es el mismo widget en ambas
-/// plataformas (`InventoryDashboard`), así que los valores no divergen.
+/// (`InventoryScreen`), con cabecera de escritorio y menú lateral. En anchos
+/// < 1100 px muestra `AdminBottomNavigation`; en escritorio solo el drawer.
+/// La pestaña Resumen es el mismo widget en ambas plataformas.
 class InventoryWebScreen extends StatefulWidget {
-  const InventoryWebScreen({super.key});
+  /// Índice inicial del TabBar (0 Resumen, 1 Stock, 2 Movimientos, …).
+  /// Coincide con el orden de `_buildTabs` / `TabBarView`.
+  final int? initialTabIndex;
+
+  const InventoryWebScreen({super.key, this.initialTabIndex});
 
   @override
   State<InventoryWebScreen> createState() => _InventoryWebScreenState();
@@ -73,9 +78,13 @@ class _InventoryWebScreenState extends State<InventoryWebScreen>
     }
     if (!mounted) return;
 
+    final length = tieneCombustibles ? 5 : 4;
+    final initial = widget.initialTabIndex;
     final controller = TabController(
-      length: tieneCombustibles ? 5 : 4,
+      length: length,
       vsync: this,
+      initialIndex:
+          initial != null && initial >= 0 && initial < length ? initial : 0,
     );
     setState(() {
       _idTienda = idTienda;
@@ -223,6 +232,7 @@ class _InventoryWebScreenState extends State<InventoryWebScreen>
               style: TextStyle(fontSize: 13),
             ),
             actions: [
+          const EndDrawerButton(),
               TextButton(
                 onPressed: () {
                   Navigator.of(dialogContext).pop();
@@ -299,6 +309,10 @@ class _InventoryWebScreenState extends State<InventoryWebScreen>
         ],
       ),
       endDrawer: const AdminDrawer(),
+      bottomNavigationBar: adminBottomNavIfCompact(
+        context,
+        currentRoute: '/inventory',
+      ),
       body: Column(
         children: [
           Padding(

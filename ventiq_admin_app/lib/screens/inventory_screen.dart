@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../widgets/admin_drawer.dart';
 import '../widgets/admin_bottom_navigation.dart';
@@ -21,7 +21,10 @@ import '../services/user_preferences_service.dart';
 import 'inventario/combustibles_tab.dart';
 
 class InventoryScreen extends StatefulWidget {
-  const InventoryScreen({super.key});
+  /// Índice inicial del TabBar (0 Dashboard, 1 Stock, 2 Movimientos, …).
+  final int? initialTabIndex;
+
+  const InventoryScreen({super.key, this.initialTabIndex});
 
   @override
   State<InventoryScreen> createState() => _InventoryScreenState();
@@ -76,9 +79,13 @@ class _InventoryScreenState extends State<InventoryScreen>
     }
 
     if (!mounted) return;
+    final length = tieneCombustibles ? 5 : 4;
+    final initial = widget.initialTabIndex;
     final controller = TabController(
-      length: tieneCombustibles ? 5 : 4,
+      length: length,
       vsync: this,
+      initialIndex:
+          initial != null && initial >= 0 && initial < length ? initial : 0,
     );
     controller.addListener(_onTabChanged);
     setState(() {
@@ -418,6 +425,7 @@ class _InventoryScreenState extends State<InventoryScreen>
                   title: const Text('Ajuste de inventario'),
                   content: const Text('Elige el tipo de ajuste a registrar.'),
                   actions: [
+          const EndDrawerButton(),
                     TextButton(
                       onPressed: () => Navigator.pop(context, 'excess'),
                       child: const Text('Exceso'),
@@ -538,7 +546,7 @@ class _InventoryScreenState extends State<InventoryScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        toolbarHeight: isNarrow ? 48 : null,
+toolbarHeight: isNarrow ? 48 : null,
         title: Text(
           'Control de Inventario',
           style: TextStyle(

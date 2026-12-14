@@ -57,6 +57,8 @@ import 'screens/wifi_printers_screen.dart';
 import 'screens/consignacion_screen.dart';
 import 'screens/cuentas_por_cobrar_screen.dart';
 import 'screens/fondo_inversion_screen.dart';
+import 'screens/fondo_inversion/fdi_liquidacion_screen.dart';
+import 'services/sales_service.dart';
 import 'screens/compras/compras_list_screen.dart';
 import 'screens/compras/pendientes_screen.dart';
 import 'screens/compras/pendiente_detalle_screen.dart';
@@ -237,9 +239,19 @@ class MyApp extends StatelessWidget {
         // categorías (especial/orden_home/contador) vive en Ajustes →
         // Categorías, así que /categories la abre directamente.
         '/categories': (context) => const SettingsScreen(),
-        '/inventory': (context) => PlatformUtils.isWeb
-            ? const InventoryWebScreen()
-            : const InventoryScreen(),
+        '/inventory': (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          int? tab;
+          if (args is Map) {
+            final raw = args['tab'] ?? args['initialTabIndex'];
+            tab = raw is int ? raw : int.tryParse('$raw');
+          } else if (args is int) {
+            tab = args;
+          }
+          return PlatformUtils.isWeb
+              ? InventoryWebScreen(initialTabIndex: tab)
+              : InventoryScreen(initialTabIndex: tab);
+        },
         '/sales': (context) => const SalesScreen(),
         '/price-lists': (context) => const PriceListsScreen(),
         '/tpv-management': (context) => const TpvManagementScreen(),
@@ -309,6 +321,37 @@ class MyApp extends StatelessWidget {
         '/consignacion': (context) => const ConsignacionScreen(),
         '/cuentas-por-cobrar': (context) => const CuentasPorCobrarScreen(),
         '/fondo-inversion': (context) => const FondoInversionScreen(),
+        '/fondo-inversion/liquidacion': (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          DateTime? desde;
+          DateTime? hasta;
+          var totales = const <TotalesPorMonedaProducto>[];
+          // Sin argumentos (card del resumen): selector de fechas arriba.
+          var mostrarSelector = true;
+          if (args is Map) {
+            final rawDesde = args['desde'];
+            final rawHasta = args['hasta'];
+            if (rawDesde is DateTime) desde = rawDesde;
+            if (rawHasta is DateTime) hasta = rawHasta;
+            final rawTotales = args['totalesPorMoneda'];
+            if (rawTotales is List<TotalesPorMonedaProducto>) {
+              totales = rawTotales;
+            }
+            final rawSel = args['mostrarSelectorFechas'];
+            if (rawSel is bool) {
+              mostrarSelector = rawSel;
+            } else if (desde != null && hasta != null) {
+              // Proveedores ya manda el rango: no re-pedir fechas.
+              mostrarSelector = false;
+            }
+          }
+          return FdiLiquidacionScreen(
+            desde: desde,
+            hasta: hasta,
+            totalesPorMoneda: totales,
+            mostrarSelectorFechas: mostrarSelector,
+          );
+        },
         '/compras': (context) => const ComprasListScreen(),
         // Fase 9 de Compras: panel de pendientes de recepción, detalle de
         // faltantes por línea y vista documental de facturas. El detalle

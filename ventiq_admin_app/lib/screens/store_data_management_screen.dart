@@ -10,6 +10,8 @@ import '../services/geonames_service.dart';
 import '../services/image_picker_service.dart';
 import 'package:dropdown_search/dropdown_search.dart';
 import 'package:country_flags/country_flags.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class StoreDataManagementScreen extends StatefulWidget {
   final int storeId;
@@ -457,9 +459,12 @@ class _StoreDataManagementScreenState extends State<StoreDataManagementScreen> {
     if (_isLoading) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Gestionar Tienda'),
+        leading: const AdminBackButton(color: Colors.white),
+          actions: const [EndDrawerButton()],
+        title: const Text('Gestionar Tienda'),
           backgroundColor: AppColors.primary,
         ),
+      endDrawer: const AdminDrawer(),
         body: const Center(child: CircularProgressIndicator()),
       );
     }

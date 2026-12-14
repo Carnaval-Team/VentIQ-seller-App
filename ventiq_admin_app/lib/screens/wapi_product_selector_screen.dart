@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_colors.dart';
 import '../services/marketplace_product_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Tamaño de página efectivo del selector de productos.
 ///
@@ -360,10 +362,13 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: const Text('Seleccionar productos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: _loadingInitial
           ? const Center(child: CircularProgressIndicator())
           : _error != null

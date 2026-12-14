@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ventiq_admin_app/services/export_service.dart';
 import 'package:ventiq_admin_app/services/permissions_service.dart';
 
 void main() {
@@ -23,6 +24,50 @@ void main() {
           reason: '$rol',
         );
       }
+    });
+
+    test('IPV: Dueño y Gerente; precios solo el Dueño', () {
+      for (final rol in UserRole.values) {
+        expect(
+          PermissionsService.puedeExportarIpvPara(rol),
+          rol == UserRole.dueno || rol == UserRole.gerente,
+          reason: '$rol',
+        );
+        expect(
+          PermissionsService.puedeVerPreciosIpvPara(rol),
+          rol == UserRole.dueno,
+          reason: '$rol',
+        );
+      }
+    });
+
+    test('Disponible = inicial + entradas', () {
+      expect(ExportService.disponibleInventario(10, 5), 15);
+      expect(ExportService.disponibleInventario(2.5, null), 2.5);
+      expect(ExportService.disponibleInventario(null, null), 0);
+    });
+
+    test('IPV cableado: menú, Disponible y precios marcados por defecto', () {
+      final screen = File(
+        'lib/screens/inventory_stock_screen.dart',
+      ).readAsStringSync();
+      expect(screen, contains("Text('Exportar IPV')"));
+      expect(screen, contains('if (_puedeExportarIpv)'));
+      expect(screen, contains('showInventoryExportDialog(context, ipv: true)'));
+
+      final dialog = File(
+        'lib/widgets/inventory_export_dialog.dart',
+      ).readAsStringSync();
+      expect(dialog, contains('includeDisponible: widget.ipv'));
+      expect(dialog, contains('PermissionsService.puedeVerPreciosIpvPara(role)'));
+      expect(dialog, contains('_includePrecios = ipv ? allowed'));
+
+      final service = File('lib/services/export_service.dart').readAsStringSync();
+      expect(
+        RegExp(r"if \(includeDisponible\) 'Disponible'").allMatches(service),
+        hasLength(2),
+        reason: 'Excel y PDF',
+      );
     });
 
     test('el diálogo usa la regla de exportación, no canViewGanancias', () {

@@ -5,6 +5,8 @@ import '../../widgets/supplier/supplier_card.dart';
 import 'add_edit_supplier_screen.dart';
 import 'supplier_detail_screen.dart';
 import '../../utils/navigation_guard.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class SuppliersListScreen extends StatefulWidget {
   const SuppliersListScreen({super.key});
@@ -175,8 +177,10 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Proveedores'),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.analytics),
             onPressed: () => Navigator.pushNamed(context, '/supplier-reports'),
@@ -189,6 +193,7 @@ class _SuppliersListScreenState extends State<SuppliersListScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: Column(
         children: [
           // Barra de búsqueda y estadísticas

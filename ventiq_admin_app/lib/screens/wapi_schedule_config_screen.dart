@@ -8,6 +8,8 @@ import '../services/wapi_notification_service.dart';
 import '../utils/timezone_helper.dart';
 import '../widgets/wapi_destinatario_picker.dart';
 import 'wapi_product_selector_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 /// Configuración de envío automático diario (Plan Avanzado).
 class WapiScheduleConfigScreen extends StatefulWidget {
@@ -238,12 +240,15 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
+        actions: const [EndDrawerButton()],
         title: Text(widget.existente == null
             ? 'Nueva programación diaria'
             : 'Editar programación diaria'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
+      endDrawer: const AdminDrawer(),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: ConstrainedBox(

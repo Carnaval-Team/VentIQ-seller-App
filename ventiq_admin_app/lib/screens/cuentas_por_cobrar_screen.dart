@@ -4,6 +4,7 @@ import '../widgets/admin_drawer.dart';
 import '../models/cxc_cliente.dart';
 import '../services/cxc_service.dart';
 import 'cliente_cxc_detail_screen.dart';
+import '../widgets/admin_navigation_chrome.dart';
 
 class CuentasPorCobrarScreen extends StatefulWidget {
   const CuentasPorCobrarScreen({super.key});
@@ -73,6 +74,7 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Cuentas por Cobrar',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
@@ -80,6 +82,7 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
         backgroundColor: AppColors.primary,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadData,

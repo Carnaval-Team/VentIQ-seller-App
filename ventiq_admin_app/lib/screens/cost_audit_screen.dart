@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/financial_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class CostAuditScreen extends StatefulWidget {
   const CostAuditScreen({Key? key}) : super(key: key);
@@ -128,10 +130,12 @@ class _CostAuditScreenState extends State<CostAuditScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Auditoría de Costos'),
         backgroundColor: Colors.purple[700],
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.filter_list),
             onPressed: _showFilterDialog,
@@ -142,6 +146,7 @@ class _CostAuditScreenState extends State<CostAuditScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Column(

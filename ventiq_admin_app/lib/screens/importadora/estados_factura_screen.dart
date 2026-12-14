@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../config/app_colors.dart';
 import '../../models/importadora_factura.dart';
 import '../../services/importadora_facturas_service.dart';
+import '../../widgets/admin_navigation_chrome.dart';
+import '../../widgets/admin_drawer.dart';
 
 class EstadosFacturaScreen extends StatefulWidget {
   const EstadosFacturaScreen({super.key});
@@ -351,10 +353,12 @@ class _EstadosFacturaScreenState extends State<EstadosFacturaScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text('Estados de Factura'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const EndDrawerButton(),
           if (_estados.isEmpty)
             TextButton.icon(
               onPressed: _inicializarEstandar,
@@ -371,6 +375,7 @@ class _EstadosFacturaScreenState extends State<EstadosFacturaScreen> {
           ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body:
           _isLoading
               ? const Center(

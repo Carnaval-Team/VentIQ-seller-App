@@ -39,6 +39,7 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 ## Exportación de inventario con precios (admin)
 
 - `InventoryExportDialog` decide por rol con `PermissionsService.puedeExportarInventarioConCostosPara` (costo, ganancia y %: Dueño y **Auditor**) y `puedeExportarInventarioConPrecioVentaPara` (precio de venta: Dueño, Gerente y Auditor). Es una excepción acotada a esa exportación: `canViewGanancias` sigue siendo solo del Dueño en el resto de la app. Verificación: `flutter test --no-pub test/ganancias_role_gate_test.dart test/app_compile_test.dart`.
+- «Exportar IPV» (Stock → Acciones) es el mismo diálogo con `ipv: true`: solo Dueño y Gerente (`puedeExportarIpvPara`). Añade la columna «Disponible» = inicial + entradas (`ExportService.disponibleInventario`) entre Entradas y Extracciones en Excel y PDF. «Incluir Precios» viene marcado y solo se ofrece al Dueño (`puedeVerPreciosIpvPara`); el Gerente exporta solo movimientos, sin ninguna columna de precio.
 
 ## Factura de operación del admin
 

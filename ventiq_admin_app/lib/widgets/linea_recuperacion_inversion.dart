@@ -5,13 +5,13 @@ import '../config/app_colors.dart';
 import '../models/estudio_inversion.dart';
 import '../screens/estudio_inversion_producto_dialog.dart';
 import '../services/estudio_inversion_service.dart';
+import '../services/permissions_service.dart';
 
 /// Línea de recuperación en el detalle de stock.
 ///
-/// El extremo derecho es el valor del producto a precio de venta. La marca
-/// es el saldo de la inversión. El relleno es lo recaudado: naranja si todavía
-/// no llega al costo y azul cuando lo alcanza. Toda la tarjeta abre el
-/// estudio completo, con el cambio de precio.
+/// Solo el dueño la ve. El extremo derecho es el valor del producto a precio
+/// de venta. La marca es el saldo de la inversión. El relleno es lo recaudado:
+/// naranja si todavía no llega al costo y azul cuando lo alcanza.
 class LineaRecuperacionInversion extends StatefulWidget {
   final int idProducto;
   final String nombreProducto;
@@ -30,18 +30,41 @@ class LineaRecuperacionInversion extends StatefulWidget {
 }
 
 class _LineaRecuperacionInversionState extends State<LineaRecuperacionInversion> {
-  late Future<EstudioInversion> _futuro;
+  Future<EstudioInversion>? _futuro;
+  bool _permitido = false;
+  bool _listo = false;
 
   @override
   void initState() {
     super.initState();
-    _futuro = EstudioInversionService().cargar(widget.idProducto);
+    _verificarYCargar();
+  }
+
+  Future<void> _verificarYCargar() async {
+    final ok = await PermissionsService().canViewGanancias();
+    if (!mounted) return;
+    if (!ok) {
+      setState(() {
+        _permitido = false;
+        _listo = true;
+      });
+      return;
+    }
+    setState(() {
+      _permitido = true;
+      _listo = true;
+      _futuro = EstudioInversionService().cargar(widget.idProducto);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_listo || !_permitido) return const SizedBox.shrink();
+    final futuro = _futuro;
+    if (futuro == null) return const SizedBox.shrink();
+
     return FutureBuilder<EstudioInversion>(
-      future: _futuro,
+      future: futuro,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           if (widget.compacta) return const SizedBox.shrink();

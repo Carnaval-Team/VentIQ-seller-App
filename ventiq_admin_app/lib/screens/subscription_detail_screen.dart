@@ -9,6 +9,8 @@ import '../services/subscription_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/subscription_guard_service.dart';
 import '../services/auth_service.dart';
+import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/admin_drawer.dart';
 
 class SubscriptionDetailScreen extends StatefulWidget {
   const SubscriptionDetailScreen({super.key});
@@ -82,6 +84,7 @@ class _SubscriptionDetailScreenState extends State<SubscriptionDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: const AdminBackButton(color: Colors.white),
         title: const Text(
           'Detalles de Suscripción',
           style: TextStyle(
@@ -94,6 +97,7 @@ class _SubscriptionDetailScreenState extends State<SubscriptionDetailScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           // Mostrar botón de dashboard si hay suscripción activa
           if (_activeSubscription != null && _activeSubscription!.isActive)
             IconButton(
@@ -110,6 +114,7 @@ class _SubscriptionDetailScreenState extends State<SubscriptionDetailScreen> {
             ),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

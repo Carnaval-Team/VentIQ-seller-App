@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -31,7 +31,6 @@ import '../services/sales_analyst_controller.dart';
 import '../services/subscription_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/permissions_service.dart';
-import '../widgets/fdi_liquidacion_dialog.dart';
 import '../widgets/sales_totals_summary.dart';
 
 // Importación condicional para descargas en web
@@ -2571,7 +2570,7 @@ class _SalesScreenState extends State<SalesScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
+title: const Text(
           'Monitoreo de Ventas',
           style: TextStyle(
             color: Colors.white,
@@ -2584,6 +2583,7 @@ class _SalesScreenState extends State<SalesScreen>
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.support_agent, color: Colors.white),
             onPressed: () => AdminAiAssistantSheet.show(context),
@@ -3763,15 +3763,17 @@ class _SalesScreenState extends State<SalesScreen>
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: () async {
-                      final liquidada = await showDialog<bool>(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (_) => FdiLiquidacionDialog(
-                          desde: _startDate,
-                          hasta: _endDate,
-                          totalesPorMoneda: _totalesPorMoneda,
-                        ),
-                      );
+                      final liquidada =
+                          await Navigator.pushNamed<Object?>(
+                            context,
+                            '/fondo-inversion/liquidacion',
+                            arguments: {
+                              'desde': _startDate,
+                              'hasta': _endDate,
+                              'totalesPorMoneda': _totalesPorMoneda,
+                              'mostrarSelectorFechas': false,
+                            },
+                          );
                       if (liquidada == true && mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
