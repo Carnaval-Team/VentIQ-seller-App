@@ -1,6 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/estudio_inversion.dart';
+import '../models/estudio_isotanque.dart';
+import 'combustible_service.dart';
 import 'user_preferences_service.dart';
 
 /// Lee la historia completa de un producto en la tienda activa y la entrega
@@ -45,6 +47,77 @@ class EstudioInversionService {
       ventas: detalle[1]! as List<VentaInversion>,
       existencia: detalle[2] as List<ExistenciaProducto>?,
     ).conPrecioActual(usd: precio.usd, cup: precio.cup);
+  }
+
+  /// Estudio de un isotanque: costo, cobro y merma solo de ese tanque.
+  Future<EstudioInversion> cargarIsotanque(int idProducto, String isotanque) async {
+    final estudios = await cargarIsotanques(idProducto, [isotanque]);
+    final estudio = estudios[isotanque];
+    if (estudio == null) {
+      throw StateError('No hay estudio para el isotanque $isotanque');
+    }
+    return estudio;
+  }
+
+  /// Un estudio por isotanque. La clave es el nombre pedido.
+  Future<Map<String, EstudioInversion>> cargarIsotanques(
+    int idProducto,
+    List<String> isotanques,
+  ) async {
+    final nombres = isotanques.map((nombre) => nombre.trim()).where((nombre) => nombre.isNotEmpty).toList();
+    if (nombres.isEmpty) return const {};
+    final idTienda = await _preferencias.getIdTienda();
+    if (idTienda == null) {
+      throw StateError('No hay tienda seleccionada');
+    }
+
+    final base = await Future.wait<Object?>([
+      _idTipoVenta(),
+      _tabla(idProducto),
+      _precios(idProducto),
+      _precioActual(idProducto),
+    ]);
+    final idVenta = base[0] as int?;
+    final factores = base[1]! as TablaPresentaciones;
+    final referencias = base[2]! as List<PrecioReferencia>;
+    final precio = base[3]! as ({double? usd, double? cup});
+    final dinero = await Future.wait<Object?>([
+      _aportesRecepcion(idProducto, idTienda, factores),
+      _aportesVenta(idProducto, idTienda, idVenta, factores, referencias),
+    ]);
+    final recepciones = dinero[0]! as List<AporteRecepcion>;
+    final ventas = dinero[1]! as List<AporteVenta>;
+
+    final estudios = <String, EstudioInversion>{};
+    await Future.wait(nombres.map((nombre) async {
+      try {
+        final detalle = await CombustibleService.detalle(
+          idTienda: idTienda,
+          idProducto: idProducto,
+          isotanque: nombre,
+        );
+        final estudio = estudioDeIsotanque(
+          recepciones: recepciones,
+          ventas: ventas,
+          movimientos: [
+            for (final movimiento in detalle.movimientos)
+              MovimientoTanque(
+                fecha: movimiento.fecha ?? DateTime.fromMillisecondsSinceEpoch(0),
+                tipo: movimiento.tipo,
+                cantidad: movimiento.cantidad,
+                idOperacion: movimiento.idOperacion,
+                cancelada: movimiento.cancelada,
+              ),
+          ],
+          precioUsd: precio.usd,
+          precioCup: precio.cup,
+        );
+        estudios[nombre] = estudio;
+      } catch (_) {
+        // Un tanque sin detalle no oculta a los demás.
+      }
+    }));
+    return estudios;
   }
 
   /// Productos de la tienda cuyo saldo actual, en unidades base, es positivo.
@@ -595,6 +668,79 @@ class EstudioInversionService {
       importeNativo: importe,
       tasaUsd: tasa,
     );
+  }
+
+  Future<List<AporteRecepcion>> _aportesRecepcion(
+    int idProducto,
+    int idTienda,
+    TablaPresentaciones factores,
+  ) async {
+    final lineas = await _paginaDonde(
+      () => _supabase
+          .from('app_dat_recepcion_productos')
+          .select(
+            'id_operacion, id_presentacion, cantidad, precio_unitario, costo_real, bonificacion_cantidad, created_at',
+          )
+          .eq('id_producto', idProducto)
+          .order('id'),
+    );
+    final completadas = await _operacionesCompletadas(
+      lineas.map((linea) => (linea['id_operacion'] as num?)?.toInt()).whereType<int>(),
+      idTienda,
+    );
+    final aportes = <AporteRecepcion>[];
+    for (final linea in lineas) {
+      final id = (linea['id_operacion'] as num?)?.toInt();
+      if (id == null || !completadas.contains(id)) continue;
+      final recepcion = _recepcion(linea, factores);
+      aportes.add(
+        AporteRecepcion(
+          idOperacion: id,
+          fecha: recepcion.fecha,
+          unidadesBase: recepcion.unidadesBase,
+          totalUsd: recepcion.totalUsd,
+        ),
+      );
+    }
+    return aportes;
+  }
+
+  Future<List<AporteVenta>> _aportesVenta(
+    int idProducto,
+    int idTienda,
+    int? idVenta,
+    TablaPresentaciones factores,
+    List<PrecioReferencia> precios,
+  ) async {
+    if (idVenta == null) return const [];
+    final lineas = await _paginaDonde(
+      () => _supabase
+          .from('app_dat_extraccion_productos')
+          .select(
+            'id_operacion, id_presentacion, id_variante, cantidad, precio_unitario, importe, moneda_venta, precio_unitario_neto_nativo, created_at',
+          )
+          .eq('id_producto', idProducto)
+          .order('id'),
+    );
+    final ids = lineas.map((linea) => (linea['id_operacion'] as num?)?.toInt()).whereType<int>();
+    final completadas = await _operacionesCompletadas(ids, idTienda, idTipo: idVenta);
+    final aportes = <AporteVenta>[];
+    for (final linea in lineas) {
+      final id = (linea['id_operacion'] as num?)?.toInt();
+      if (id == null || !completadas.contains(id)) continue;
+      final venta = _venta(linea, factores, precios);
+      aportes.add(
+        AporteVenta(
+          idOperacion: id,
+          fecha: venta.fecha,
+          unidadesBase: venta.unidadesBase,
+          moneda: venta.moneda,
+          importeNativo: venta.importeNativo,
+          tasaUsd: venta.tasaUsd,
+        ),
+      );
+    }
+    return aportes;
   }
 
   Future<List<ExistenciaProducto>?> _existencia(

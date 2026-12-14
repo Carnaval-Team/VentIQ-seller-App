@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 import '../models/inventory.dart';
 import '../models/warehouse.dart';
 import '../config/app_colors.dart';
+import '../utils/invoice_pdf_sections.dart';
 
 // Importación condicional para web
 import 'web_download_stub.dart'
@@ -3985,11 +3986,14 @@ class ExportService {
     required List<Map<String, String>> rows,
     Map<String, double> totals = const {},
     double? usdRate,
+    List<(String, String)> customerLines = const [],
+    ({double subtotal, String label, double amount, double total})? discount,
+    bool includeSignatures = false,
   }) async {
     try {
       final dateStr = DateFormat('yyyyMMdd_HHmmss').format(operationDate);
       final fileName = 'Factura_Op_${operationId}_$dateStr.pdf';
-      final fileBytes = await _generateOperationInvoicePdf(
+      final fileBytes = await generateOperationInvoicePdf(
         operationId: operationId,
         operationDate: operationDate,
         storeName: storeName,
@@ -4001,6 +4005,9 @@ class ExportService {
         rows: rows,
         totals: totals,
         usdRate: usdRate,
+        customerLines: customerLines,
+        discount: discount,
+        includeSignatures: includeSignatures,
       );
 
       const mimeType = 'application/pdf';
@@ -4054,7 +4061,10 @@ class ExportService {
     }
   }
 
-  Future<Uint8List> _generateOperationInvoicePdf({
+  /// Genera los bytes de la factura de operación. [regularFont]/[boldFont]
+  /// por defecto son Roboto de Google Fonts (las pruebas pasan las suyas).
+  @visibleForTesting
+  Future<Uint8List> generateOperationInvoicePdf({
     required String operationId,
     required DateTime operationDate,
     required String storeName,
@@ -4066,10 +4076,15 @@ class ExportService {
     required List<Map<String, String>> rows,
     required Map<String, double> totals,
     required double? usdRate,
+    List<(String, String)> customerLines = const [],
+    ({double subtotal, String label, double amount, double total})? discount,
+    bool includeSignatures = false,
+    pw.Font? regularFont,
+    pw.Font? boldFont,
   }) async {
     final pdf = pw.Document();
-    final regularFont = await _getRegularFont();
-    final boldFont = await _getBoldFont();
+    regularFont ??= await _getRegularFont();
+    boldFont ??= await _getBoldFont();
     final dateFormatter = DateFormat('dd/MM/yyyy HH:mm');
     final numFormatter = NumberFormat('#,##0.00');
 
@@ -4132,6 +4147,7 @@ class ExportService {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
         header: (pw.Context ctx) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
@@ -4224,16 +4240,7 @@ class ExportService {
                 ),
               ],
             ),
-            pw.SizedBox(height: 20),
-            pw.Text(
-              'Productos',
-              style: pw.TextStyle(
-                font: boldFont,
-                fontSize: 13,
-                color: PdfColor.fromHex('#0F172A'),
-              ),
-            ),
-            pw.SizedBox(height: 6),
+            pw.SizedBox(height: 16),
           ],
         ),
         footer: (pw.Context ctx) => pw.Column(
@@ -4263,6 +4270,19 @@ class ExportService {
           ],
         ),
         build: (pw.Context ctx) => [
+          if (customerLines.isNotEmpty) ...[
+            InvoicePdfSections.customer(customerLines),
+            pw.SizedBox(height: 14),
+          ],
+          pw.Text(
+            'Productos',
+            style: pw.TextStyle(
+              font: boldFont,
+              fontSize: 13,
+              color: PdfColor.fromHex('#0F172A'),
+            ),
+          ),
+          pw.SizedBox(height: 6),
           pw.Table(
             border: pw.TableBorder(
               horizontalInside:
@@ -4306,6 +4326,18 @@ class ExportService {
             ],
           ),
           pw.SizedBox(height: 10),
+          if (discount != null)
+            InvoicePdfSections.discountSummary(
+              subtotal: discount.subtotal,
+              label: discount.label,
+              amount: discount.amount,
+              total: discount.total,
+              format: _fmt,
+            ),
+          if (includeSignatures) ...[
+            pw.SizedBox(height: 36),
+            InvoicePdfSections.signatures(),
+          ],
         ],
       ),
     );

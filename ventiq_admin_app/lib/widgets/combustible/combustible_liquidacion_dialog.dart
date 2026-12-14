@@ -202,7 +202,7 @@ class _CombustibleLiquidacionDialogState
     return construirDetalleLiquidacionCombustible(
       reparto: _reparto,
       pagos: _pagos,
-      gananciaCup: preview.ganancia,
+      gananciaCup: preview.gananciaNeta,
       ventaCup: preview.ventaTotal,
     );
   }
@@ -211,7 +211,7 @@ class _CombustibleLiquidacionDialogState
     CombustibleLiquidacionPreview preview,
     List<FdiCuenta> cuentas,
   ) {
-    for (final fila in preview.capital) {
+    for (final fila in [...preview.capital, ...preview.capitalMerma]) {
       _destinoCapital.putIfAbsent(fila.idInversor, () => 'efectivo');
       _cuentaCapital.putIfAbsent(fila.idInversor, () {
         for (final cuenta in cuentas) {
@@ -223,7 +223,10 @@ class _CombustibleLiquidacionDialogState
   }
 
   Set<int> get _inversoresConCapital => {
-    for (final fila in _preview?.capital ?? const <CapitalADevolver>[])
+    for (final fila in [
+      ..._preview?.capital ?? const <CapitalADevolver>[],
+      ..._preview?.capitalMerma ?? const <CapitalADevolver>[],
+    ])
       fila.idInversor,
   };
 
@@ -240,7 +243,10 @@ class _CombustibleLiquidacionDialogState
 
   Object _detalleEnvio() {
     final pagos = _detalle();
-    final capital = _preview?.capital ?? const <CapitalADevolver>[];
+    final capital = [
+      ..._preview?.capital ?? const <CapitalADevolver>[],
+      ..._preview?.capitalMerma ?? const <CapitalADevolver>[],
+    ];
     if (capital.isEmpty) return pagos;
     final destinos = <Map<String, dynamic>>[];
     for (final id in _inversoresConCapital) {
@@ -291,7 +297,7 @@ class _CombustibleLiquidacionDialogState
     final retirada = gananciaRetiradaLiquidacion(
       reparto: _reparto,
       pagos: _pagos,
-      gananciaCup: preview.ganancia,
+      gananciaCup: preview.gananciaNeta,
     );
     final ordenes = preview.cantidadOrdenes;
     return showDialog<bool>(
@@ -317,23 +323,55 @@ class _CombustibleLiquidacionDialogState
                 ),
               ),
               _lineaImporte(
-                'Ganancia',
+                preview.tieneCapitalMerma ? 'Ganancia bruta' : 'Ganancia',
                 formatearValorCombustible(
                   preview.ganancia,
                   monedaLiquidacionCombustible,
                 ),
               ),
+              if (preview.tieneCapitalCompra)
+                _lineaImporte(
+                  'Capital compra',
+                  formatearValorCombustible(
+                    preview.capitalCompraTotal,
+                    monedaLiquidacionCombustible,
+                  ),
+                ),
+              if (preview.tieneCapitalRecepcion)
+                _lineaImporte(
+                  'Capital costos de recepción',
+                  formatearValorCombustible(
+                    preview.capitalRecepcionTotal,
+                    monedaLiquidacionCombustible,
+                  ),
+                ),
+              if (preview.tieneCapitalMerma) ...[
+                _lineaImporte(
+                  'Capital merma (de ganancia)',
+                  formatearValorCombustible(
+                    preview.capitalMermaTotal,
+                    monedaLiquidacionCombustible,
+                  ),
+                ),
+                _lineaImporte(
+                  'Ganancia neta',
+                  formatearValorCombustible(
+                    preview.gananciaNeta,
+                    monedaLiquidacionCombustible,
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               textoMetaCompras(
                 retirada > 0
-                    ? 'Se retira la ganancia de '
+                    ? 'Se retira la ganancia neta de '
                           '${formatearValorCombustible(retirada, monedaLiquidacionCombustible)} '
                           'para los inversores'
                           '${_repartirIgual ? ' a partes iguales' : ' según sus porcentajes'} '
                           'y el resto se deposita en «${_nombreCuenta(cuenta)}».'
                     : 'Todo el importe se deposita en «${_nombreCuenta(cuenta)}».',
               ),
-              if (preview.tieneCapital) ...[
+              if (preview.tieneCapital || preview.tieneCapitalMerma) ...[
                 const SizedBox(height: 10),
                 textoMetaCompras(_resumenCapital()),
               ],
@@ -517,7 +555,7 @@ class _CombustibleLiquidacionDialogState
     final retirada = gananciaRetiradaLiquidacion(
       reparto: _reparto,
       pagos: _pagos,
-      gananciaCup: preview.ganancia,
+      gananciaCup: preview.gananciaNeta,
     );
     final ordenes = preview.cantidadOrdenes;
     final mixtas = preview.ventasMixtas.isNotEmpty
@@ -617,40 +655,80 @@ class _CombustibleLiquidacionDialogState
         ),
       ),
       cifraCompra(
-        'Ganancia',
+        preview.tieneCapitalMerma ? 'Ganancia bruta' : 'Ganancia',
         formatearValorCombustible(
           preview.ganancia,
           monedaLiquidacionCombustible,
         ),
         color: preview.ganancia < 0 ? AppColors.error : null,
       ),
+      if (preview.tieneCapitalCompra)
+        cifraCompra(
+          'Capital compra',
+          formatearValorCombustible(
+            preview.capitalCompraTotal,
+            monedaLiquidacionCombustible,
+          ),
+        ),
+      if (preview.tieneCapitalRecepcion)
+        cifraCompra(
+          'Capital recepción',
+          formatearValorCombustible(
+            preview.capitalRecepcionTotal,
+            monedaLiquidacionCombustible,
+          ),
+        ),
+      if (preview.tieneCapitalMerma)
+        cifraCompra(
+          'Capital merma',
+          formatearValorCombustible(
+            preview.capitalMermaTotal,
+            monedaLiquidacionCombustible,
+          ),
+        ),
+      if (preview.tieneCapitalMerma)
+        cifraCompra(
+          'Ganancia neta',
+          formatearValorCombustible(
+            preview.gananciaNeta,
+            monedaLiquidacionCombustible,
+          ),
+          color: preview.gananciaNeta < 0 ? AppColors.error : null,
+        ),
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 420) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: cifras[0]),
-                  const SizedBox(width: 12),
-                  Expanded(child: cifras[1]),
+        final ancho = constraints.maxWidth;
+        final porFila = ancho < 420 ? 2 : (ancho < 720 ? 3 : 4);
+        final filas = <Widget>[];
+        for (var i = 0; i < cifras.length; i += porFila) {
+          final trozo = cifras.sublist(
+            i,
+            i + porFila > cifras.length ? cifras.length : i + porFila,
+          );
+          filas.add(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var j = 0; j < trozo.length; j++) ...[
+                  if (j > 0) const SizedBox(width: 12),
+                  Expanded(child: trozo[j]),
                 ],
-              ),
-              const SizedBox(height: 10),
-              Align(alignment: Alignment.centerLeft, child: cifras[2]),
-            ],
+                for (var j = trozo.length; j < porFila; j++) ...[
+                  const SizedBox(width: 12),
+                  const Expanded(child: SizedBox.shrink()),
+                ],
+              ],
+            ),
           );
         }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (var i = 0; i < cifras.length; i++) ...[
-              if (i > 0) const SizedBox(width: 12),
-              Expanded(child: cifras[i]),
+            for (var i = 0; i < filas.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              filas[i],
             ],
           ],
         );
@@ -658,9 +736,9 @@ class _CombustibleLiquidacionDialogState
     );
   }
 
-  String _resumenCapital() {
+  String _resumenFilasCapital(List<CapitalADevolver> filas) {
     final partes = <String>[];
-    for (final fila in _preview?.capital ?? const <CapitalADevolver>[]) {
+    for (final fila in filas) {
       final destino = _destinoCapital[fila.idInversor] ?? 'efectivo';
       final donde = destino == 'cuenta' ? 'a su cuenta' : 'en efectivo';
       partes.add(
@@ -668,22 +746,41 @@ class _CombustibleLiquidacionDialogState
         '${formatearValorCombustible(fila.monto, fila.moneda)} $donde',
       );
     }
-    if (partes.isEmpty) return '';
-    return 'Capital a devolver: ${partes.join('; ')}.';
+    return partes.join('; ');
+  }
+
+  String _resumenCapital() {
+    final preview = _preview;
+    if (preview == null) return '';
+    final chunks = <String>[];
+    if (preview.tieneCapitalCompra) {
+      chunks.add('Capital compra: ${_resumenFilasCapital(preview.capitalCompra)}');
+    }
+    if (preview.tieneCapitalRecepcion) {
+      chunks.add(
+        'Capital costos de recepción: '
+        '${_resumenFilasCapital(preview.capitalRecepcion)}',
+      );
+    }
+    if (preview.tieneCapitalMerma) {
+      chunks.add(
+        'Capital merma (sale de la ganancia, no del %): '
+        '${_resumenFilasCapital(preview.capitalMerma)}',
+      );
+    }
+    if (chunks.isEmpty) return '';
+    return '${chunks.join('. ')}.';
   }
 
   Widget _capitalADevolver() {
-    final filas = _preview?.capital ?? const <CapitalADevolver>[];
+    final preview = _preview;
     final theme = Theme.of(context);
-    if (filas.isEmpty) {
+    final hayAlgo = preview != null &&
+        (preview.tieneCapital || preview.tieneCapitalMerma);
+    if (!hayAlgo) {
       return textoMetaCompras(
         'Estas ventas no devuelven capital de inversores.',
       );
-    }
-
-    final porInversor = <int, List<CapitalADevolver>>{};
-    for (final fila in filas) {
-      porInversor.putIfAbsent(fila.idInversor, () => []).add(fila);
     }
 
     return Column(
@@ -692,12 +789,50 @@ class _CombustibleLiquidacionDialogState
         Text('Capital a devolver', style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
         textoMetaCompras(
-          'Sale de lo vendido en este periodo y de lo que a cada inversor le '
-          'falta por recuperar. Efectivo queda declarado; la cuenta se abona '
-          'al liquidar.',
+          'FIFO del tanque: primero capital de compra y de costos de '
+          'recepción sobre lo vendido; la merma sale de la ganancia. '
+          'Efectivo queda declarado; la cuenta se abona al liquidar.',
         ),
+        if (preview!.tieneCapitalCompra) ...[
+          const SizedBox(height: 10),
+          Text('Capital compra', style: theme.textTheme.labelLarge),
+          _bloqueCapitalPorInversor(preview.capitalCompra),
+        ],
+        if (preview.tieneCapitalRecepcion) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Capital costos de recepción',
+            style: theme.textTheme.labelLarge,
+          ),
+          _bloqueCapitalPorInversor(preview.capitalRecepcion),
+        ],
+        if (preview.tieneCapitalMerma) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Capital merma (de la ganancia)',
+            style: theme.textTheme.labelLarge,
+          ),
+          textoMetaCompras(
+            'No usa el % de utilidad: es retorno de capital de unidades mermadas.',
+          ),
+          _bloqueCapitalPorInversor(preview.capitalMerma),
+        ],
+        ..._destinosCapitalWidgets(),
+      ],
+    );
+  }
+
+  Widget _bloqueCapitalPorInversor(List<CapitalADevolver> filas) {
+    final theme = Theme.of(context);
+    final porInversor = <int, List<CapitalADevolver>>{};
+    for (final fila in filas) {
+      porInversor.putIfAbsent(fila.idInversor, () => []).add(fila);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
         for (final entry in porInversor.entries) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           for (final fila in entry.value)
             Padding(
               padding: const EdgeInsets.only(bottom: 2),
@@ -708,45 +843,59 @@ class _CombustibleLiquidacionDialogState
                 style: theme.textTheme.bodyMedium,
               ),
             ),
-          RadioListTile<String>(
-            value: 'efectivo',
-            // ignore: deprecated_member_use
-            groupValue: _destinoCapital[entry.key] ?? 'efectivo',
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text('Efectivo'),
-            subtitle: const Text('Se declara y el dueño lo entrega después.'),
-            // ignore: deprecated_member_use
-            onChanged: _enviando
-                ? null
-                : (valor) => setState(
-                    () => _destinoCapital[entry.key] = valor ?? 'efectivo',
-                  ),
-          ),
-          RadioListTile<String>(
-            value: 'cuenta',
-            // ignore: deprecated_member_use
-            groupValue: _destinoCapital[entry.key] ?? 'efectivo',
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text('Abonar a su cuenta'),
-            subtitle: Text(
-              _medioDelCapital == null
-                  ? 'Hace falta un medio de pago en las ventas.'
-                  : 'Entra en la cuenta con el medio de estas ventas.',
-            ),
-            // ignore: deprecated_member_use
-            onChanged: _enviando
-                ? null
-                : (valor) => setState(
-                    () => _destinoCapital[entry.key] = valor ?? 'efectivo',
-                  ),
-          ),
-          if ((_destinoCapital[entry.key] ?? 'efectivo') == 'cuenta')
-            _cuentaDelInversor(entry.key),
         ],
       ],
     );
+  }
+
+  List<Widget> _destinosCapitalWidgets() {
+    final ids = _inversoresConCapital.toList()..sort();
+    if (ids.isEmpty) return const [];
+    return [
+      const SizedBox(height: 12),
+      Text(
+        'Destino del capital por inversor',
+        style: Theme.of(context).textTheme.labelLarge,
+      ),
+      for (final id in ids) ...[
+        RadioListTile<String>(
+          value: 'efectivo',
+          // ignore: deprecated_member_use
+          groupValue: _destinoCapital[id] ?? 'efectivo',
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text('Efectivo · ${_nombreInversor(id, '')}'),
+          subtitle: const Text('Se declara y el dueño lo entrega después.'),
+          // ignore: deprecated_member_use
+          onChanged: _enviando
+              ? null
+              : (valor) => setState(
+                  () => _destinoCapital[id] = valor ?? 'efectivo',
+                ),
+        ),
+        RadioListTile<String>(
+          value: 'cuenta',
+          // ignore: deprecated_member_use
+          groupValue: _destinoCapital[id] ?? 'efectivo',
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text('Abonar a cuenta · ${_nombreInversor(id, '')}'),
+          subtitle: Text(
+            _medioDelCapital == null
+                ? 'Hace falta un medio de pago en las ventas.'
+                : 'Entra en la cuenta con el medio de estas ventas.',
+          ),
+          // ignore: deprecated_member_use
+          onChanged: _enviando
+              ? null
+              : (valor) => setState(
+                  () => _destinoCapital[id] = valor ?? 'efectivo',
+                ),
+        ),
+        if ((_destinoCapital[id] ?? 'efectivo') == 'cuenta')
+          _cuentaDelInversor(id),
+      ],
+    ];
   }
 
   Widget _cuentaDelInversor(int idInversor) {

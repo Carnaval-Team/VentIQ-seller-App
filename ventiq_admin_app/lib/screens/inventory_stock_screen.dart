@@ -7,11 +7,10 @@ import '../utils/stock_mixto_formatter.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/inventory_summary_card.dart';
 import '../widgets/inventory_export_dialog.dart';
+import '../widgets/fdi_participacion_producto_dialog.dart';
 import '../widgets/isotanques_producto_detalle.dart';
 import '../widgets/linea_recuperacion_inversion.dart';
 import '../widgets/lote_expiry_widgets.dart';
-import '../widgets/asignar_lote_dialog.dart';
-import '../services/permissions_service.dart';
 import 'caducidades_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -52,7 +51,6 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
   bool _isDetailedView = false; // Toggle between summary and detailed view
   bool _showDescriptionInSelectors =
       false; // Configuration for showing product descriptions
-  bool _canAssignLote = false;
 
   // Pagination and summary data
   int _currentPage = 1;
@@ -73,7 +71,6 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
     super.initState();
     _scrollController.addListener(_scrollListener);
     _loadShowDescriptionConfig();
-    _loadCanAssignLote();
     _loadWarehouses();
 
     // Si es almacenero, establecer filtro por defecto
@@ -82,14 +79,6 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
     }
 
     _loadInventoryData();
-  }
-
-  Future<void> _loadCanAssignLote() async {
-    final can = await PermissionsService().canPerformAction(
-      'inventory.assign_lote',
-    );
-    if (!mounted) return;
-    setState(() => _canAssignLote = can);
   }
 
   void _scrollListener() {
@@ -1015,9 +1004,12 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
               CircleAvatar(
                 backgroundColor: stockStatus.color.withOpacity(0.1),
                 child: Icon(Icons.inventory_2, color: stockStatus.color),
@@ -1112,6 +1104,18 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
               ),
             ],
           ),
+          LineaRecuperacionInversion(
+            idProducto: item.idProducto,
+            nombreProducto: item.nombreProducto,
+            compacta: true,
+          ),
+          ParticipacionInversoresDetalle(
+            idProducto: item.idProducto,
+            nombreProducto: item.nombreProducto,
+            compacta: true,
+          ),
+        ],
+      ),
         ),
       ),
     );
@@ -1193,220 +1197,7 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
     }
   }
 
-  Widget _buildStockBreakdownSection(
-    InventoryProduct item, {
-    String? enAlmacenLabel,
-  }) {
-    final key = '${item.idProducto}_${item.idUbicacion}';
-    final breakdown = _breakdownsByLocation[key];
-
-    if (breakdown == null) {
-      return _buildDetailSection('Stock Real', Icons.inventory_2_outlined, [
-        _buildDetailRow(
-          'En almacén',
-          enAlmacenLabel ?? item.cantidadConPresentacion,
-        ),
-        const SizedBox(height: 8),
-        Center(
-          child: Text(
-            'Calculando desglose de pedidos...',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-        ),
-      ]);
-    }
-
-    return _buildDetailSection('Stock Real', Icons.inventory_2_outlined, [
-      if (enAlmacenLabel != null)
-        _buildDetailRow('En almacén (mixto)', enAlmacenLabel)
-      else
-        _buildBreakdownRow(
-          'En almacén',
-          breakdown.enAlmacen,
-          AppColors.success,
-          Icons.warehouse_outlined,
-        ),
-      _buildBreakdownRow(
-        'En pedidos',
-        breakdown.enPedidos,
-        AppColors.warning,
-        Icons.shopping_bag_outlined,
-      ),
-      _buildBreakdownRow(
-        'Entregando',
-        breakdown.entregando,
-        AppColors.info,
-        Icons.local_shipping_outlined,
-      ),
-    ]);
-  }
-
-  Widget _buildBreakdownRow(
-    String label,
-    double value,
-    Color color,
-    IconData icon,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 18, color: color),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                Text(
-                  '${value.toStringAsFixed(2)} unidades',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryStockBreakdownSection(InventorySummaryByUser summary) {
-    final breakdown = _breakdownsByProduct[summary.idProducto];
-    final logistics = breakdown?.logisticsStatus;
-
-    return _buildDetailSection('Existencia física', Icons.inventory_2_outlined, [
-      _buildDetailRow('Stock', summary.stock.texto),
-      _buildDetailRow(
-        'Equivalente',
-        '${StockMixtoFormatter.cantidad(summary.stock.equivalenteBase)} '
-            '${StockMixtoFormatter.plural(summary.stock.nombrePresentacionBase, summary.stock.equivalenteBase)} base',
-      ),
-      if (logistics != null &&
-          (logistics.tienePedidos || logistics.tieneEntregas)) ...[
-        const SizedBox(height: 8),
-        _buildDetailRow(
-          'Logística',
-          [
-            if (logistics.tienePedidos) 'Pedidos pendientes',
-            if (logistics.tieneEntregas) 'Entregas en curso',
-          ].join(' · '),
-        ),
-      ],
-    ]);
-  }
-
-  Widget _buildDetailSection(
-    String title,
-    IconData icon,
-    List<Widget> children,
-  ) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: AppColors.primary, size: 20),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 2,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDetailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final narrow = constraints.maxWidth < 280;
-          final labelWidget = Text(
-            label,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w500,
-            ),
-          );
-          final valueWidget = Text(
-            value,
-            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
-            softWrap: true,
-          );
-          if (narrow) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [labelWidget, const SizedBox(height: 2), valueWidget],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 100, child: labelWidget),
-              const SizedBox(width: 8),
-              Expanded(child: valueWidget),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  void _showInventoryGroupDetails(_StockCardGroup group) {
-    final item = group.primary;
-    final allLotes =
-        _lotesByLocation['${item.idProducto}_${item.idUbicacion}'] ??
-        const <LoteStockInfo>[];
-    final lotes = allLotes
-        .where(
-          (l) =>
-              l.idVariante == item.idVariante &&
-              l.idOpcionVariante == item.idOpcionVariante,
-        )
-        .toList();
-    final presentacionLabels = <int, String>{
-      for (final r in group.rows)
-        if (r.idPresentacion != null) r.idPresentacion!: r.presentacion,
-    };
+  void _showInventoryGroupDetails(_StockCardGroup semilla) {
     final screenW = MediaQuery.of(context).size.width;
     final screenH = MediaQuery.of(context).size.height;
     final narrow = screenW < 420;
@@ -1414,7 +1205,12 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
 
     showDialog(
       context: context,
-      builder: (context) => Dialog(
+      builder: (context) => _DetalleQueRecarga(
+        recargar: _refreshInventoryData,
+        contenido: (context, trasCambio) {
+          final group = _grupoVisible(semilla) ?? semilla;
+          final item = group.primary;
+          return Dialog(
         insetPadding: EdgeInsets.symmetric(
           horizontal: narrow ? 12 : 24,
           vertical: 24,
@@ -1504,11 +1300,6 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        LineaRecuperacionInversion(
-                          idProducto: item.idProducto,
-                          nombreProducto: item.nombreProducto,
-                        ),
-                        IsotanquesProductoDetalle(idProducto: item.idProducto),
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(12),
@@ -1532,7 +1323,7 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                                   const SizedBox(width: 6),
                                   const Flexible(
                                     child: Text(
-                                      'Estado de Stock',
+                                      'Existencia física',
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w600,
@@ -1558,7 +1349,7 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         const Text(
-                                          'Stock Actual (mixto)',
+                                          'Resumen de stock',
                                           style: TextStyle(
                                             fontSize: 11,
                                             color: AppColors.textSecondary,
@@ -1604,106 +1395,18 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        _buildDetailSection(
-                          'Por presentación',
-                          Icons.layers_outlined,
-                          [
-                            for (final r in group.rows)
-                              _buildDetailRow(
-                                r.presentacion,
-                                r.cantidadConPresentacion,
-                              ),
-                          ],
+                        LineaRecuperacionInversion(
+                          idProducto: item.idProducto,
+                          nombreProducto: item.nombreProducto,
                         ),
-                        const SizedBox(height: 12),
-                        _buildStockBreakdownSection(
-                          item,
-                          enAlmacenLabel: group.stockMixtoTexto,
+                        IsotanquesProductoDetalle(
+                          idProducto: item.idProducto,
+                          alRegistrarMerma: trasCambio,
                         ),
-                        const SizedBox(height: 12),
-                        if (lotes.isNotEmpty) ...[
-                          LoteExpirySection(
-                            title: 'Stock por lote y presentación',
-                            lotes: lotes,
-                            showPresentacion: true,
-                            presentacionLabels: presentacionLabels,
-                            onAssignSinLote: _canAssignLote
-                                ? (lote) async {
-                                    Navigator.of(context).pop();
-                                    final ok = await showAsignarLoteDialog(
-                                      context: context,
-                                      loteSinLote: lote,
-                                      productName: item.nombreProducto,
-                                      presentacionLabel:
-                                          presentacionLabels[lote
-                                              .idPresentacion],
-                                    );
-                                    if (!ok || !mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Lote asignado correctamente',
-                                        ),
-                                      ),
-                                    );
-                                    await _loadLotesForDetailedProducts();
-                                  }
-                                : null,
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        _buildDetailSection(
-                          'Información del Producto',
-                          Icons.info_outline,
-                          [
-                            _buildDetailRow('Categoría', item.categoria),
-                            _buildDetailRow('Subcategoría', item.subcategoria),
-                            _buildDetailRow('Variante', item.variante),
-                            _buildDetailRow(
-                              'Opción Variante',
-                              item.opcionVariante,
-                            ),
-                            _buildDetailRow(
-                              'Vendible',
-                              item.esVendible ? 'Sí' : 'No',
-                            ),
-                            _buildDetailRow(
-                              'Inventariable',
-                              item.esInventariable ? 'Sí' : 'No',
-                            ),
-                          ],
+                        ParticipacionInversoresDetalle(
+                          idProducto: item.idProducto,
+                          nombreProducto: item.nombreProducto,
                         ),
-                        const SizedBox(height: 12),
-                        _buildDetailSection(
-                          'Ubicación',
-                          Icons.location_on_outlined,
-                          [
-                            _buildDetailRow('Tienda', item.tienda),
-                            _buildDetailRow('Almacén', item.almacen),
-                            _buildDetailRow('Ubicación', item.ubicacion),
-                          ],
-                        ),
-                        if (item.stockReservado > 0) ...[
-                          const SizedBox(height: 12),
-                          _buildDetailSection(
-                            'Reservado / ajustado',
-                            Icons.lock_outline,
-                            [
-                              _buildDetailRow(
-                                'Stock Reservado',
-                                item.cantidadEnPresentacion(
-                                  item.stockReservado,
-                                ),
-                              ),
-                              _buildDetailRow(
-                                'Stock Ajustado',
-                                item.cantidadEnPresentacion(
-                                  item.stockDisponibleAjustado,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -1754,17 +1457,21 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
             ),
           ),
         ),
+      );
+        },
       ),
     );
   }
 
-  void _showInventorySummaryDetails(InventorySummaryByUser summary) {
-    final lotes =
-        _lotesByProduct[summary.idProducto] ?? const <LoteStockInfo>[];
+  void _showInventorySummaryDetails(InventorySummaryByUser semilla) {
     final narrow = MediaQuery.of(context).size.width < 420;
     showDialog(
       context: context,
-      builder: (context) => Dialog(
+      builder: (context) => _DetalleQueRecarga(
+        recargar: _refreshInventoryData,
+        contenido: (context, trasCambio) {
+          final summary = _resumenVisible(semilla);
+          return Dialog(
         insetPadding: EdgeInsets.symmetric(
           horizontal: narrow ? 12 : 24,
           vertical: 24,
@@ -1836,12 +1543,6 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        LineaRecuperacionInversion(
-                          idProducto: summary.idProducto,
-                          nombreProducto: summary.productoNombre,
-                        ),
-                        IsotanquesProductoDetalle(idProducto: summary.idProducto),
-                        // Stock Status Card
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(16),
@@ -1864,7 +1565,7 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   const Text(
-                                    'Resumen de Stock',
+                                    'Existencia física',
                                     style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w600,
@@ -1894,7 +1595,7 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                                               CrossAxisAlignment.start,
                                           children: [
                                             const Text(
-                                              'Existencia física',
+                                              'Resumen de stock',
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 color: AppColors.textSecondary,
@@ -1948,56 +1649,17 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        _buildSummaryStockBreakdownSection(summary),
-                        const SizedBox(height: 12),
-                        if (lotes.isNotEmpty) ...[
-                          LoteExpirySection(
-                            title: 'Stock por lote y presentación',
-                            lotes: lotes,
-                            showUbicacion: true,
-                            showPresentacion: true,
-                            onAssignSinLote: _canAssignLote
-                                ? (lote) async {
-                                    Navigator.of(context).pop();
-                                    final ok = await showAsignarLoteDialog(
-                                      context: context,
-                                      loteSinLote: lote,
-                                      productName: summary.productoNombre,
-                                    );
-                                    if (!ok || !mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Lote asignado correctamente',
-                                        ),
-                                      ),
-                                    );
-                                    await _loadLotesForSummaries();
-                                    await _loadLotesForDetailedProducts();
-                                  }
-                                : null,
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        _buildDetailSection(
-                          'Distribución',
-                          Icons.location_on_outlined,
-                          [
-                            _buildDetailRow(
-                              'Zonas diferentes',
-                              '${summary.zonasDiferentes}',
-                            ),
-                            _buildDetailRow(
-                              'Presentaciones diferentes',
-                              '${summary.presentacionesDiferentes}',
-                            ),
-                            _buildDetailRow(
-                              'Equivalente base',
-                              StockMixtoFormatter.cantidad(
-                                summary.stock.equivalenteBase,
-                              ),
-                            ),
-                          ],
+                        LineaRecuperacionInversion(
+                          idProducto: summary.idProducto,
+                          nombreProducto: summary.productoNombre,
+                        ),
+                        IsotanquesProductoDetalle(
+                          idProducto: summary.idProducto,
+                          alRegistrarMerma: trasCambio,
+                        ),
+                        ParticipacionInversoresDetalle(
+                          idProducto: summary.idProducto,
+                          nombreProducto: summary.productoNombre,
                         ),
                       ],
                     ),
@@ -2065,8 +1727,35 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
             ),
           ),
         ),
+      );
+        },
       ),
     );
+  }
+
+  _StockCardGroup? _grupoVisible(_StockCardGroup semilla) {
+    final p = semilla.primary;
+    for (final grupo in _groupRowsForDisplay(_inventoryProducts)) {
+      final a = grupo.primary;
+      if (a.idProducto == p.idProducto &&
+          a.idUbicacion == p.idUbicacion &&
+          a.idVariante == p.idVariante &&
+          a.idOpcionVariante == p.idOpcionVariante) {
+        return grupo;
+      }
+    }
+    return null;
+  }
+
+  InventorySummaryByUser _resumenVisible(InventorySummaryByUser semilla) {
+    for (final resumen in _inventorySummaries) {
+      if (resumen.idProducto == semilla.idProducto &&
+          resumen.idVariante == semilla.idVariante &&
+          resumen.idOpcionVariante == semilla.idOpcionVariante) {
+        return resumen;
+      }
+    }
+    return semilla;
   }
 
   /// Construye el FAB de acciones del tab Stock
@@ -2319,6 +2008,34 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
       ).showSnackBar(SnackBar(content: Text('Error cargando listado: $e')));
     }
   }
+}
+
+/// El diálogo de stock se reconstruye después de una merma, con el inventario ya recargado.
+class _DetalleQueRecarga extends StatefulWidget {
+  final Future<void> Function() recargar;
+  final Widget Function(
+    BuildContext context,
+    Future<void> Function() trasCambio,
+  )
+  contenido;
+
+  const _DetalleQueRecarga({
+    required this.recargar,
+    required this.contenido,
+  });
+
+  @override
+  State<_DetalleQueRecarga> createState() => _DetalleQueRecargaState();
+}
+
+class _DetalleQueRecargaState extends State<_DetalleQueRecarga> {
+  Future<void> _trasCambio() async {
+    await widget.recargar();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.contenido(context, _trasCambio);
 }
 
 /// Filas de inventario de un mismo producto/ubicación/variante

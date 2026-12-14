@@ -1,15 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/order.dart';
@@ -32,7 +27,7 @@ import '../services/currency_service.dart';
 import '../services/moneda_venta_service.dart';
 import '../utils/platform_utils.dart';
 import '../utils/pdf_download.dart';
-import '../utils/receipt_options.dart';
+import '../utils/customer_invoice_pdf.dart';
 import '../utils/connection_error_handler.dart';
 import '../utils/navigation_helper.dart';
 import '../widgets/bottom_navigation.dart';
@@ -126,29 +121,33 @@ class OrdersScreen extends StatefulWidget {
   final String? autoOpenOrderId;
   const OrdersScreen({Key? key, this.autoOpenOrderId}) : super(key: key);
 
+  /// Factura de cliente en el formato de la factura de operación del Admin.
+  /// Sin consultas remotas: orden persistida + caché de impresión de tienda.
+  /// [usdRate] es la tasa cacheada en la fecha de la orden (solo se usa si la
+  /// orden no trae snapshot USD).
   static Future<({Uint8List bytes, String storeName})> buildCustomerInvoicePdf(
-    Order order,
-  ) async {
+    Order order, {
+    List<String>? columns,
+    double? usdRate,
+    bool includeSignatures = false,
+  }) async {
     final store = await UserPreferencesService().getStorePrintInfo();
     final storeName = store?['name'] as String? ?? 'Inventtia';
-    final discount = _OrdersScreenState._getDiscountData(order);
-    final items = order.items.where((item) => item.cantidad > 0).toList();
-    final pdf = _OrdersScreenState._buildInvoicePdf(
+    final bytes = await CustomerInvoicePdf.build(
       order: order,
       storeName: storeName,
       storeAddress: store?['address'] as String? ?? '',
       storeLocation: store?['location'] as String? ?? '',
       storePhone: store?['phone'] as String? ?? '',
       logoBytes: store?['logoBytes'] as Uint8List?,
-      hasDiscount: discount['hasDiscount'] as bool,
-      originalTotal: (discount['originalTotal'] as num).toDouble(),
-      finalTotal: (discount['finalTotal'] as num).toDouble(),
-      saved: (discount['saved'] as num).toDouble(),
-      discountLabel: discount['label'] as String? ?? '',
-      items: items,
-      ingredientsByProduct: await _OrdersScreenState._loadIngredientsForProducts(items),
+      columns: [
+        for (final (key, _) in CustomerInvoicePdf.columnOptions)
+          if ((columns ?? CustomerInvoicePdf.defaultColumns).contains(key)) key,
+      ],
+      usdRate: CustomerInvoicePdf.usdRateFor(order, usdRate),
+      includeSignatures: includeSignatures,
     );
-    return (bytes: await pdf.save(), storeName: storeName);
+    return (bytes: bytes, storeName: storeName);
   }
 
   @override
@@ -420,7 +419,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       left: 20,
                       right: 20,
                       top: 16,
-                      bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+                      bottom:
+                          MediaQuery.of(context).viewInsets.bottom +
+                          MediaQuery.paddingOf(context).bottom +
+                          24,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4418,7 +4420,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       left: 20,
                       right: 20,
                       top: 16,
-                      bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+                      bottom:
+                          MediaQuery.of(context).viewInsets.bottom +
+                          MediaQuery.paddingOf(context).bottom +
+                          24,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5140,7 +5145,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       right: 20,
                       top: 16,
                       bottom:
-                          MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+                          MediaQuery.of(sheetContext).viewInsets.bottom +
+                          MediaQuery.paddingOf(sheetContext).bottom +
+                          24,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5422,650 +5429,145 @@ class _OrdersScreenState extends State<OrdersScreen> {
     };
   }
 
+  /// Diálogo intermedio para elegir las columnas de la factura (mismo flujo
+  /// que la factura de operación del Admin) y, después, generación y entrega.
   Future<void> _generateCustomerInvoice(Order order) async {
-    print('📄 Generar factura cliente (PDF) - Orden: ${order.id}');
-
-    // En Web: generar el PDF y descargarlo directamente en el navegador
-    if (PlatformUtils.isWeb) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Generando factura PDF...'),
-            backgroundColor: Colors.blueAccent,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-      setState(() => _isGeneratingCustomerInvoice = true);
-      try {
-        final invoice = await OrdersScreen.buildCustomerInvoicePdf(order);
-        downloadPdfWeb(invoice.bytes, 'factura_${order.id}.pdf');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Factura descargada como PDF.'),
-              backgroundColor: Colors.green,
-              duration: Duration(seconds: 3),
-            ),
-          );
-        }
-      } catch (e) {
-        print('Error generando factura web: \$e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Error al generar factura: \$e'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _isGeneratingCustomerInvoice = false);
-      }
-      return;
-    }
-
-    bool didShowDialog = false;
-    if (mounted) {
-      didShowDialog = true;
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) {
-          return AlertDialog(
-            content: Row(
-              children: const [
-                SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+    final selected = {...CustomerInvoicePdf.defaultColumns};
+    var includeSignatures = false;
+    final columns = await showDialog<List<String>>(
+      context: context,
+      builder:
+          (ctx) => StatefulBuilder(
+            builder:
+                (ctx, setDlg) => AlertDialog(
+                  title: const Text('Columnas de la factura'),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final (key, label)
+                            in CustomerInvoicePdf.columnOptions)
+                          CheckboxListTile(
+                            dense: true,
+                            title: Text(label),
+                            value: selected.contains(key),
+                            onChanged:
+                                (v) => setDlg(() {
+                                  if (v == true) {
+                                    selected.add(key);
+                                  } else {
+                                    selected.remove(key);
+                                  }
+                                }),
+                          ),
+                        const Divider(),
+                        CheckboxListTile(
+                          dense: true,
+                          title: const Text('Incluir pies de firma'),
+                          subtitle: const Text('Elaborado por y Recibido por'),
+                          value: includeSignatures,
+                          onChanged:
+                              (v) => setDlg(() => includeSignatures = v == true),
+                        ),
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Cancelar'),
+                    ),
+                    ElevatedButton(
+                      onPressed:
+                          selected.isEmpty
+                              ? null
+                              : () => Navigator.pop(ctx, [
+                                for (final (key, _)
+                                    in CustomerInvoicePdf.columnOptions)
+                                  if (selected.contains(key)) key,
+                              ]),
+                      child: const Text('Generar'),
+                    ),
+                  ],
                 ),
-                SizedBox(width: 12),
-                Expanded(child: Text('Generando factura en PDF...')),
+          ),
+    );
+    if (columns == null || columns.isEmpty || !mounted) return;
+
+    setState(() => _isGeneratingCustomerInvoice = true);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder:
+          (_) => const AlertDialog(
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text('Generando factura PDF...'),
               ],
             ),
-          );
-        },
-      );
+          ),
+    );
+    var progressOpen = true;
+    void closeProgress() {
+      if (!progressOpen || !mounted) return;
+      progressOpen = false;
+      Navigator.of(context, rootNavigator: true).pop();
     }
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Generando factura PDF...'),
-          backgroundColor: Colors.blueAccent,
-          duration: Duration(seconds: 2),
-        ),
-      );
-    }
-
-    setState(() {
-      _isGeneratingCustomerInvoice = true;
-    });
 
     try {
-      final invoice = await OrdersScreen.buildCustomerInvoicePdf(order);
-      final storeName = invoice.storeName;
-      print('🏪 Tienda: $storeName');
-
-      final output = await getTemporaryDirectory();
-      final file = File('${output.path}/factura_${order.id}.pdf');
-      await file.writeAsBytes(invoice.bytes);
-
-      print('✅ PDF generado: ${file.path}');
-
-      if (didShowDialog && mounted) {
-        try {
-          Navigator.of(context, rootNavigator: true).pop();
-        } catch (_) {}
-        didShowDialog = false;
-      }
-
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'application/pdf')],
-        text:
-            'Factura de $storeName - Orden ${order.id}. Comparte por WhatsApp u otra app.',
+      final invoice = await OrdersScreen.buildCustomerInvoicePdf(
+        order,
+        columns: columns,
+        usdRate: _orderFallbackRate(order),
+        includeSignatures: includeSignatures,
       );
+      closeProgress();
+      final fecha = order.fechaCreacion.toLocal();
+      String two(int n) => n.toString().padLeft(2, '0');
+      final fileName =
+          'Factura_Orden_${order.id}_${fecha.year}${two(fecha.month)}${two(fecha.day)}_'
+          '${two(fecha.hour)}${two(fecha.minute)}${two(fecha.second)}.pdf';
 
+      if (PlatformUtils.isWeb) {
+        downloadPdfWeb(invoice.bytes, fileName);
+      } else {
+        final done = await CustomerInvoicePdf.saveOrShare(
+          context,
+          bytes: invoice.bytes,
+          fileName: fileName,
+          subject: 'Factura de ${invoice.storeName} - Orden ${order.id}',
+          text:
+              'Factura de ${invoice.storeName} - Orden ${order.id}. '
+              'Comparte por WhatsApp u otra app.',
+        );
+        if (!done) return;
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Factura generada. Selecciona WhatsApp u otra app.'),
+            content: Text('Factura PDF generada exitosamente'),
             backgroundColor: Colors.green,
-            duration: Duration(seconds: 3),
           ),
         );
       }
     } catch (e) {
       print('❌ Error generando factura cliente: $e');
-
-      if (didShowDialog && mounted) {
-        try {
-          Navigator.of(context, rootNavigator: true).pop();
-        } catch (_) {}
-        didShowDialog = false;
-      }
-
+      closeProgress();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error al generar factura: $e'),
+            content: Text('Error al generar la factura: $e'),
             backgroundColor: Colors.red,
           ),
         );
       }
     } finally {
-      if (didShowDialog && mounted) {
-        try {
-          Navigator.of(context, rootNavigator: true).pop();
-        } catch (_) {}
-      }
-      if (mounted) {
-        setState(() {
-          _isGeneratingCustomerInvoice = false;
-        });
-      }
+      closeProgress();
+      if (mounted) setState(() => _isGeneratingCustomerInvoice = false);
     }
-  }
-
-  static pw.Document _buildInvoicePdf({
-    required Order order,
-    required String storeName,
-    required String storeAddress,
-    required String storeLocation,
-    required String storePhone,
-    required Uint8List? logoBytes,
-    required bool hasDiscount,
-    required double originalTotal,
-    required double finalTotal,
-    required double saved,
-    required String discountLabel,
-    required List<OrderItem> items,
-    required Map<int, List<Map<String, dynamic>>> ingredientsByProduct,
-  }) {
-    final pdf = pw.Document();
-    pdf.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-        build:
-            (context) => [
-              pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  if (logoBytes != null)
-                    pw.Container(
-                      width: 72,
-                      height: 72,
-                      decoration: pw.BoxDecoration(
-                        borderRadius: pw.BorderRadius.circular(12),
-                        border: pw.Border.all(
-                          color: PdfColors.grey300,
-                          width: 1,
-                        ),
-                      ),
-                      child: pw.ClipRRect(
-                        horizontalRadius: 12,
-                        verticalRadius: 12,
-                        child: pw.Image(
-                          pw.MemoryImage(logoBytes),
-                          fit: pw.BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                  if (logoBytes != null) pw.SizedBox(width: 16),
-                  pw.Expanded(
-                    child: pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text(
-                          storeName,
-                          style: pw.TextStyle(
-                            fontSize: 20,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColors.black,
-                          ),
-                        ),
-                        if (storeAddress.isNotEmpty || storeLocation.isNotEmpty)
-                          pw.Text(
-                            [
-                              if (storeAddress.isNotEmpty) storeAddress,
-                              if (storeLocation.isNotEmpty) storeLocation,
-                            ].join(' · '),
-                            style: const pw.TextStyle(
-                              fontSize: 10,
-                              color: PdfColors.grey600,
-                            ),
-                          ),
-                        if (storePhone.isNotEmpty)
-                          pw.Text(
-                            'Tel: $storePhone',
-                            style: const pw.TextStyle(
-                              fontSize: 10,
-                              color: PdfColors.grey600,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      pw.Text(
-                        'Factura Cliente',
-                        style: pw.TextStyle(
-                          fontSize: 16,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColor.fromHex('#0F172A'),
-                        ),
-                      ),
-                      pw.SizedBox(height: 4),
-                      pw.Text(
-                        'Orden: ${order.id}',
-                        style: const pw.TextStyle(
-                          fontSize: 11,
-                          color: PdfColors.grey700,
-                        ),
-                      ),
-                      pw.Text(
-                        _formatInvoiceDate(order.fechaCreacion),
-                        style: const pw.TextStyle(
-                          fontSize: 11,
-                          color: PdfColors.grey700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              pw.SizedBox(height: 24),
-              pw.Container(
-                padding: const pw.EdgeInsets.all(12),
-                decoration: pw.BoxDecoration(
-                  color: PdfColor.fromHex('#F8FAFC'),
-                  borderRadius: pw.BorderRadius.circular(12),
-                  border: pw.Border.all(color: PdfColors.grey300, width: 1),
-                ),
-                child: pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text(
-                          'Cliente',
-                          style: pw.TextStyle(
-                            fontSize: 12,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColor.fromHex('#334155'),
-                          ),
-                        ),
-                        pw.Text(
-                          order.buyerName?.isNotEmpty == true
-                              ? order.buyerName!
-                              : 'Cliente Final',
-                          style: const pw.TextStyle(
-                            fontSize: 11,
-                            color: PdfColors.grey700,
-                          ),
-                        ),
-                        if (order.buyerPhone != null &&
-                            order.buyerPhone!.isNotEmpty)
-                          pw.Text(
-                            order.buyerPhone!,
-                            style: const pw.TextStyle(
-                              fontSize: 10,
-                              color: PdfColors.grey600,
-                            ),
-                          ),
-                      ],
-                    ),
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.end,
-                      children: [
-                        pw.Text(
-                          'Estado',
-                          style: pw.TextStyle(
-                            fontSize: 12,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColor.fromHex('#334155'),
-                          ),
-                        ),
-                        pw.Container(
-                          padding: const pw.EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: pw.BoxDecoration(
-                            color: PdfColor.fromHex('#DCFCE7'),
-                            borderRadius: pw.BorderRadius.circular(8),
-                          ),
-                          child: pw.Text(
-                            'Completada',
-                            style: pw.TextStyle(
-                              fontSize: 11,
-                              fontWeight: pw.FontWeight.bold,
-                              color: PdfColor.fromHex('#15803D'),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              pw.SizedBox(height: 20),
-              pw.Text(
-                'Productos',
-                style: pw.TextStyle(
-                  fontSize: 13,
-                  fontWeight: pw.FontWeight.bold,
-                  color: PdfColor.fromHex('#0F172A'),
-                ),
-              ),
-              pw.SizedBox(height: 8),
-              pw.Table(
-                border: pw.TableBorder(
-                  horizontalInside: pw.BorderSide(
-                    color: PdfColors.grey300,
-                    width: 0.4,
-                  ),
-                  bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.6),
-                ),
-                columnWidths: {
-                  0: const pw.FlexColumnWidth(4),
-                  1: const pw.FlexColumnWidth(1.3),
-                  2: const pw.FlexColumnWidth(1.5),
-                  3: const pw.FlexColumnWidth(1.7),
-                },
-                children: [
-                  pw.TableRow(
-                    children: [
-                      _pdfHeaderCell('Producto'),
-                      _pdfHeaderCell('Cant.'),
-                      _pdfHeaderCell('Precio'),
-                      _pdfHeaderCell('Subtotal'),
-                    ],
-                  ),
-                  ...items.expand((item) {
-                    final List<pw.TableRow> rows = [
-                      pw.TableRow(
-                        children: [
-                          _pdfBodyCell(item.nombre),
-                          _pdfBodyCell(
-                            PriceUtils.formatQuantity(item.cantidad),
-                          ),
-                          _pdfBodyCell(
-                            item.seleccion != null
-                                ? '${item.displayPrice.toMoneyString(2)} ${item.seleccion!.monedaVenta}'
-                                : MonedaVentaService.formatearPrecio(
-                                    item.displayPrice,
-                                    conSimbolo: true,
-                                  ),
-                          ),
-                          _pdfBodyCell(
-                            item.seleccion != null
-                                ? '${item.subtotal.toMoneyString(2)} ${item.seleccion!.monedaVenta}'
-                                : MonedaVentaService.formatearPrecio(
-                                    item.subtotal,
-                                    conSimbolo: true,
-                                  ),
-                            isBold: true,
-                          ),
-                        ],
-                      ),
-                    ];
-                    final ingredientes =
-                        item.ingredientes ??
-                        ingredientsByProduct[item.producto.id];
-                    if (ingredientes != null && ingredientes.isNotEmpty) {
-                      rows.add(
-                        pw.TableRow(
-                          children: [
-                            _pdfBodyCell(
-                              '    Aditamentos',
-                              isBold: true,
-                              isIngredient: true,
-                            ),
-                            _pdfBodyCell('', isIngredient: true),
-                            _pdfBodyCell('', isIngredient: true),
-                            _pdfBodyCell('', isIngredient: true),
-                          ],
-                        ),
-                      );
-                      rows.addAll(
-                        ingredientes.map<pw.TableRow>((ingrediente) {
-                          final nombreIngrediente =
-                              (ingrediente['nombre_ingrediente'] ??
-                                      'Ingrediente')
-                                  .toString();
-                          final double cantidadBase =
-                              (ingrediente['cantidad_necesaria'] ??
-                                          ingrediente['cantidad_vendida'] ??
-                                          0)
-                                      is num
-                                  ? (ingrediente['cantidad_necesaria'] ??
-                                          ingrediente['cantidad_vendida'])
-                                      .toDouble()
-                                  : 0;
-                          final unidad =
-                              (ingrediente['unidad_medida'] ?? 'unid')
-                                  .toString();
-                          final double cantidadTotal =
-                              (ingrediente['cantidad_vendida'] is num)
-                                  ? (ingrediente['cantidad_vendida'] as num)
-                                      .toDouble()
-                                  : (cantidadBase * item.cantidad);
-                          return pw.TableRow(
-                            children: [
-                              _pdfBodyCell(
-                                '    $nombreIngrediente',
-                                isIngredient: true,
-                              ),
-                              _pdfBodyCell(
-                                '${cantidadTotal.toStringAsFixed(2)} $unidad',
-                                isIngredient: true,
-                              ),
-                              _pdfBodyCell('', isIngredient: true),
-                              _pdfBodyCell('', isIngredient: true),
-                            ],
-                          );
-                        }),
-                      );
-                    }
-                    return rows;
-                  }),
-                ],
-              ),
-              pw.SizedBox(height: 18),
-              pw.Container(
-                padding: const pw.EdgeInsets.all(12),
-                decoration: pw.BoxDecoration(
-                  color: PdfColor.fromHex('#F1F5F9'),
-                  borderRadius: pw.BorderRadius.circular(12),
-                  border: pw.Border.all(color: PdfColors.grey300, width: 1),
-                ),
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    if (order.versionMonetaria == 'producto-v1') ...[
-                      for (final entry in TicketV1.totalesNativos(order).entries)
-                        pw.Row(
-                          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                          children: [
-                            _pdfSummaryLabel('Total ${entry.key}', isBold: true),
-                            _pdfSummaryValue(
-                              '${entry.value.toMoneyString(2)} ${entry.key}',
-                              isBold: true,
-                            ),
-                          ],
-                        ),
-                      pw.SizedBox(height: 4),
-                      _pdfSummaryValue(
-                        'Equiv. CUP: ${TicketV1.equivalenteCupOrden(order).toMoneyString(2)} CUP',
-                        fontSize: 10,
-                      ),
-                    ] else ...[
-                      pw.Row(
-                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                        children: [
-                          _pdfSummaryLabel('Total sin descuento'),
-                          _pdfSummaryValue(
-                            MonedaVentaService.formatearPrecio(
-                              originalTotal,
-                              conSimbolo: true,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (hasDiscount) ...[
-                        pw.SizedBox(height: 4),
-                        pw.Row(
-                          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                          children: [
-                            _pdfSummaryLabel(
-                              discountLabel.isNotEmpty
-                                  ? discountLabel
-                                  : 'Descuento aplicado',
-                            ),
-                            _pdfSummaryValue(
-                              '- ${MonedaVentaService.formatearPrecio(saved, conSimbolo: true)}',
-                              color: PdfColor.fromHex('#DC2626'),
-                            ),
-                          ],
-                        ),
-                      ],
-                      pw.Divider(
-                        color: PdfColors.grey400,
-                        height: 14,
-                        thickness: 0.6,
-                      ),
-                      pw.Row(
-                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                        children: [
-                          _pdfSummaryLabel(
-                            'Total a pagar',
-                            fontSize: 13,
-                            isBold: true,
-                          ),
-                          _pdfSummaryValue(
-                            MonedaVentaService.formatearPrecio(
-                              finalTotal,
-                              conSimbolo: true,
-                            ),
-                            fontSize: 14,
-                            isBold: true,
-                            color: PdfColor.fromHex('#0F172A'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              pw.SizedBox(height: 16),
-              pw.Text(
-                '${ReceiptOptions(order, restaurantMode: StoreConfigService.modoRestauranteSync).thanksMessage}.',
-                style: const pw.TextStyle(
-                  fontSize: 11,
-                  color: PdfColors.grey700,
-                ),
-              ),
-            ],
-      ),
-    );
-    return pdf;
-  }
-
-  static pw.Widget _pdfHeaderCell(String text) {
-    return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(vertical: 6),
-      child: pw.Text(
-        text,
-        style: pw.TextStyle(
-          fontSize: 11,
-          fontWeight: pw.FontWeight.bold,
-          color: PdfColor.fromHex('#1F2937'),
-        ),
-      ),
-    );
-  }
-
-  static pw.Widget _pdfBodyCell(
-    String text, {
-    bool isBold = false,
-    bool isIngredient = false,
-  }) {
-    return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(vertical: 4),
-      child: pw.Text(
-        text.replaceAll('\u202F', ' '),
-        style: pw.TextStyle(
-          fontSize: isIngredient ? 9 : 10,
-          fontWeight:
-              isBold
-                  ? pw.FontWeight.bold
-                  : (isIngredient
-                      ? pw.FontWeight.normal
-                      : pw.FontWeight.normal),
-          color:
-              isIngredient
-                  ? PdfColor.fromHex('#6B7280')
-                  : PdfColor.fromHex('#334155'),
-        ),
-      ),
-    );
-  }
-
-  static pw.Widget _pdfSummaryLabel(
-    String text, {
-    double fontSize = 12,
-    bool isBold = false,
-  }) {
-    return pw.Text(
-      text.replaceAll('\u202F', ' '),
-      style: pw.TextStyle(
-        fontSize: fontSize,
-        fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
-        color: PdfColor.fromHex('#475569'),
-      ),
-    );
-  }
-
-  /// Carga ingredientes de múltiples productos elaborados en una sola consulta
-  static Future<Map<int, List<Map<String, dynamic>>>> _loadIngredientsForProducts(
-    List<OrderItem> items,
-  ) async {
-    return {
-      for (final item in items)
-        if (item.ingredientes != null)
-          item.producto.id: item.ingredientes!
-              .whereType<Map>()
-              .map((ingredient) => Map<String, dynamic>.from(ingredient))
-              .toList(),
-    };
-  }
-
-  static pw.Widget _pdfSummaryValue(
-    String text, {
-    double fontSize = 12,
-    bool isBold = false,
-    PdfColor color = PdfColors.black,
-  }) {
-    return pw.Text(
-      text.replaceAll('\u202F', ' '),
-      style: pw.TextStyle(
-        fontSize: fontSize,
-        fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
-        color: color,
-      ),
-    );
-  }
-
-  static String _formatInvoiceDate(DateTime date) {
-    final local = date.toLocal();
-    final two = (int v) => v.toString().padLeft(2, '0');
-    return '${two(local.day)}/${two(local.month)}/${local.year} ${two(local.hour)}:${two(local.minute)}';
   }
 
   Future<Uint8List?> _downloadImageBytes(String? url) async {
@@ -8102,7 +7604,10 @@ class _EditPendingOrderSheetState extends State<_EditPendingOrderSheet> {
                       _isSaving
                           ? const Center(child: CircularProgressIndicator())
                           : _showAddProduct
-                          ? _buildAddProductFlow(scrollCtrl)
+                          ? SafeArea(
+                            top: false,
+                            child: _buildAddProductFlow(scrollCtrl),
+                          )
                           : _showOrderSearch
                           ? _buildOrderSearchResults(scrollCtrl)
                           : Column(

@@ -80,7 +80,7 @@ class CombustiblesTab extends StatefulWidget {
 }
 
 /// Qué hacer cuando el combustible tiene una compra con pendiente.
-enum _CaminoRecepcion { recepcion, libre, cancelar }
+enum _CaminoRecepcion { recepcion, cancelar }
 
 class _CombustiblesTabState extends State<CombustiblesTab> {
   PeriodoCombustible _periodo = PeriodoCombustible.esteMes;
@@ -1196,39 +1196,31 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
     }
     if (!mounted) return;
 
-    final camino = pendiente == null
-        ? _CaminoRecepcion.libre
-        : await _preguntarCompraPendiente(producto, pendiente);
-    if (!mounted) return;
-
-    switch (camino) {
-      case _CaminoRecepcion.cancelar:
-        return;
-      case _CaminoRecepcion.recepcion:
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const InventoryReceptionScreen(),
+    if (pendiente == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'El combustible se recibe solo desde una compra. Crea o abre una '
+            'compra con isotanque y recíbela desde Recepción.',
           ),
-        );
-        if (!mounted) return;
-        // La recepción pudo mover el stock: se relee el resumen al volver.
-        await _cargar();
-        return;
-      case _CaminoRecepcion.libre:
-        break;
+        ),
+      );
+      return;
     }
 
-    final resultado = await showCombustibleRecibirMasDialog(
-      context: context,
-      idTienda: widget.idTienda,
-      producto: producto,
-      isotanqueInicial: isotanqueInicial,
+    final camino = await _preguntarCompraPendiente(producto, pendiente);
+    if (!mounted) return;
+
+    if (camino != _CaminoRecepcion.recepcion) return;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const InventoryReceptionScreen(),
+      ),
     );
     if (!mounted) return;
-    await _refrescarConResultado(
-      resultado,
-      unidad: unidadCombustibleDe(producto.um),
-    );
+    // La recepción pudo mover el stock: se relee el resumen al volver.
+    await _cargar();
   }
 
   Future<_CaminoRecepcion> _preguntarCompraPendiente(
@@ -1256,8 +1248,7 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
               const SizedBox(height: 8),
               textoMetaCompras(
                 'Regístrala desde Recepción para que el vínculo con la compra se '
-                'cierre y el isotanque se actualice por ese camino. «Entrada '
-                'libre» es para combustible que no viene de una compra.',
+                'cierre y el isotanque se actualice por ese camino.',
               ),
             ],
           ),
@@ -1267,10 +1258,6 @@ class _CombustiblesTabState extends State<CombustiblesTab> {
             onPressed: () =>
                 Navigator.of(context).pop(_CaminoRecepcion.cancelar),
             child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(_CaminoRecepcion.libre),
-            child: const Text('Entrada libre'),
           ),
           FilledButton(
             onPressed: () =>

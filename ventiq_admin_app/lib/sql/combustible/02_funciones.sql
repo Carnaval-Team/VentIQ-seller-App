@@ -87,7 +87,8 @@ BEGIN
                m.tipo,
                m.created_at,
                CASE WHEN m.tipo = 'inicial'   THEN  m.cantidad
-                    WHEN m.tipo = 'merma'     THEN -m.cantidad
+                    WHEN m.tipo = 'merma'
+                         THEN CASE WHEN COALESCE(e.ultimo_estado, 0) IN (3, 4) THEN 0 ELSE -m.cantidad END
                     WHEN m.tipo = 'recepcion'
                          THEN CASE WHEN COALESCE(e.ultimo_estado, 0) IN (3, 4) THEN 0 ELSE m.cantidad END
                     ELSE 0 END AS delta
@@ -234,8 +235,10 @@ BEGIN
         SELECT m.id_producto,
                m.isotanque,
                m.tipo,
+               m.id,
+               m.created_at,
                m.cantidad,
-               CASE WHEN m.tipo = 'recepcion'
+               CASE WHEN m.tipo = 'recepcion' OR m.tipo = 'merma'
                     THEN NOT (COALESCE(e.ultimo_estado, 0) IN (3, 4))
                     ELSE true END AS vigente,
                (v_desde IS NULL OR m.created_at >= v_desde)
@@ -280,6 +283,8 @@ BEGIN
                COALESCE(sum(m.cantidad) FILTER (WHERE m.tipo = 'inicial'   AND m.vigente AND m.en_periodo), 0) AS inicial,
                COALESCE(sum(m.cantidad) FILTER (WHERE m.tipo = 'recepcion' AND m.vigente AND m.en_periodo), 0) AS recibido,
                COALESCE(sum(m.cantidad) FILTER (WHERE m.tipo = 'merma'     AND m.vigente AND m.en_periodo), 0) AS mermado,
+               min(m.created_at) FILTER (WHERE m.tipo = 'recepcion') AS primera_recepcion,
+               min(m.id) AS primer_id,
                COALESCE(ft.cantidad, 0) AS vendido_total,
                COALESCE(fp.cantidad, 0) AS vendido
           FROM tanques t
@@ -294,6 +299,8 @@ BEGIN
     iso AS (
         SELECT b.id_producto,
                b.isotanque,
+               b.primera_recepcion,
+               b.primer_id,
                b.inicial, b.recibido, b.mermado, b.vendido,
                b.inicial_total, b.recibido_total, b.mermado_total, b.vendido_total,
                b.inicial_total + b.recibido_total - b.mermado_total - b.vendido_total AS existencia_teorica
@@ -312,8 +319,10 @@ BEGIN
                    'mermado_total',      i.mermado_total,
                    'vendido_total',      i.vendido_total,
                    'existencia_teorica', i.existencia_teorica,
+                   'primera_recepcion',  i.primera_recepcion,
+                   'primer_id',          i.primer_id,
                    'valor',              round(i.existencia_teorica * p.precio_promedio, 2)
-               ) ORDER BY i.isotanque) AS isotanques,
+               ) ORDER BY COALESCE(i.primera_recepcion, 'infinity'::timestamptz), COALESCE(i.primer_id, 9223372036854775807), i.isotanque) AS isotanques,
                COALESCE(sum(i.existencia_teorica), 0) AS existencia_teorica,
                COALESCE(sum(round(i.existencia_teorica * p.precio_promedio, 2)), 0) AS valor,
                COALESCE(sum(i.recibido), 0) AS recibido,
@@ -474,7 +483,7 @@ BEGIN
                           FROM public.app_dat_trabajadores t
                          WHERE t.uuid = m.created_by
                          LIMIT 1) AS autor,
-                       CASE WHEN m.tipo = 'recepcion'
+                       CASE WHEN m.tipo = 'recepcion' OR m.tipo = 'merma'
                             THEN COALESCE(e.ultimo_estado, 0) IN (3, 4)
                             ELSE false END AS cancelada
                   FROM public.fdi_dat_combustible_movimiento m

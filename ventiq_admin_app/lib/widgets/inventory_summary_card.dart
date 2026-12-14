@@ -3,6 +3,8 @@ import '../models/inventory.dart';
 import '../models/lote_stock.dart';
 import '../config/app_colors.dart';
 import '../utils/stock_mixto_formatter.dart';
+import 'fdi_participacion_producto_dialog.dart';
+import 'linea_recuperacion_inversion.dart';
 import 'lote_expiry_widgets.dart';
 
 class InventorySummaryCard extends StatelessWidget {
@@ -340,6 +342,16 @@ class InventorySummaryCard extends StatelessWidget {
                       ),
                     ],
                   ],
+                ),
+                LineaRecuperacionInversion(
+                  idProducto: summary.idProducto,
+                  nombreProducto: summary.productoNombre,
+                  compacta: true,
+                ),
+                ParticipacionInversoresDetalle(
+                  idProducto: summary.idProducto,
+                  nombreProducto: summary.productoNombre,
+                  compacta: true,
                 ),
               ],
             ),

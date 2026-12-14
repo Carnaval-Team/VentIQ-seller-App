@@ -694,6 +694,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     IsotanquesProductoDetalle(
                       idProducto: int.parse(_product.id),
                       esCombustible: true,
+                      alRegistrarMerma: _loadStockLocations,
                     ),
                     const SizedBox(height: 20),
                   ],

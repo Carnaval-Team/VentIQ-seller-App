@@ -172,14 +172,43 @@ void main() {
             'pendiente': 300000,
             'id_aporte': 3,
             'id_compra_linea': 9,
+            'tipo_origen': 'venta',
+          },
+          {
+            'id_inversor': 7,
+            'nombre': 'Ana',
+            'moneda': 'USD',
+            'monto': 500,
+            'cantidad': 400,
+            'pendiente': 500,
+            'via': 'recepcion',
+            'tipo_origen': 'costo_recepcion',
+            'id_recepcion_costo_fuente': 11,
           },
         ],
+        'capital_merma_a_devolver': [
+          {
+            'id_inversor': 8,
+            'nombre': 'Luis',
+            'moneda': 'CUP',
+            'monto': 2000,
+            'cantidad': 10,
+            'tipo_origen': 'merma',
+          },
+        ],
+        'capital_merma': 2000,
+        'ganancia': 10000,
+        'ganancia_neta': 8000,
       });
       expect(conCapital.tieneCapital, isTrue);
-      expect(conCapital.capital.single.nombre, 'Ana');
-      expect(conCapital.capital.single.monto, 120000);
-      expect(conCapital.capital.single.idAporte, 3);
-      expect(conCapital.capital.single.idPago, isNull);
+      expect(conCapital.tieneCapitalCompra, isTrue);
+      expect(conCapital.tieneCapitalRecepcion, isTrue);
+      expect(conCapital.tieneCapitalMerma, isTrue);
+      expect(conCapital.capitalCompra.single.monto, 120000);
+      expect(conCapital.capitalRecepcion.single.monto, 500);
+      expect(conCapital.capitalRecepcion.single.esCostoRecepcion, isTrue);
+      expect(conCapital.capitalMermaTotal, 2000);
+      expect(conCapital.gananciaNeta, 8000);
     });
   });
 

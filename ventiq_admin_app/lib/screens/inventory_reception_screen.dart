@@ -101,6 +101,10 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   /// pendiente no trae `es_combustible` (ese RPC no se amplía), así que se
   /// resuelve por id al cargar las líneas.
   Set<int> _productosCombustible = {};
+
+  /// Productos combustibles de la tienda, para bloquearlos en recepción libre
+  /// aunque el buscador no devuelva `es_combustible`.
+  Set<int> _idsCombustiblesTienda = {};
   bool _isLoadingPendiente = false;
   String? _errorPendiente;
 
@@ -125,6 +129,14 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   final List<_CostoExtraRecepcion> _costosExtra = [];
   int? _tipoExtraSeleccionado;
   final _montoExtraCtrl = TextEditingController();
+
+  /// Quién pagó los costos adicionales cuando hay compra (C7). Obligatorio si
+  /// `_costosExtra` no está vacío y hay compra seleccionada.
+  List<Map<String, dynamic>> _inversoresCosto = [];
+  List<FdiCuenta> _cuentasCosto = [];
+  int? _idInversorCosto;
+  int? _idCuentaCosto;
+  bool _cargandoPagadoresCosto = false;
 
   /// Precio de venta CUP por producto y tasa USD→CUP, para el margen estimado.
   Map<int, double> _precioVentaCup = {};
@@ -240,6 +252,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     _loadInversionesAbiertas();
     _loadSaldosFondo();
     _loadCompras();
+    _cargarCombustiblesTienda();
     _cargarNombresCosto();
     _cargarTasaCup();
     _searchController.addListener(_onSearchChanged);
@@ -252,6 +265,29 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     _entregadoPorController.text = _lastEntregadoPor;
     _recibidoPorController.text = _lastRecibidoPor;
     _observacionesController.text = _lastObservaciones;
+  }
+
+  /// Carga los ids de productos combustibles de la tienda para impedir que se
+  /// agreguen en una recepción sin compra aunque el buscador no traiga el flag.
+  Future<void> _cargarCombustiblesTienda() async {
+    try {
+      final idTienda = await UserPreferencesService().getIdTienda();
+      if (idTienda == null) return;
+      final filas = await Supabase.instance.client
+          .from('app_dat_producto')
+          .select('id')
+          .eq('id_tienda', idTienda)
+          .eq('es_combustible', true);
+      if (!mounted) return;
+      setState(() {
+        _idsCombustiblesTienda = {
+          for (final row in (filas as List))
+            if (row is Map && row['id'] is num) (row['id'] as num).toInt(),
+        };
+      });
+    } catch (_) {
+      // Si falla la precarga, la BD sigue validando al enviar.
+    }
   }
 
   /// Catálogo de tipos de costo, solo para poner nombre a los chips de la
@@ -395,6 +431,10 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
         _tasaFacturaUsdController.clear();
       } else {
         _tasaFacturaUsdController.clear();
+        _idInversorCosto = null;
+        _idCuentaCosto = null;
+        _inversoresCosto = [];
+        _cuentasCosto = [];
       }
     });
     if (teniaProductos && mounted) {
@@ -406,6 +446,39 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     }
     if (compra != null) await _cargarPendiente(compra.id);
     if (compra != null) await _cargarTasaCompra(compra);
+    if (compra != null) await _cargarPagadoresCosto();
+  }
+
+  /// Inversores y cuentas FDI para atribuir quién pagó costos adicionales (C7).
+  Future<void> _cargarPagadoresCosto() async {
+    if (!_conCompra) return;
+    setState(() => _cargandoPagadoresCosto = true);
+    try {
+      final prefs = UserPreferencesService();
+      final idTienda = await prefs.getIdTienda();
+      if (idTienda == null) return;
+      final fdi = FondoInversionService();
+      final inversores = await fdi.listInversores(idTienda);
+      final cuentas = await fdi.listCuentas(idTienda, soloActivas: true);
+      if (!mounted || !_conCompra) return;
+      final activos = inversores
+          .where((i) => i['activo'] != false)
+          .map((i) => Map<String, dynamic>.from(i))
+          .toList();
+      setState(() {
+        _inversoresCosto = activos;
+        _cuentasCosto = cuentas;
+        if (_idInversorCosto != null &&
+            !activos.any((i) => (i['id'] as num?)?.toInt() == _idInversorCosto)) {
+          _idInversorCosto = null;
+          _idCuentaCosto = null;
+        }
+      });
+    } catch (e) {
+      print('No se pudieron cargar pagadores de costo: $e');
+    } finally {
+      if (mounted) setState(() => _cargandoPagadoresCosto = false);
+    }
   }
 
   /// Precarga la tasa congelada de la compra (`tasa_factura`). El resumen del
@@ -506,6 +579,17 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   /// Marca o desmarca una línea. Al marcarla precarga el pendiente como
   /// cantidad a recibir (editable después).
   void _toggleLineaCompra(LineaPendiente linea, bool seleccionar) {
+    if (seleccionar) {
+      final motivo = motivoRecepcionCombustible(
+        conCompra: true,
+        esCombustible: _productosCombustible.contains(linea.idProducto),
+        isotanque: linea.isotanque,
+      );
+      if (motivo != null) {
+        _showError(motivo);
+        return;
+      }
+    }
     setState(() {
       if (seleccionar) {
         var cantidad =
@@ -670,11 +754,15 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       _showError('Indica el importe total del costo adicional (USD)');
       return;
     }
+    final eraVacio = _costosExtra.isEmpty;
     setState(() {
       _costosExtra.add(_CostoExtraRecepcion(id, _textoNumero(monto)));
       _tipoExtraSeleccionado = null;
       _montoExtraCtrl.clear();
     });
+    if (eraVacio && _conCompra && _inversoresCosto.isEmpty) {
+      _cargarPagadoresCosto();
+    }
   }
 
   void _quitarCostoExtra(int index) {
@@ -757,6 +845,41 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       ),
     );
     return confirmado == true;
+  }
+
+  /// Atribuye el pagador FDI a los costos adicionales (C7). Si falla, la
+  /// recepción y el vínculo ya existen: se informa para corregir sin reintentar
+  /// el alta.
+  Future<String> _registrarPagadorCostosExtra(
+    Map<String, dynamic> vinculo,
+  ) async {
+    final tipos = _costosExtra
+        .where((c) => c.valor > 0)
+        .map((c) => c.idTipoCosto)
+        .toList();
+    if (tipos.isEmpty || _idInversorCosto == null) return '';
+    final idLink = (vinculo['id_compra_recepcion'] as num?)?.toInt();
+    if (idLink == null) {
+      return ' · no se atribuyó pagador de costos (falta id del vínculo).';
+    }
+    try {
+      final r = await CompraService().registrarCostoFuentes(
+        idCompraRecepcion: idLink,
+        idInversor: _idInversorCosto!,
+        idCuenta: _idCuentaCosto,
+        tiposCosto: tipos,
+        moneda: 'USD',
+        tasaARef: 1,
+      );
+      if (r['status']?.toString() != 'ok') {
+        return ' · costos guardados pero sin pagador FDI: '
+            '${r['message'] ?? r}';
+      }
+      final n = (r['fuentes_insertadas'] as num?)?.toInt() ?? 0;
+      return n > 0 ? ' · pagador de costos registrado' : '';
+    } catch (e) {
+      return ' · costos sin pagador FDI: ${_mensajeError(e)}';
+    }
   }
 
   /// Aterriza el cargo de importadora del vínculo recién creado
@@ -1027,6 +1150,42 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   }
 
   void _addProductToReception(Product product) {
+    final idProducto = int.tryParse(product.id);
+    final esCombustible =
+        product.esCombustible ||
+        (idProducto != null && _idsCombustiblesTienda.contains(idProducto));
+    final motivo = motivoRecepcionCombustible(
+      conCompra: _conCompra,
+      esCombustible: esCombustible,
+      isotanque: null,
+    );
+    if (motivo != null) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.local_gas_station_outlined, color: AppColors.warning),
+              SizedBox(width: 8),
+              Expanded(child: Text('No se puede agregar combustible')),
+            ],
+          ),
+          content: Text(
+            '«${product.denominacion}» es un producto combustible y no se puede '
+            'agregar en una recepción sin compra.\n\n'
+            'Selecciona primero una compra arriba (donde ya viene indicado el '
+            'isotanque) para poder recibirlo. En caso de no tener una compra, puedes crear una nueva.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Entendido'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     showDialog(
       context: context,
       builder: (context) => ProductQuantityDialog(
@@ -1125,6 +1284,38 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       _showError('Debe agregar al menos un producto');
       return;
     }
+    if (_conCompra) {
+      for (final entry in _cantidadesCompra.entries) {
+        if (entry.value <= 0) continue;
+        final linea = _lineaCompraPorId(entry.key);
+        if (linea == null) continue;
+        final motivo = motivoRecepcionCombustible(
+          conCompra: true,
+          esCombustible: _productosCombustible.contains(linea.idProducto),
+          isotanque: linea.isotanque,
+        );
+        if (motivo != null) {
+          _showError(motivo);
+          return;
+        }
+      }
+    }
+    if (_conCompra) {
+      for (final entry in _cantidadesCompra.entries) {
+        if (entry.value <= 0) continue;
+        final linea = _lineaCompraPorId(entry.key);
+        if (linea == null) continue;
+        final motivo = motivoRecepcionCombustible(
+          conCompra: true,
+          esCombustible: _productosCombustible.contains(linea.idProducto),
+          isotanque: linea.isotanque,
+        );
+        if (motivo != null) {
+          _showError(motivo);
+          return;
+        }
+      }
+    }
     if (_selectedLocation == null) {
       _showError('Debe seleccionar una ubicación de destino');
       return;
@@ -1209,6 +1400,16 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       _showError(
         'Indique la tasa de la factura: $_selectedCurrency por 1 USD '
         '(sin ella el costo no se puede aterrizar)',
+      );
+      return;
+    }
+    // C7: costos adicionales con compra → obligatorio quién pagó (FDI).
+    if (_conCompra &&
+        _costosExtra.any((c) => c.valor > 0) &&
+        _idInversorCosto == null) {
+      _showError(
+        'Indique quién pagó los costos adicionales de la recepción '
+        '(inversor o cuenta del fondo)',
       );
       return;
     }
@@ -1379,9 +1580,10 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
               // completar la operación. Sin este paso el cargo queda declarado
               // en el vínculo pero nunca llega al inventario.
               final aterrizaje = await _aterrizarCargo(vinculo);
+              final pagador = await _registrarPagadorCostosExtra(vinculo);
               mensajeCompra =
                   'vinculada a la compra #${compra.numeroCompra} '
-                  '(estado: ${vinculo['estado'] ?? '?'})$aterrizaje';
+                  '(estado: ${vinculo['estado'] ?? '?'})$aterrizaje$pagador';
             } catch (e) {
               await _mostrarVinculoFallido(idOperacion, _mensajeError(e));
               return;
@@ -1607,6 +1809,110 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                   ),
                 ),
               ),
+              if (_conCompra) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Quién pagó estos costos (obligatorio)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Se devolverá como capital al inversor que los financió, '
+                  'en proporción a lo vendido.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (_cargandoPagadoresCosto)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  )
+                else if (_inversoresCosto.isEmpty)
+                  Text(
+                    'No hay inversores activos en esta tienda. '
+                    'Créelos en el fondo antes de registrar costos adicionales.',
+                    style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
+                  )
+                else ...[
+                  DropdownButtonFormField<int>(
+                    value: _idInversorCosto,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Inversor',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final inv in _inversoresCosto)
+                        DropdownMenuItem(
+                          value: (inv['id'] as num).toInt(),
+                          child: Text(
+                            inv['nombre']?.toString() ?? 'Inversor',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      setState(() {
+                        _idInversorCosto = v;
+                        if (_idCuentaCosto != null &&
+                            !_cuentasCosto.any(
+                              (c) =>
+                                  c.id == _idCuentaCosto &&
+                                  c.idInversor == v,
+                            )) {
+                          _idCuentaCosto = null;
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int?>(
+                    value: _idCuentaCosto,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Cuenta (opcional)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('Sin cuenta específica'),
+                      ),
+                      for (final c in _cuentasCosto.where(
+                        (c) =>
+                            _idInversorCosto == null ||
+                            c.idInversor == _idInversorCosto,
+                      ))
+                        DropdownMenuItem<int?>(
+                          value: c.id,
+                          child: Text(c.nombre, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      setState(() {
+                        _idCuentaCosto = v;
+                        if (v != null) {
+                          final cuenta = _cuentasCosto
+                              .where((c) => c.id == v)
+                              .firstOrNull;
+                          if (cuenta?.idInversor != null) {
+                            _idInversorCosto = cuenta!.idInversor;
+                          }
+                        }
+                      });
+                    },
+                  ),
+                ],
+              ],
             ],
           ],
         ),
@@ -2519,6 +2825,11 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
               'Seleccionar Productos',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
+            const SizedBox(height: 4),
+            Text(
+              mensajeCombustibleRequiereCompra,
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
             const SizedBox(height: 16),
             // Sección de filtro por proveedor
             _buildProveedorFilterSection(),
@@ -2563,6 +2874,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                         (productData['precio_venta_cup'] as num?)?.toDouble() ??
                         0.0,
                     esVendible: productData['es_vendible'] ?? true,
+                    esCombustible: productData['es_combustible'] == true,
                     esElaborado: productData['es_elaborado'] ?? false,
                     esServicio: productData['es_servicio'] ?? false,
                     esPorLotes: productData['es_por_lotes'] == true,

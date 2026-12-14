@@ -3,9 +3,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_colors.dart';
 import '../models/combustible.dart';
+import '../models/estudio_inversion.dart';
+import '../screens/estudio_inversion_producto_dialog.dart';
 import '../services/combustible_service.dart';
+import '../services/estudio_inversion_service.dart';
+import '../services/permissions_service.dart';
 import '../services/user_preferences_service.dart';
+import '../utils/combustible_acciones.dart';
 import '../utils/formato_combustible.dart';
+import 'combustible/combustible_mermar_dialog.dart';
+import 'linea_recuperacion_inversion.dart';
 
 /// Isotanques de un combustible en el detalle del producto.
 ///
@@ -18,10 +25,14 @@ class IsotanquesProductoDetalle extends StatefulWidget {
   /// Si ya se sabe que no es combustible, no se consulta. Null lo averigua.
   final bool? esCombustible;
 
+  /// Tras registrar una merma: el stock del diálogo o de la ficha se vuelve a leer.
+  final Future<void> Function()? alRegistrarMerma;
+
   const IsotanquesProductoDetalle({
     super.key,
     required this.idProducto,
     this.esCombustible,
+    this.alRegistrarMerma,
   });
 
   @override
@@ -32,7 +43,12 @@ class IsotanquesProductoDetalle extends StatefulWidget {
 class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
   bool? _esCombustible;
   CombustibleProducto? _producto;
+  int? _idTienda;
   bool _cargando = true;
+  bool _cargandoEstudio = false;
+  bool _permisosListos = false;
+  bool _puedeMermar = false;
+  Map<String, MarcaRecuperacion> _marcas = const {};
   String? _error;
 
   @override
@@ -53,6 +69,10 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
       final idTienda = await UserPreferencesService().getIdTienda();
       if (idTienda == null) {
         throw StateError('No hay tienda seleccionada');
+      }
+      _idTienda = idTienda;
+      if (!_permisosListos) {
+        _cargarPermisoMerma();
       }
       var es = widget.esCombustible;
       if (es == null) {
@@ -86,6 +106,9 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
         _producto = producto;
         _cargando = false;
       });
+      if (producto != null && producto.isotanques.isNotEmpty) {
+        await _cargarEstudios(producto);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -93,6 +116,89 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
         _cargando = false;
       });
     }
+  }
+
+  Future<void> _cargarPermisoMerma() async {
+    try {
+      final puede = await PermissionsService().canPerformAction(
+        'inventory.shrink_fuel',
+      );
+      if (!mounted) return;
+      setState(() {
+        _puedeMermar = puede;
+        _permisosListos = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _puedeMermar = false;
+        _permisosListos = true;
+      });
+    }
+  }
+
+  Future<void> _abrirMerma() async {
+    final producto = _producto;
+    final idTienda = _idTienda;
+    if (producto == null || idTienda == null) return;
+    final resultado = await showCombustibleMermarDialog(
+      context: context,
+      idTienda: idTienda,
+      producto: producto,
+      porProducto: true,
+    );
+    if (resultado == null || !mounted) return;
+    final atribucion = resultado['atribucion'];
+    final mensaje = resultado['mensaje']?.toString().trim();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          atribucion is List && atribucion.isNotEmpty
+              ? textoAtribucionMerma(atribucion)
+              : (mensaje == null || mensaje.isEmpty
+                  ? 'Merma registrada en el producto.'
+                  : mensaje),
+        ),
+      ),
+    );
+    await _cargar();
+    if (!mounted) return;
+    await widget.alRegistrarMerma?.call();
+  }
+
+  Future<void> _cargarEstudios(CombustibleProducto producto) async {
+    setState(() => _cargandoEstudio = true);
+    try {
+      final estudios = await EstudioInversionService().cargarIsotanques(
+        widget.idProducto,
+        [for (final isotanque in producto.isotanques) isotanque.isotanque],
+      );
+      if (!mounted) return;
+      final marcas = <String, MarcaRecuperacion>{};
+      for (final entrada in estudios.entries) {
+        final marca = marcaRecuperacionDe(entrada.value);
+        if (marca != null) marcas[entrada.key] = marca;
+      }
+      setState(() {
+        _marcas = marcas;
+        _cargandoEstudio = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cargandoEstudio = false);
+    }
+  }
+
+  Future<void> _abrirEstudio(CombustibleIsotanque isotanque) async {
+    final cambio = await showEstudioInversionProducto(
+      context,
+      idProducto: widget.idProducto,
+      nombreProducto: _producto?.producto ?? 'Combustible',
+      isotanque: isotanque.isotanque,
+    );
+    final producto = _producto;
+    if (!cambio || !mounted || producto == null) return;
+    await _cargarEstudios(producto);
   }
 
   @override
@@ -119,9 +225,14 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Lo recepcionado, lo vendido, las mermas y lo que queda disponible.',
+                'Lo recepcionado, lo vendido, las mermas y lo que queda disponible. '
+                'La merma se anota en el producto y se atribuye al isotanque que se está consumiendo.',
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
               ),
+              if (producto != null && producto.isotanques.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _botonMerma(producto),
+              ],
               const SizedBox(height: 10),
               if (_cargando)
                 const LinearProgressIndicator()
@@ -173,11 +284,7 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
   }
 
   Widget _rejilla(List<CombustibleIsotanque> isotanques, String unidad) {
-    final ordenados = [...isotanques]..sort((a, b) {
-      final porDisponible = b.existenciaTeorica.compareTo(a.existenciaTeorica);
-      if (porDisponible != 0) return porDisponible;
-      return a.isotanque.compareTo(b.isotanque);
-    });
+    final ordenados = [...isotanques]..sort(compararIsotanquesPorLlegada);
     return LayoutBuilder(
       builder: (context, constraints) {
         final columnas = constraints.maxWidth >= 720 ? 2 : 1;
@@ -186,7 +293,7 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
             children: [
               for (var i = 0; i < ordenados.length; i++) ...[
                 if (i > 0) const SizedBox(height: 8),
-                _Tanque(isotanque: ordenados[i], unidad: unidad),
+                _tanque(ordenados[i], unidad),
               ],
             ],
           );
@@ -198,12 +305,10 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _Tanque(isotanque: ordenados[i], unidad: unidad)),
+                Expanded(child: _tanque(ordenados[i], unidad)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: derecha == null
-                      ? const SizedBox.shrink()
-                      : _Tanque(isotanque: derecha, unidad: unidad),
+                  child: derecha == null ? const SizedBox.shrink() : _tanque(derecha, unidad),
                 ),
               ],
             ),
@@ -220,13 +325,72 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
       },
     );
   }
+
+  Widget _botonMerma(CombustibleProducto producto) {
+    final existencia = producto.isotanques.fold<double>(
+      0,
+      (suma, isotanque) => suma + isotanque.existenciaTeorica,
+    );
+    final motivo = motivoBotonMermaIsotanque(
+      permisosListos: _permisosListos,
+      puedeMermar: _puedeMermar,
+      existenciaTeorica: existencia,
+      delProducto: true,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: motivo == null ? _abrirMerma : null,
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('Registrar merma'),
+          ),
+        ),
+        if (motivo != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            motivo,
+            style: const TextStyle(
+              fontSize: 11,
+              height: 1.3,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _tanque(CombustibleIsotanque isotanque, String unidad) {
+    return _Tanque(
+      isotanque: isotanque,
+      unidad: unidad,
+      marca: _marcas[isotanque.isotanque],
+      cargandoEstudio: _cargandoEstudio && _marcas[isotanque.isotanque] == null,
+      alAbrir: () => _abrirEstudio(isotanque),
+    );
+  }
 }
 
 class _Tanque extends StatelessWidget {
   final CombustibleIsotanque isotanque;
   final String unidad;
+  final MarcaRecuperacion? marca;
+  final bool cargandoEstudio;
+  final VoidCallback alAbrir;
 
-  const _Tanque({required this.isotanque, required this.unidad});
+  const _Tanque({
+    required this.isotanque,
+    required this.unidad,
+    required this.marca,
+    required this.cargandoEstudio,
+    required this.alAbrir,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -273,8 +437,11 @@ class _Tanque extends StatelessWidget {
               runSpacing: 8,
               children: [
                 _cifra(
-                  'Recepcionado',
-                  formatearCantidadCombustible(isotanque.recibidoTotal, unidad),
+                  'Disponible',
+                  formatearCantidadCombustible(disponible, unidad),
+                  color: disponible > 0.005
+                      ? AppColors.primary
+                      : (disponible < -0.005 ? AppColors.warning : AppColors.textPrimary),
                 ),
                 _cifra(
                   'Vendido',
@@ -285,14 +452,51 @@ class _Tanque extends StatelessWidget {
                   formatearCantidadCombustible(isotanque.mermadoTotal, unidad),
                 ),
                 _cifra(
-                  'Disponible',
-                  formatearCantidadCombustible(disponible, unidad),
-                  color: disponible > 0.005
-                      ? AppColors.primary
-                      : (disponible < -0.005 ? AppColors.warning : AppColors.textPrimary),
+                  'Recepcionado',
+                  formatearCantidadCombustible(isotanque.recibidoTotal, unidad),
                 ),
               ],
             ),
+            if (marca != null) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 8),
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: alAbrir,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Estudio de inversión',
+                                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                            ),
+                            Icon(
+                              Icons.open_in_new,
+                              size: 16,
+                              color: marca!.superoLimite ? AppColors.primary : AppColors.warning,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        BarraRecuperacion(marca: marca!),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ] else if (cargandoEstudio) ...[
+              const SizedBox(height: 10),
+              const LinearProgressIndicator(),
+            ],
           ],
         ),
       ),

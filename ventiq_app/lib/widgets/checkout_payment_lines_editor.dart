@@ -86,7 +86,9 @@ class _CheckoutPaymentLinesEditorState
           16,
           16,
           16,
-          MediaQuery.of(context).viewInsets.bottom + 24,
+          MediaQuery.of(context).viewInsets.bottom +
+              MediaQuery.paddingOf(context).bottom +
+              24,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

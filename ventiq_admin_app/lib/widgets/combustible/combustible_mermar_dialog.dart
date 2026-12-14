@@ -23,6 +23,7 @@ Future<Map<String, dynamic>?> showCombustibleMermarDialog({
   required int idTienda,
   required CombustibleProducto producto,
   String? isotanque,
+  bool porProducto = false,
 }) {
   return showDialog<Map<String, dynamic>>(
     context: context,
@@ -31,6 +32,7 @@ Future<Map<String, dynamic>?> showCombustibleMermarDialog({
       idTienda: idTienda,
       producto: producto,
       isotanque: isotanque,
+      porProducto: porProducto,
     ),
   );
 }
@@ -40,11 +42,15 @@ class _CombustibleMermarDialog extends StatefulWidget {
     required this.idTienda,
     required this.producto,
     this.isotanque,
+    this.porProducto = false,
   });
 
   final int idTienda;
   final CombustibleProducto producto;
   final String? isotanque;
+
+  /// La merma se anota en el producto y el servidor elige el isotanque.
+  final bool porProducto;
 
   @override
   State<_CombustibleMermarDialog> createState() =>
@@ -97,7 +103,12 @@ class _CombustibleMermarDialogState extends State<_CombustibleMermarDialog> {
     return null;
   }
 
-  double get _existenciaTeorica => _isoActual?.existenciaTeorica ?? 0;
+  double get _existenciaTeorica => widget.porProducto
+      ? widget.producto.isotanques.fold<double>(
+          0,
+          (suma, isotanque) => suma + isotanque.existenciaTeorica,
+        )
+      : (_isoActual?.existenciaTeorica ?? 0);
 
   String? get _motivoBloqueo {
     if (widget.producto.isotanques.isEmpty) {
@@ -105,8 +116,10 @@ class _CombustibleMermarDialogState extends State<_CombustibleMermarDialog> {
           'entrada o asigna la existencia inicial antes de mermar.';
     }
     if (_existenciaTeorica <= 0) {
-      return 'El isotanque $_isotanque no tiene existencia disponible. Revisa '
-          'si falta asignar la existencia inicial.';
+      return widget.porProducto
+          ? 'No queda existencia en los isotanques para atribuir la merma.'
+          : 'El isotanque $_isotanque no tiene existencia disponible. Revisa '
+              'si falta asignar la existencia inicial.';
     }
     return null;
   }
@@ -139,7 +152,7 @@ class _CombustibleMermarDialogState extends State<_CombustibleMermarDialog> {
       final resultado = await CombustibleService.registrarMerma(
         idTienda: widget.idTienda,
         idProducto: widget.producto.idProducto,
-        isotanque: _isotanque,
+        isotanque: widget.porProducto ? null : _isotanque,
         cantidad: cantidadDeTextoCombustible(_cantidadCtrl.text)!,
         nota: _notaCtrl.text,
         idempotencyKey: _claveIdempotencia,
@@ -172,7 +185,13 @@ class _CombustibleMermarDialogState extends State<_CombustibleMermarDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_error != null) combustibleError(_error!),
-              if (widget.producto.isotanques.length <= 1)
+              if (widget.porProducto)
+                avisoCompras(
+                  'Se anota en ${widget.producto.producto} y se atribuye al '
+                  'isotanque que se está consumiendo, por orden de llegada, '
+                  'igual que las ventas.',
+                )
+              else if (widget.producto.isotanques.length <= 1)
                 datoSoloLecturaCombustible('Isotanque', _isotanque)
               else
                 DropdownButtonFormField<String>(
@@ -205,10 +224,14 @@ class _CombustibleMermarDialogState extends State<_CombustibleMermarDialog> {
                       child: cifraCompra(
                         'Existencia teórica',
                         formatearCantidadCombustible(
-                          iso.existenciaTeorica,
+                          widget.porProducto
+                              ? _existenciaTeorica
+                              : iso.existenciaTeorica,
                           _unidad,
                         ),
-                        helper: 'Lo que el sub-libro dice que hay en el tanque.',
+                        helper: widget.porProducto
+                            ? 'Lo que queda entre todos los isotanques, después de las ventas.'
+                            : 'Lo que el sub-libro dice que hay en el tanque.',
                       ),
                     ),
                     Expanded(

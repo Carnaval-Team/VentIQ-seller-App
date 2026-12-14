@@ -14,10 +14,40 @@ const String prefijoEtiquetaIsotanque = 'Isotanque:';
 /// Aviso de una compra anterior a la función: no bloquea la recepción.
 const String textoSinIsotanque = 'Sin isotanque · compra anterior';
 
+/// El combustible no se recibe suelto: la recepción tiene que salir de una
+/// compra, y la compra ya exige el isotanque.
+const String mensajeCombustibleRequiereCompra =
+    'El combustible se recibe solo desde una compra. La compra ya trae el isotanque.';
+
+/// Compra de combustible anterior a la función, sin isotanque: no se recibe
+/// hasta corregir la línea.
+const String mensajeCompraCombustibleSinIsotanque =
+    'Esta línea de combustible no tiene isotanque. Corrígelo en la compra antes de recibirla.';
+
+/// Null si la línea se puede recibir. Con compra, el isotanque ya viene en la
+/// línea; sin compra, un combustible no entra.
+String? motivoRecepcionCombustible({
+  required bool conCompra,
+  required bool esCombustible,
+  String? isotanque,
+}) {
+  if (!esLineaDeCombustible(
+    esCombustible: esCombustible,
+    isotanque: isotanque,
+  )) {
+    return null;
+  }
+  if (!conCompra) return mensajeCombustibleRequiereCompra;
+  if (normalizarIsotanque(isotanque) == null) {
+    return mensajeCompraCombustibleSinIsotanque;
+  }
+  return null;
+}
+
 /// Claves del producto que solo existen en esta pantalla y no viajan a
-/// `insertInventoryReception` (la RPC de recepción no las conoce).
+/// `insertInventoryReception`. `id_compra_linea` sí viaja: el servidor lo
+/// exige para dejar entrar un combustible.
 const List<String> clavesSoloRecepcionCompra = [
-  'id_compra_linea',
   'id_compra_pendiente',
   'isotanque',
 ];
@@ -94,7 +124,8 @@ EtiquetaIsotanque etiquetaIsotanqueLinea({
 ///
 /// `isotanque` viaja aquí para que la pantalla conozca la traza de la línea,
 /// pero [productoSinDatosDeCompra] lo quita antes de llamar a la RPC: el
-/// sub-libro del tanque lo escribe el vínculo con la compra.
+/// sub-libro del tanque lo escribe el vínculo con la compra. `id_compra_linea`
+/// se conserva: sin esa línea el servidor rechaza el combustible.
 Map<String, dynamic> productoDeLineaCompra({
   required LineaPendiente linea,
   required double cantidad,

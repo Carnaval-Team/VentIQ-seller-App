@@ -23,7 +23,9 @@ class FilteredOrdersScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final filteredOrders = _getFilteredOrders();
 
-    return Scaffold(
+    return SafeArea(
+      top: false,
+      child: Scaffold(
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
         title: Text(title),
@@ -89,6 +91,7 @@ class FilteredOrdersScreen extends StatelessWidget {
                     ),
           ),
         ],
+      ),
       ),
     );
   }

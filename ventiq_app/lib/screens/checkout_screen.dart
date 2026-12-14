@@ -2961,7 +2961,12 @@ class _MesaPickerSheetState extends State<_MesaPickerSheet> {
                         )
                         : GridView.builder(
                           controller: scrollController,
-                          padding: const EdgeInsets.all(16),
+                          padding: EdgeInsets.fromLTRB(
+                            16,
+                            16,
+                            16,
+                            16 + MediaQuery.paddingOf(context).bottom,
+                          ),
                           gridDelegate:
                               const SliverGridDelegateWithMaxCrossAxisExtent(
                                 maxCrossAxisExtent: 150,

@@ -954,6 +954,32 @@ class PermissionsService {
   }
 
   // =====================================================
+  // EXPORTACIÓN DE INVENTARIO CON PRECIOS
+  // =====================================================
+
+  /// Roles que exportan el inventario con costos, ganancias y % de ganancia.
+  /// Excepción acotada a esa exportación: el Auditor la necesita para auditar
+  /// existencias valoradas. En el resto de la app los costos y márgenes siguen
+  /// siendo solo del Dueño ([canViewGanancias]).
+  static const List<UserRole> rolesExportInventarioConCostos = [
+    UserRole.dueno,
+    UserRole.auditor,
+  ];
+
+  /// Roles que exportan el inventario con el precio de venta (sin costos).
+  static const List<UserRole> rolesExportInventarioConPrecioVenta = [
+    UserRole.dueno,
+    UserRole.gerente,
+    UserRole.auditor,
+  ];
+
+  static bool puedeExportarInventarioConCostosPara(UserRole rol) =>
+      rolesExportInventarioConCostos.contains(rol);
+
+  static bool puedeExportarInventarioConPrecioVentaPara(UserRole rol) =>
+      rolesExportInventarioConPrecioVenta.contains(rol);
+
+  // =====================================================
   // IMPORTES DE COMPRAS (fase 9: pendientes y facturas)
   // =====================================================
 

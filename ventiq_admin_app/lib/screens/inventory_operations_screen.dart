@@ -14,6 +14,7 @@ import '../services/store_service.dart';
 import '../services/currency_service.dart';
 import '../utils/ticket_text_utils.dart';
 import '../utils/operation_client_utils.dart';
+import '../utils/operation_invoice_data.dart';
 import '../utils/operation_payment_currency.dart';
 import '../utils/stock_mixto_formatter.dart';
 
@@ -5536,6 +5537,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
       'precio_cup',
       'subtotal_cup',
     };
+    var includeSignatures = false;
     final columns = await showDialog<List<String>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -5558,6 +5560,15 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                       }
                     }),
                   ),
+                const Divider(),
+                CheckboxListTile(
+                  dense: true,
+                  title: const Text('Incluir pies de firma'),
+                  subtitle: const Text('Elaborado por y Recibido por'),
+                  value: includeSignatures,
+                  onChanged: (v) =>
+                      setDlg(() => includeSignatures = v == true),
+                ),
               ],
             ),
           ),
@@ -5583,14 +5594,19 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
       ),
     );
     if (columns == null || columns.isEmpty || !mounted) return;
-    await _exportOperationInvoice(operation, columns);
+    await _exportOperationInvoice(
+      operation,
+      columns,
+      includeSignatures: includeSignatures,
+    );
   }
 
   /// Construye las filas de la tabla y llama al generador de la factura.
   Future<void> _exportOperationInvoice(
     Map<String, dynamic> operation,
-    List<String> columns,
-  ) async {
+    List<String> columns, {
+    bool includeSignatures = false,
+  }) async {
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -5674,6 +5690,12 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
         });
       }
 
+      // Venta cobrada con descuento: lo que dicen sus pagos
+      final opId = int.tryParse(operation['id'].toString());
+      final discount = _isVentaOperation(operation) && opId != null
+          ? operationInvoiceDiscount(await _getPaymentDetails(opId), totalCup)
+          : null;
+
       if (mounted) Navigator.pop(context); // cerrar progreso
 
       await ExportService().exportOperationInvoicePdf(
@@ -5693,6 +5715,9 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
             'subtotal_usd': totalUsd,
         },
         usdRate: usdRate,
+        customerLines: operationInvoiceCustomerLines(operation),
+        discount: discount,
+        includeSignatures: includeSignatures,
       );
     } catch (e) {
       if (mounted) {

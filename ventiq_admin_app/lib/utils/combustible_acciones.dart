@@ -74,6 +74,44 @@ String? validarCantidadCombustible(
   return null;
 }
 
+/// Texto del botón «Registrar merma» cuando no se puede pulsar, o `null` si sí.
+///
+/// Misma puerta que la pestaña Combustibles: gerente o dueño, y el tanque
+/// tiene que tener existencia. El servidor vuelve a comprobar el rol.
+String? motivoBotonMermaIsotanque({
+  required bool permisosListos,
+  required bool puedeMermar,
+  required double existenciaTeorica,
+  bool delProducto = false,
+}) {
+  if (!permisosListos) return 'Comprobando permisos…';
+  if (!puedeMermar) {
+    return 'Registrar merma necesita rol de gerente o dueño.';
+  }
+  if (existenciaTeorica <= 0.005) {
+    return delProducto
+        ? 'No queda existencia en los isotanques para atribuir la merma.'
+        : 'Este isotanque no tiene existencia disponible.';
+  }
+  return null;
+}
+
+/// Texto de los tanques a los que el servidor atribuyó una merma.
+String textoAtribucionMerma(Object? atribucion) {
+  if (atribucion is! List || atribucion.isEmpty) {
+    return 'Merma registrada en el producto.';
+  }
+  final partes = <String>[];
+  for (final fila in atribucion) {
+    if (fila is! Map) continue;
+    final tanque = fila['isotanque']?.toString().trim() ?? '';
+    if (tanque.isEmpty) continue;
+    partes.add(tanque);
+  }
+  if (partes.isEmpty) return 'Merma registrada en el producto.';
+  return 'Merma atribuida a ${partes.join(' y ')}.';
+}
+
 /// Error a mostrar para la cantidad de una merma, o `null` si se puede enviar.
 ///
 /// Se compara contra las dos existencias que valida el servidor: la teórica del

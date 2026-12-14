@@ -10,6 +10,7 @@ import '../widgets/conversion_info_widget.dart';
 import '../widgets/product_selector_widget.dart';
 import '../widgets/location_selector_widget.dart';
 import '../services/product_search_service.dart';
+import '../utils/combustible_acciones.dart';
 import '../utils/presentation_converter.dart';
 
 class InventoryExtractionScreen extends StatefulWidget {
@@ -497,12 +498,18 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
               return '${line['cantidad']} ${line['nombre'] ?? 'Presentación'}';
             })
             .join(', ');
+        final merma = result['combustible_merma'];
+        final atribucion = merma is Map ? merma['atribucion'] : null;
+        final textoMerma = atribucion is List && atribucion.isNotEmpty
+            ? ' ${textoAtribucionMerma(atribucion)}'
+            : '';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              physicalSummary.isEmpty
-                  ? 'Extracción registrada exitosamente'
-                  : 'Despacho físico: $physicalSummary',
+              (physicalSummary.isEmpty
+                      ? 'Extracción registrada exitosamente'
+                      : 'Despacho físico: $physicalSummary') +
+                  textoMerma,
             ),
             backgroundColor: AppColors.success,
           ),

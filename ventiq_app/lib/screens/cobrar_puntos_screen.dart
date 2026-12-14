@@ -70,7 +70,9 @@ class _CobrarPuntosScreenState extends State<CobrarPuntosScreen> {
         foregroundColor: Colors.white,
         title: const Text('Cobrar con puntos'),
       ),
-      body: r == null
+      body: SafeArea(
+        top: false,
+        child: r == null
           ? Stack(
               children: [
                 MobileScanner(controller: _controller, onDetect: _onDetect),
@@ -149,6 +151,7 @@ class _CobrarPuntosScreenState extends State<CobrarPuntosScreen> {
                 ),
               ),
             ),
+      ),
     );
   }
 }

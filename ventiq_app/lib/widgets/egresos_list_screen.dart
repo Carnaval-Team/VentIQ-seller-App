@@ -117,7 +117,9 @@ class _EgresosListScreenState extends State<EgresosListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return SafeArea(
+      top: false,
+      child: Scaffold(
       backgroundColor: Colors.grey[50],
       appBar: AppBar(
         backgroundColor: const Color(0xFF4A90E2),
@@ -224,6 +226,7 @@ class _EgresosListScreenState extends State<EgresosListScreen> {
                     : _buildSimpleExpensesList(),
           ),
         ],
+      ),
       ),
     );
   }
@@ -452,7 +455,12 @@ class _EgresosListScreenState extends State<EgresosListScreen> {
               Expanded(
                 child: ListView(
                   controller: scrollController,
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    16,
+                    16,
+                    16 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   children: [
                     // Información general
                     _buildDetailRow('ID Egreso:', '${expense.idEgreso}'),
