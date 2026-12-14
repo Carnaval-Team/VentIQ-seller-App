@@ -629,6 +629,42 @@ void main() {
       expect(rutas.pops, 1, reason: 'la «X» cierra la ruta, no sube un nivel');
       expect(find.text('Abrir categorías'), findsOneWidget);
     });
+
+    testWidgets('en el primer nivel la flecha de la cabecera cierra la hoja', (
+      WidgetTester tester,
+    ) async {
+      _pantallaMovil(tester);
+      final _Rutas rutas = _Rutas();
+      final HomeController c = await _controladorCon(_gatewayCompleto());
+      c.abrirTienda();
+      await _abrirDrawer(tester, controller: c, rutas: rutas);
+      expect(c.puedeVolverAtras, isFalse);
+
+      await tester.tap(find.byTooltip('Volver'));
+      await _asentar(tester);
+
+      expect(find.byType(CategoriaDrawer), findsNothing);
+      expect(rutas.pops, 1);
+      expect(find.text('Abrir categorías'), findsOneWidget);
+    });
+
+    testWidgets('con niveles abiertos la flecha sube uno sin cerrar', (
+      WidgetTester tester,
+    ) async {
+      _pantallaMovil(tester);
+      final HomeController c = await _controladorCon(_gatewayCompleto());
+      c.abrirTienda();
+      await _abrirDrawer(tester, controller: c);
+      await tester.tap(find.text('Bebidas'));
+      await _asentar(tester);
+      final int nivel = c.pila.length;
+
+      await tester.tap(find.byTooltip('Volver a Tienda'));
+      await _asentar(tester);
+
+      expect(c.pila.length, nivel - 1);
+      expect(find.byType(CategoriaDrawer), findsOneWidget);
+    });
   });
 
   // ── Pie del drawer: seguir añadiendo / ir al carrito ───────────────────

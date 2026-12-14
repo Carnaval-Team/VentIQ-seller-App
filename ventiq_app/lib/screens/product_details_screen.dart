@@ -2067,11 +2067,14 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
   /// con el nombre y las acciones.
   Widget _buildHeroSliver(BuildContext context, {bool expandido = true}) {
     if (!expandido) {
+      // Fondo de marca, como la cabecera expandida: el `appBarTheme` global
+      // pinta iconos y título en blanco (y la campana es blanca fija), así que
+      // sobre `card` la barra quedaba en blanco sobre blanco.
       return SliverAppBar(
         pinned: true,
         toolbarHeight: 56,
-        backgroundColor: VentiqHomeTheme.card,
-        foregroundColor: VentiqHomeTheme.textPrimary,
+        backgroundColor: widget.categoryColor,
+        foregroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 2,
         leading: IconButton(
