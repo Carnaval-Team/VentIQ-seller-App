@@ -597,16 +597,25 @@ class ProductDetailService {
       final usdBase = base == null
           ? null
           : _precioPositivo(base['precio_venta_usd']);
+      // Si F2 ya resolvió la lista (`origen_precio = 'lista'`), esta vista solo
+      // trae el precio GENERAL. Pisar el efectivo aquí era el fallo: la ficha
+      // quedaba con `origenPrecio: lista` y precio general (2 550 en vez de
+      // 2 125), y `aplicarListaAProducto` ya no lo corregía por ser idempotente.
+      final yaResueltoPorLista = producto.origenPrecio == 'lista';
       return producto.copiar(
-        precio: cupBase,
-        precioUsd: usdBase,
-        origenPrecioUsd: usdBase == null ? null : 'general',
-        reemplazarUsd: true,
+        precio: yaResueltoPorLista ? null : cupBase,
+        precioUsd: yaResueltoPorLista ? null : usdBase,
+        origenPrecioUsd: yaResueltoPorLista
+            ? producto.origenPrecioUsd
+            : (usdBase == null ? null : 'general'),
+        reemplazarUsd: !yaResueltoPorLista,
         precioGeneralCup: cupBase,
         reemplazarPrecioGeneralCup: cupBase != null,
         precioGeneralUsd: usdBase,
         reemplazarPrecioGeneralUsd: usdBase != null,
-        variantes: variantes,
+        variantes: yaResueltoPorLista
+            ? variantesHeredandoBase(producto, variantes)
+            : variantes,
       );
   }
 

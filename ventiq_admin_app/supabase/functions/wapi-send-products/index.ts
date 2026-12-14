@@ -13,11 +13,21 @@
 //   dry_run?: boolean             // resuelve plan+captions y los devuelve SIN enviar
 // }
 //
-// Formato del mensaje (ver buildCaption): una imagen por producto con un
-// caption de 5 líneas — nombre + icono, disponibilidad con semáforo
-// 🟢/🟡/🔴, precio, presentación y hashtag de categoría. Al terminar TODA la
+// Formato del mensaje (`_shared/wapi_caption.ts`): una imagen por producto con
+// un caption de pocas líneas — nombre + icono, cantidad del alcance con
+// semáforo 🟢/🟡/🔴, precio (el promocional si la promo es incondicional),
+// etiqueta de promo, presentación y hashtag de categoría. Al terminar TODA la
 // tanda se manda además un mensaje de texto con el listado resumido de
-// productos (ver buildSummaryMessages).
+// productos. El formato es PURO y vive en `_shared/wapi_caption.ts` para poder
+// probarlo sin Deno: `node --experimental-strip-types
+// supabase/functions/_shared/wapi_caption_test.mjs`.
+//
+// Fuente del catálogo (`loadProductInfo`): `fn_wapi_catalogo_tienda` con el
+// ALCANCE del envío (tienda / almacén / ubicación). Si esa RPC todavía no está
+// desplegada, se cae al camino anterior (precio por histórico de
+// `app_dat_precio_venta`, stock sumando `app_dat_inventario_productos`) con un
+// warning ALTO y `dry_run.catalogo_fuente = "legacy"`: un orden de despliegue
+// equivocado no puede dejar la difusión caída (D4 del plan del catálogo).
 //
 // Estrategia de envío actual (ORDEN POR DESTINO):
 //   1. Los destinatarios se atienden UNO DETRÁS DE OTRO: primero se manda a un
@@ -63,6 +73,12 @@ import { invokeEdgeFunction } from "../_shared/invoke.ts";
 import { isSessionSendable, normalizeWapiStatus } from "../_shared/status.ts";
 import { runRecovery } from "../_shared/session_recovery.ts";
 import { updateSessionState } from "../_shared/session_store.ts";
+import {
+  buildCaption,
+  buildSummaryMessages,
+  mapearCatalogoRpc,
+  type ProdInfo,
+} from "../_shared/wapi_caption.ts";
 
 interface Destino {
   tipo: "numero" | "grupo";
@@ -126,6 +142,18 @@ interface SendBody {
   solo_disponibles?: boolean;
 
   /**
+   * ALCANCE del catálogo. Ambos null (o ausentes) = toda la tienda.
+   *
+   * Se validan contra la tienda de la sesión ANTES de tocar nada: un almacén o
+   * una ubicación de otra tienda devuelve 400 (leería stock ajeno). El alcance
+   * viaja a `loadProductInfo` (parámetros de `fn_wapi_catalogo_tienda`), a las
+   * filas de `app_wapi_envio_log` y —en la cadena de chunks— al worker
+   * siguiente, que si no perdería el alcance y anunciaría el de toda la tienda.
+   */
+  id_almacen?: number | null;
+  id_ubicacion?: number | null;
+
+  /**
    * MODO DRY-RUN (verificación sin efectos). Contrato:
    *
    *   · Resuelve los datos de TODOS los productos, el plan por destino y el
@@ -141,10 +169,12 @@ interface SendBody {
    * Respuesta (200):
    * {
    *   dry_run: true,
+   *   catalogo_fuente: "rpc"|"legacy",       // de dónde salió precio/promo/stock
+   *   alcance: { id_almacen, id_ubicacion }, // null = toda la tienda
    *   productos: N, productos_resueltos: N,
    *   productos_sin_info: [ids...],        // no se pudieron leer
    *   productos_sin_imagen: [{id_producto, motivo}],
-   *   productos_stock_desconocido: [ids...],
+   *   productos_stock_desconocido: [ids...],// stockConocido = false (D8)
    *   filtrados_agotados: [{id_producto, stock}],  // sólo si solo_disponibles
    *   destinos: N, mensajes: N,            // mensajes = longitud de plan
    *   plan: [{ id_producto, chat_id, stock, caption_resumen, caption_chars }]
@@ -328,256 +358,154 @@ function seedIcono(idProducto: number): number {
   return Number.parseInt(fnv1a(String(idProducto)), 36);
 }
 
-// Trunca caption (WhatsApp permite máx 1024 chars en captions de imagen)
-function safeCaption(text: string): string {
-  if (text.length <= 1020) return text;
-  return text.slice(0, 1017) + "...";
-}
-
 // ───────────────────────────────────────────────────────────────────────
-//  Formato del mensaje
-//  Política actual (deliberadamente austera): el caption lleva SÓLO 5 datos
-//  — nombre, disponibilidad, precio, presentación y hashtag de categoría.
-//  Sin encabezados de marketing, sin líneas separadoras y sin CTA: además de
-//  leerse más limpio, los captions cortos no inflan la cola de Puppeteer de
-//  la sesión WAPI.
+//  ALCANCE del catálogo (tienda / almacén / ubicación)
+//
+//  El formato del mensaje (caption y resumen) vive en
+//  `_shared/wapi_caption.ts`: es lógica pura — sin `Deno.env`, sin
+//  supabase-js — y por eso se prueba sin Deno con
+//  `node --experimental-strip-types _shared/wapi_caption_test.mjs`. Aquí NO
+//  se reimplementa: si hay que cambiar el texto, se cambia allí y se añade
+//  el caso al test.
 // ───────────────────────────────────────────────────────────────────────
 
-/** Iconos "elegantes" que acompañan al nombre. Se rotan entre productos. */
-const PRODUCT_ICONS = [
-  "✨", "💫", "🌟", "⭐", "💎", "🔹", "🔸", "🏷️",
-  "🛍️", "🎁", "🌸", "🍀", "💠", "🎯", "🪄", "🔖",
-];
-
-/** Con este stock o menos, la disponibilidad se marca 🟡 en vez de 🟢. */
-const STOCK_BAJO = 5;
-
-/** Tope conservador por mensaje de texto (WhatsApp corta sobre los 4096). */
-const SUMMARY_MAX_CHARS = 3_500;
-
 /**
- * Máximo de mensajes de resumen por destino. Con 6 partes caben ~270
- * productos; el resto se anuncia como "y N más" en vez de desaparecer en
- * silencio. El tope existe por tiempo, no por WhatsApp: cada texto tarda
- * ~3s × destinos. Si no cupiera en el worker, el resumen se delega a una
- * invocación nueva (`summary_only`) en vez de recortarse.
- */
-const SUMMARY_MAX_PARTS = 6;
-
-function pick<T>(arr: T[], seed: number): T {
-  return arr[seed % arr.length];
-}
-
-/** Separador de miles respetando la parte decimal. */
-function withThousands(s: string): string {
-  const [ent, dec] = s.split(".");
-  return ent.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (dec ? `.${dec}` : "");
-}
-
-function formatPrice(n: number): string {
-  // Formato con separador de miles y sin decimales innecesarios.
-  if (!Number.isFinite(n) || n <= 0) return "";
-  return withThousands(n % 1 === 0 ? n.toFixed(0) : n.toFixed(2));
-}
-
-/** Cantidades: a diferencia del precio admite el 0 y decimales (fraccionables). */
-function formatQty(n: number): string {
-  if (!Number.isFinite(n)) return "";
-  // 2.50 → "2.5" · 2.00 → "2"
-  const s = Number.isInteger(n)
-    ? n.toFixed(0)
-    : n.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
-  return withThousands(s);
-}
-
-/**
- * Semáforo de disponibilidad: 🟢 holgado · 🟡 quedan pocas · 🔴 agotado.
- * `null` significa "no se pudo calcular el stock" → sin semáforo, para no
- * anunciar un agotado que no sabemos si es real.
- */
-function stockEmoji(stock: number | null): string {
-  if (stock == null) return "";
-  if (stock <= 0) return "🔴";
-  if (stock <= STOCK_BAJO) return "🟡";
-  return "🟢";
-}
-
-/** Texto de cantidad: "24 disponibles" · "Agotado" · "" si no se sabe. */
-function stockTexto(stock: number | null): string {
-  if (stock == null) return "";
-  if (stock <= 0) return "Agotado";
-  return `${formatQty(stock)} disponibles`;
-}
-
-/**
- * Recorta nombres largos para el listado del resumen. Además de leerse mejor,
- * acota la longitud de cada línea: sin esto un nombre kilométrico podría
- * empujar un bloque del resumen por encima del límite de WhatsApp (el troceo
- * nunca parte una línea por la mitad).
- */
-function shortName(s: string, max = 60): string {
-  const t = s.trim();
-  return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
-}
-
-/**
- * Convierte el nombre de una categoría en hashtag estilo `#alimentos` o
- * `#aseo_personal`:
- *   - todo a minúsculas
- *   - acentos/diacríticos eliminados
- *   - espacios y separadores → `_`
- *   - todo lo que no sea [a-z0-9_] se descarta
- *   - `_` duplicados se colapsan y se recortan extremos
- * Devuelve cadena vacía si no queda nada útil.
- */
-function categoriaToHashtag(cat: string | null | undefined): string {
-  if (!cat) return "";
-  const slug = cat
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "") // quitar acentos (combining diacritics)
-    .toLowerCase()
-    .replace(/[\s\-\/]+/g, "_") // separadores → _
-    .replace(/[^a-z0-9_]/g, "") // descartar resto
-    .replace(/_+/g, "_") // colapsar __ → _
-    .replace(/^_+|_+$/g, ""); // trim _
-  return slug ? `#${slug}` : "";
-}
-
-/** Datos de un producto ya resueltos y listos para pintar en el mensaje. */
-interface ProdInfo {
-  id: number;
-  denominacion: string;
-  descripcion: string | null;
-  imagen: string | null;
-  sku: string | null;
-  categoria: string | null;
-  /** Nombre de la presentación base ("Unidad", "Caja", "Paquete"…) o null. */
-  presentacion: string | null;
-  precio: number;
-  /** Existencias sumadas. `null` = no se pudo calcular (≠ agotado). */
-  stock: number | null;
-}
-
-/**
- * Caption del producto. Cinco líneas como máximo, sin adornos:
+ * Alcance del catálogo dentro de la tienda (D1 del plan del catálogo).
  *
- *   ✨ *Coca Cola 1L*
- *   🟢 24 disponibles
- *   💰 $250 CUP
- *   📦 Presentación: Caja
- *   #refrescos
- *
- * De la presentación se muestra SÓLO el nombre — nunca la cantidad por
- * empaque ("12 x Caja"): al cliente le importa en qué formato lo compra,
- * no cómo se contabiliza en el almacén.
- *
- * Si se pasa un `template`, se respeta y se reemplazan los placeholders
- * `{nombre}`, `{precio}`, `{categoria}`, `{sku}`, `{stock}`,
- * `{disponibilidad}` y `{presentacion}`.
+ * Ambos null = toda la tienda (todas las ubicaciones de todos los almacenes
+ * no borrados). `idUbicacion` sin `idAlmacen` también vale: la RPC comprueba
+ * que la ubicación pertenezca a la tienda.
  */
-function buildCaption(
-  template: string | undefined,
-  p: ProdInfo,
-  seed: number,
-): string {
-  const cantidad = stockTexto(p.stock);
-  const emoji = stockEmoji(p.stock);
-  const precioStr = formatPrice(p.precio);
-  const tag = categoriaToHashtag(p.categoria);
+interface Alcance {
+  idAlmacen: number | null;
+  idUbicacion: number | null;
+}
 
-  if (template && template.includes("{nombre}")) {
-    return safeCaption(
-      template
-        .replaceAll("{nombre}", p.denominacion ?? "")
-        // {descripcion} se rellena vacío: la política actual oculta la
-        // descripción del producto en los envíos por WhatsApp (ver el
-        // formato por defecto). Si el template la pide, queda en blanco.
-        .replaceAll("{descripcion}", "")
-        .replaceAll("{precio}", precioStr)
-        // {categoria} → hashtag (#alimentos, #aseo_personal, …)
-        .replaceAll("{categoria}", tag)
-        .replaceAll("{sku}", p.sku ?? "")
-        .replaceAll("{stock}", p.stock != null ? formatQty(p.stock) : "")
-        .replaceAll("{disponibilidad}", cantidad ? `${emoji} ${cantidad}` : "")
-        .replaceAll("{presentacion}", p.presentacion ?? ""),
-    );
+/** Normaliza un id del alcance: no numérico o <= 0 → null (sin alcance). */
+function idAlcance(valor: unknown): number | null {
+  if (valor === null || valor === undefined || valor === "") return null;
+  const n = Number(valor);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null;
+}
+
+/** Resultado de validar el alcance del body contra la tienda de la sesión. */
+type AlcanceValidado = { alcance: Alcance } | { error: string; status: number };
+
+/**
+ * Valida que `id_almacen` / `id_ubicacion` del body sean de la tienda de la
+ * sesión y que la ubicación pertenezca al almacén indicado.
+ *
+ * Por qué 400 y no "ignorar el alcance": el alcance decide QUÉ stock se
+ * anuncia. Aceptar en silencio un almacén de otra tienda sería anunciar
+ * existencias ajenas; caer a "toda la tienda" sin avisar anunciaría cantidades
+ * que el usuario no pidió. Un 400 con el motivo es lo único honesto.
+ *
+ * No sustituye a la comprobación de la RPC (D10), que es la que manda: esto es
+ * la puerta de la edge function y da el mensaje claro sin gastar la llamada.
+ */
+async function validarAlcance(
+  admin: ReturnType<typeof serviceClient>,
+  idTienda: number,
+  body: { id_almacen?: number | null; id_ubicacion?: number | null },
+): Promise<AlcanceValidado> {
+  const crudoAlmacen = body.id_almacen;
+  const crudoUbicacion = body.id_ubicacion;
+  const idAlmacen = crudoAlmacen == null ? null : Number(crudoAlmacen);
+  const idUbicacion = crudoUbicacion == null ? null : Number(crudoUbicacion);
+  if (idAlmacen != null && !Number.isFinite(idAlmacen)) {
+    return { error: "id_almacen no es un número válido", status: 400 };
+  }
+  if (idUbicacion != null && !Number.isFinite(idUbicacion)) {
+    return { error: "id_ubicacion no es un número válido", status: 400 };
   }
 
-  const parts: string[] = [];
-  parts.push(`${pick(PRODUCT_ICONS, seed)} *${p.denominacion.trim()}*`);
-  if (cantidad) parts.push(`${emoji} ${cantidad}`);
-  if (precioStr) parts.push(`💰 $${precioStr} CUP`);
-  if (p.presentacion) parts.push(`📦 Presentación: ${p.presentacion}`);
-  if (tag) parts.push(tag);
-
-  return safeCaption(parts.join("\n"));
-}
-
-/**
- * Mensaje(s) de resumen que se manda al final de la tanda: un listado
- * compacto de nombre · cantidad/disponibilidad · precio.
- *
- *   📋 *RESUMEN DE PRODUCTOS*
- *   _12 productos · precios en CUP_
- *
- *   🟢 *Coca Cola 1L* · 24 disponibles · 💰 $250
- *   🟡 *Pan Suave* · 3 disponibles · 💰 $80
- *   🔴 *Cerveza Cristal* · Agotado · 💰 $200
- *
- * Devuelve varios mensajes si el listado no cabe en uno solo (WhatsApp corta
- * los textos largos, así que troceamos por debajo de SUMMARY_MAX_CHARS).
- */
-function buildSummaryMessages(items: ProdInfo[]): string[] {
-  if (items.length === 0) return [];
-
-  const lineas = items.map((p) => {
-    // "▪️" cuando no hay dato de stock: mantiene la columna alineada sin
-    // afirmar una disponibilidad que no conocemos.
-    const campos = [`${stockEmoji(p.stock) || "▪️"} *${shortName(p.denominacion)}*`];
-    const cantidad = stockTexto(p.stock);
-    if (cantidad) campos.push(cantidad);
-    const precioStr = formatPrice(p.precio);
-    if (precioStr) campos.push(`💰 $${precioStr}`);
-    return campos.join(" · ");
-  });
-
-  const bloques: string[] = [];
-  let buf: string[] = [];
-  let len = 0;
-  for (const linea of lineas) {
-    if (buf.length > 0 && len + linea.length + 1 > SUMMARY_MAX_CHARS) {
-      bloques.push(buf.join("\n"));
-      buf = [];
-      len = 0;
+  if (idAlmacen != null) {
+    const { data, error } = await admin
+      .from("app_dat_almacen")
+      .select("id, id_tienda, deleted_at")
+      .eq("id", idAlmacen)
+      .maybeSingle();
+    if (error) {
+      return {
+        error: `No se pudo validar el almacén ${idAlmacen}: ${error.message}`,
+        status: 500,
+      };
     }
-    buf.push(linea);
-    len += linea.length + 1;
-  }
-  if (buf.length > 0) bloques.push(buf.join("\n"));
-
-  // Tope de partes: preferimos un resumen recortado y honesto a uno completo
-  // que el worker no alcance a mandar entero.
-  let omitidos = 0;
-  if (bloques.length > SUMMARY_MAX_PARTS) {
-    omitidos = bloques
-      .slice(SUMMARY_MAX_PARTS)
-      .reduce((acc, b) => acc + b.split("\n").length, 0);
-    bloques.length = SUMMARY_MAX_PARTS;
-    console.warn(
-      `[wapi-send-products] resumen recortado a ${SUMMARY_MAX_PARTS} mensaje(s): ` +
-        `${omitidos} de ${items.length} producto(s) no se listan`,
-    );
+    if (!data) {
+      return { error: `El almacén ${idAlmacen} no existe`, status: 400 };
+    }
+    if (Number((data as any).id_tienda) !== idTienda) {
+      return {
+        error: `El almacén ${idAlmacen} no pertenece a la tienda de la sesión`,
+        status: 400,
+      };
+    }
+    if ((data as any).deleted_at) {
+      return { error: `El almacén ${idAlmacen} está eliminado`, status: 400 };
+    }
   }
 
-  return bloques.map((cuerpo, i) => {
-    const titulo = bloques.length > 1
-      ? `📋 *RESUMEN DE PRODUCTOS* (${i + 1}/${bloques.length})`
-      : "📋 *RESUMEN DE PRODUCTOS*";
-    const pie = omitidos > 0 && i === bloques.length - 1
-      ? `\n\n_… y ${omitidos} producto(s) más disponibles en tienda._`
-      : "";
-    return `${titulo}\n_${items.length} producto(s) · precios en CUP_\n\n${cuerpo}${pie}`;
-  });
+  if (idUbicacion != null) {
+    const { data, error } = await admin
+      .from("app_dat_layout_almacen")
+      .select("id, id_almacen, deleted_at")
+      .eq("id", idUbicacion)
+      .maybeSingle();
+    if (error) {
+      return {
+        error: `No se pudo validar la ubicación ${idUbicacion}: ${error.message}`,
+        status: 500,
+      };
+    }
+    if (!data) {
+      return { error: `La ubicación ${idUbicacion} no existe`, status: 400 };
+    }
+    if ((data as any).deleted_at) {
+      return {
+        error: `La ubicación ${idUbicacion} está eliminada`,
+        status: 400,
+      };
+    }
+    const almacenDeUbicacion = Number((data as any).id_almacen);
+    if (idAlmacen != null && almacenDeUbicacion !== idAlmacen) {
+      return {
+        error:
+          `La ubicación ${idUbicacion} no pertenece al almacén ${idAlmacen}`,
+        status: 400,
+      };
+    }
+    if (idAlmacen == null) {
+      // Sin almacén explícito, la ubicación debe colgar de un almacén de ESTA
+      // tienda: si no, se estaría leyendo stock ajeno.
+      const { data: alm, error: almErr } = await admin
+        .from("app_dat_almacen")
+        .select("id, id_tienda")
+        .eq("id", almacenDeUbicacion)
+        .maybeSingle();
+      if (almErr) {
+        return {
+          error:
+            `No se pudo validar el almacén de la ubicación ${idUbicacion}: ` +
+            almErr.message,
+          status: 500,
+        };
+      }
+      if (!alm || Number((alm as any).id_tienda) !== idTienda) {
+        return {
+          error:
+            `La ubicación ${idUbicacion} pertenece a un almacén de otra tienda`,
+          status: 400,
+        };
+      }
+    }
+  }
+
+  return {
+    alcance: {
+      idAlmacen: idAlmacen == null ? null : Math.trunc(idAlmacen),
+      idUbicacion: idUbicacion == null ? null : Math.trunc(idUbicacion),
+    },
+  };
 }
 
 /** Parte una lista en trozos de tamaño fijo. */
@@ -626,15 +554,154 @@ async function fetchAllPages<T>(
   }
   return out;
 }
+// ───────────────────────────────────────────────────────────────────────
+//  CATÁLOGO: una sola fuente para nombre, precio, promo y stock
+//
+//  `fn_wapi_catalogo_tienda(tienda, almacen, ubicacion, ids…)` devuelve la
+//  misma fila que ve el selector del admin: precio VIGENTE
+//  (`app_v_precio_venta_base_vigente`), UNA promo resuelta, cantidad mixta por
+//  presentación y `stock_conocido`. Lo que se ve en pantalla y lo que se envía
+//  es el mismo dato — antes la función resolvía precio por `max(id)` del
+//  histórico y stock sumando `cantidad_final` cruda (mezclaba cajas con
+//  unidades).
+//
+//  BLINDAJE DE DESPLIEGUE (D4): el SQL es aditivo y va primero, pero si esta
+//  función se despliega antes la RPC no existe y la difusión NO puede caerse.
+//  Se detecta la inexistencia (`PGRST202` / "Could not find the function" /
+//  "does not exist") UNA vez por worker, se avisa ALTO y se sigue con
+//  `loadProductInfoLegacy`. `dry_run.catalogo_fuente` dice cuál se usó.
+// ───────────────────────────────────────────────────────────────────────
 
 /**
- * Carga todo lo que el mensaje necesita de cada producto: nombre, imagen,
- * categoría, precio vigente, presentación base y stock disponible.
+ * ¿La RPC del catálogo existe en este proyecto?
+ *   `null` = aún no se ha intentado · `true` = sí · `false` = no (no se vuelve
+ *   a intentar en este worker, para no repetir la llamada fallida por ventana).
+ */
+let rpcCatalogoDisponible: boolean | null = null;
+/** El aviso de "RPC ausente" se da UNA vez por worker, no una por producto. */
+let avisoRpcCatalogoAusente = false;
+
+/**
+ * ¿El error de PostgREST significa "esa función no existe" (fase 1 sin
+ * aplicar)? Códigos/mensajes que devuelven PostgREST y Postgres.
+ */
+function esRpcCatalogoInexistente(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+): boolean {
+  if (!error) return false;
+  if (String(error.code ?? "") === "PGRST202") return true;
+  const m = String(error.message ?? "").toLowerCase();
+  return m.includes("could not find the function") ||
+    m.includes("does not exist") ||
+    m.includes("no existe");
+}
+
+/**
+ * Carga los datos de producto que pinta el mensaje desde la RPC del catálogo,
+ * con el ALCANCE del envío. Si la RPC no existe (fase 1 sin aplicar), avisa
+ * una vez y delega en `loadProductInfoLegacy`.
  *
- * Se usa dos veces por tanda: para los productos del chunk que se está
- * despachando y (en el último chunk) para el listado completo del resumen.
+ * `onFuente` informa a quien llama de qué camino se usó, para que `dry_run`
+ * pueda devolver `catalogo_fuente` sin estado global.
  */
 async function loadProductInfo(
+  admin: ReturnType<typeof serviceClient>,
+  idTienda: number,
+  ids: number[],
+  alcance?: Alcance | null,
+  onFuente?: (fuente: "rpc" | "legacy") => void,
+): Promise<Map<number, ProdInfo>> {
+  if (ids.length === 0) return new Map<number, ProdInfo>();
+
+  // Ya sabemos que no está: ni se intenta (evita un error por ventana).
+  if (rpcCatalogoDisponible === false) {
+    onFuente?.("legacy");
+    return await loadProductInfoLegacy(admin, idTienda, ids);
+  }
+
+  const { data, error } = await admin.rpc("fn_wapi_catalogo_tienda", {
+    p_id_tienda: idTienda,
+    p_id_almacen: alcance?.idAlmacen ?? null,
+    p_id_ubicacion: alcance?.idUbicacion ?? null,
+    // Modo ids: la RPC devuelve esos productos en el orden del array sin
+    // aplicar filtros ni paginación. `solo_disponibles` se filtra DESPUÉS, en
+    // el plan (ver el bloque de `solo_disponibles`), para poder reportar los
+    // filtrados y no perder el detalle en el dry-run.
+    p_ids: ids,
+    // Los filtros de listado se mandan con su DEFAULT del contrato y no se
+    // omiten: PostgREST resuelve la función por los nombres de los argumentos
+    // enviados, y una firma con defaults omitidos puede responder
+    // `PGRST202 Could not find the function ...` en algunas versiones. Ese
+    // error es indistinguible de "la fase 1 no está desplegada" y apagaría el
+    // catálogo nuevo EN SILENCIO. Mandarlos todos cuesta cinco líneas.
+    p_busqueda: null,
+    p_id_categoria: null,
+    p_solo_disponibles: false,
+    p_solo_con_imagen: false,
+    p_limite: 50,
+    p_offset: 0,
+  });
+
+  if (error) {
+    if (esRpcCatalogoInexistente(error)) {
+      rpcCatalogoDisponible = false;
+      if (!avisoRpcCatalogoAusente) {
+        avisoRpcCatalogoAusente = true;
+        console.warn(
+          `[wapi-send-products] la RPC fn_wapi_catalogo_tienda NO existe ` +
+            `todavía (${error.code ?? "?"}: ${error.message}). Se usa el ` +
+            `CAMINO ANTERIOR (precio por histórico e inventario sumado): la ` +
+            `difusión sigue saliendo, pero sin cantidad mixta, sin promoción ` +
+            `y sin alcance de almacén. ACCIÓN: aplica ` +
+            `supabase/migrations/20261214_wapi_catalogo_tienda.sql.`,
+        );
+      }
+      onFuente?.("legacy");
+      return await loadProductInfoLegacy(admin, idTienda, ids);
+    }
+    // Cualquier otro fallo (permisos, alcance rechazado, timeout…) tampoco
+    // puede tumbar el envío: se avisa y se resuelve esta ventana por el camino
+    // anterior. No se marca la RPC como ausente, así la ventana siguiente la
+    // vuelve a intentar.
+    console.error(
+      `[wapi-send-products] fn_wapi_catalogo_tienda falló ` +
+        `(${error.code ?? "?"}: ${error.message}) — se resuelve esta ` +
+        `${ids.length} producto(s) por el camino anterior`,
+    );
+    onFuente?.("legacy");
+    return await loadProductInfoLegacy(admin, idTienda, ids);
+  }
+
+  rpcCatalogoDisponible = true;
+  onFuente?.("rpc");
+  const mapeado = mapearCatalogoRpc(data as any[] | null);
+  if (mapeado.size < ids.length) {
+    console.warn(
+      `[wapi-send-products] catálogo: ${mapeado.size}/${ids.length} ` +
+        `producto(s) resueltos por la RPC (el resto no existe, está borrado o ` +
+        `es de otra tienda; se descartarán con PRODUCTO_NO_ENCONTRADO)`,
+    );
+  }
+  return mapeado;
+}
+
+/**
+ * CAMINO ANTERIOR (fallback) — no se usa si `fn_wapi_catalogo_tienda` existe.
+ *
+ * Carga todo lo que el mensaje necesita de cada producto: nombre, imagen,
+ * categoría, precio vigente, presentación base y stock disponible, cada dato
+ * por su cuenta (histórico de precios + suma cruda de inventario). Es el
+ * comportamiento EXACTO de antes del catálogo por almacén: se conserva tal
+ * cual para que un despliegue de la función antes que el SQL no rompa la
+ * difusión (D4).
+ *
+ * Diferencias con el camino nuevo, todas por datos que aquí no existen:
+ *   · `precioUsd` = null (antes tampoco se usaba).
+ *   · `stockTexto` = null → el caption cae al "N disponibles" de siempre.
+ *   · `promo` = null (las promociones solo las resuelve la RPC).
+ *   · `stockConocido` = si se pudo leer el inventario (era el `stock` null).
+ */
+async function loadProductInfoLegacy(
   admin: ReturnType<typeof serviceClient>,
   idTienda: number,
   ids: number[],
@@ -828,7 +895,11 @@ async function loadProductInfo(
       categoria,
       presentacion: presentacionMap.get(id) ?? null,
       precio: precioMap.get(id) ?? 0,
+      precioUsd: null,
       stock: stockOk ? stockMap.get(id) ?? 0 : null,
+      stockTexto: null,
+      stockConocido: stockOk,
+      promo: null,
     });
   }
   return out;
@@ -928,6 +999,13 @@ export async function dispatchProducts(args: {
   summaryOnly?: boolean;
   /** Ver `SendBody.solo_disponibles`. */
   soloDisponibles?: boolean;
+  /**
+   * ALCANCE del catálogo (ver `SendBody.id_almacen`). Se propaga a
+   * `reinvokeRemaining` y a `encolarResumen`: si el worker siguiente no lo
+   * recibe, el chunk 2 anunciaría el stock de TODA la tienda.
+   */
+  idAlmacen?: number | null;
+  idUbicacion?: number | null;
   /** Ver `SendBody.dry_run`: resuelve y devuelve el plan sin enviar nada. */
   dryRun?: boolean;
 }) {
@@ -940,6 +1018,102 @@ export async function dispatchProducts(args: {
   const summaryOnly = args.summaryOnly === true;
   const soloDisponibles = args.soloDisponibles === true;
   const dryRun = args.dryRun === true;
+
+  /**
+   * Alcance efectivo del envío. `let` porque una REANUDACIÓN sin alcance en el
+   * body lo hereda de la primera fila de `resume_log_ids` (ver más abajo): la
+   * tanda se lanzó con un alcance y reanudarla con otro mezclaría cantidades.
+   */
+  let alcance: Alcance = {
+    idAlmacen: idAlcance(args.idAlmacen),
+    idUbicacion: idAlcance(args.idUbicacion),
+  };
+  /**
+   * Qué fuente resolvió el catálogo en este worker (`dry_run.catalogo_fuente`).
+   * Se actualiza con `loadProductInfo(..., onFuente)`.
+   */
+  let catalogoFuente: "rpc" | "legacy" | null = null;
+
+  /**
+   * ¿Existen `app_wapi_envio_log.id_almacen` / `id_ubicacion`?
+   *   `null` = sin comprobar · `false` = la migración no está aplicada.
+   *
+   * Mismo patrón que `solo_disponibles`: si la función se despliega ANTES del
+   * SQL, un insert/select que nombre esas columnas fallaría y se llevaría por
+   * delante la difusión entera. Se reintenta UNA vez sin ellas y se recuerda
+   * en memoria (con un warning alto).
+   */
+  let columnasAlcanceEnLog: boolean | null = null;
+
+  /** ¿El error es "la columna del alcance no existe"? (ver session_store). */
+  const esErrorColumnaAlcance = (
+    error: { code?: string | null; message?: string | null } | null | undefined,
+  ): boolean => {
+    if (!error) return false;
+    const code = String(error.code ?? "");
+    const m = String(error.message ?? "").toLowerCase();
+    if (m.includes("id_almacen") || m.includes("id_ubicacion")) {
+      return m.includes("does not exist") || m.includes("not found") ||
+        m.includes("could not find") || m.includes("no existe") ||
+        m.includes("unknown");
+    }
+    // Sin mención explícita a la columna solo se acepta el código inequívoco
+    // de columna inexistente (`42703`), para no enmascarar otros errores.
+    return code === "42703" || code === "PGRST204";
+  };
+
+  /** Aviso (una vez) de que el alcance no se puede persistir en el log. */
+  const avisarAlcanceEnLogAusente = (detalle: string): void => {
+    console.warn(
+      `[wapi-send-products] las columnas app_wapi_envio_log.id_almacen / ` +
+        `id_ubicacion NO existen todavía (${detalle}). La difusión se envía ` +
+        `igual, pero esa tanda NO guarda su alcance: una reanudación nueva ` +
+        `(sin alcance en el body) arrancará con alcance = toda la tienda. ` +
+        `ACCIÓN: aplica ` +
+        `supabase/migrations/20261214_wapi_alcance_difusion.sql.`,
+    );
+  };
+
+  /**
+   * INSERT en `app_wapi_envio_log` CON el alcance del envío y con el blindaje
+   * de despliegue: si `id_almacen`/`id_ubicacion` todavía no existen, se
+   * reintenta UNA vez sin ellas y se recuerda en memoria. Sin este escape, la
+   * difusión se caería por desplegar la función antes que el SQL (que es el
+   * orden real: el SQL lo aplica una persona).
+   *
+   * Devuelve la misma forma que el builder de supabase-js (`data`/`error`).
+   */
+  const insertarLog = async (
+    filas: any[],
+    select: string,
+  ): Promise<{ data: any[] | null; error: any }> => {
+    const sinAlcance = () =>
+      filas.map((f) => {
+        const copia: Record<string, unknown> = { ...f };
+        delete copia.id_almacen;
+        delete copia.id_ubicacion;
+        return copia;
+      });
+    const conAlcance = columnasAlcanceEnLog !== false;
+    const primero = await admin
+      .from("app_wapi_envio_log")
+      .insert(conAlcance ? filas : sinAlcance())
+      .select(select);
+    if (primero.error && conAlcance && esErrorColumnaAlcance(primero.error)) {
+      columnasAlcanceEnLog = false;
+      avisarAlcanceEnLogAusente(
+        `${primero.error.code ?? "?"}: ${primero.error.message ?? ""}`,
+      );
+      return await admin
+        .from("app_wapi_envio_log")
+        .insert(sinAlcance())
+        .select(select);
+    }
+    if (!primero.error && columnasAlcanceEnLog === null) {
+      columnasAlcanceEnLog = true;
+    }
+    return primero;
+  };
 
   // ── MODO REANUDAR ───────────────────────────────────────────────────
   // Reconstruimos productos y destinos a partir de las filas de log que
@@ -958,15 +1132,65 @@ export async function dispatchProducts(args: {
   let effDestinations = destinations;
 
   if (esReanudacion) {
-    const { data: pend, error: pendErr } = await admin
-      .from("app_wapi_envio_log")
-      .select("id, id_producto, chat_id, estado")
-      .in("id", resumeLogIds!)
-      .eq("id_tienda", idTienda)
-      .neq("estado", "enviado")
-      .order("id", { ascending: true });
+    // Dos selects: con `id_almacen`/`id_ubicacion` y, si la migración del
+    // alcance no está aplicada, sin ellas (ver `columnasAlcanceEnLog`). Sin
+    // este blindaje el `select` fallaría con "column ... does not exist" y la
+    // reanudación moriría entera.
+    const consultarLogs = (conAlcance: boolean) =>
+      admin
+        .from("app_wapi_envio_log")
+        .select(
+          `id, id_producto, chat_id, estado${
+            conAlcance ? ", id_almacen, id_ubicacion" : ""
+          }`,
+        )
+        .in("id", resumeLogIds!)
+        .eq("id_tienda", idTienda)
+        .neq("estado", "enviado")
+        .order("id", { ascending: true });
+
+    const intentoConAlcance = columnasAlcanceEnLog !== false;
+    let consulta = await consultarLogs(intentoConAlcance);
+    if (
+      consulta.error && intentoConAlcance &&
+      esErrorColumnaAlcance(consulta.error)
+    ) {
+      columnasAlcanceEnLog = false;
+      avisarAlcanceEnLogAusente(
+        `${consulta.error.code ?? "?"}: ${consulta.error.message ?? ""}`,
+      );
+      consulta = await consultarLogs(false);
+    } else if (!consulta.error && columnasAlcanceEnLog === null) {
+      columnasAlcanceEnLog = true;
+    }
+    const { data: pend, error: pendErr } = consulta;
     if (pendErr) {
       throw new Error(`Error cargando logs a reanudar: ${pendErr.message}`);
+    }
+
+    // ── ALCANCE HEREDADO ────────────────────────────────────────────────
+    // Si la petición no trae alcance (reanudación manual desde la app), se
+    // toma el de la primera fila de `resume_log_ids`: la tanda se lanzó con
+    // ese alcance y reanudarla con "toda la tienda" anunciaría cantidades que
+    // no son las del envío original. Si las columnas no existen, se queda en
+    // null (= toda la tienda) y el aviso ya se dio arriba.
+    const primeraFila = (pend ?? [])[0] as Record<string, unknown> | undefined;
+    if (primeraFila && columnasAlcanceEnLog !== false) {
+      const heredado: Alcance = {
+        idAlmacen: alcance.idAlmacen ?? idAlcance(primeraFila.id_almacen),
+        idUbicacion: alcance.idUbicacion ?? idAlcance(primeraFila.id_ubicacion),
+      };
+      if (
+        heredado.idAlmacen !== alcance.idAlmacen ||
+        heredado.idUbicacion !== alcance.idUbicacion
+      ) {
+        alcance = heredado;
+        console.log(
+          `[wapi-send-products] alcance heredado de la tanda original: ` +
+            `id_almacen=${alcance.idAlmacen ?? "∅"} ` +
+            `id_ubicacion=${alcance.idUbicacion ?? "∅"}`,
+        );
+      }
     }
 
     const ordenProd: number[] = [];
@@ -1162,7 +1386,15 @@ export async function dispatchProducts(args: {
       if (infoIntentados.has(id)) infoReintentados.add(id);
       infoIntentados.add(id);
     }
-    const cargado = await loadProductInfo(admin, idTienda, faltan);
+    const cargado = await loadProductInfo(
+      admin,
+      idTienda,
+      faltan,
+      alcance,
+      (fuente) => {
+        catalogoFuente = fuente;
+      },
+    );
     for (const [id, info] of cargado.entries()) infoCache.set(id, info);
   };
 
@@ -1240,7 +1472,9 @@ export async function dispatchProducts(args: {
         conservar.push(idProd);
         continue;
       }
-      if (info.stock == null) {
+      // Stock DESCONOCIDO (D8): la RPC dice `stock_conocido = false` y el
+      // mapeo deja `stock = null`. NO es agotado y no se filtra.
+      if (info.stockConocido === false || info.stock == null) {
         conservar.push(idProd);
         productosStockDesconocido.push(idProd);
         continue;
@@ -1408,10 +1642,16 @@ export async function dispatchProducts(args: {
       });
     }
     const resueltos = effProductIds.length - sinInfo.length;
+    // Qué fuente resolvió el catálogo. Si no hubo que cargar nada (lista
+    // vacía) se informa de la que se va a usar en el resto del worker.
+    const fuente = catalogoFuente ??
+      (rpcCatalogoDisponible === false ? "legacy" : "rpc");
     console.log(
       `[wapi-send-products] DRY-RUN: ${resueltos}/${effProductIds.length} ` +
         `producto(s) resueltos, ${filas.length}/${plan.length} mensaje(s) ` +
         `preparables, ${sinInfo.length} sin info, ${sinImagen.length} sin imagen` +
+        `, catálogo=${fuente} (almacén=${alcance.idAlmacen ?? "∅"}, ` +
+        `ubicación=${alcance.idUbicacion ?? "∅"})` +
         (soloDisponibles
           ? `, ${filtradosAgotados.length} filtrado(s) por stock`
           : ""),
@@ -1421,6 +1661,17 @@ export async function dispatchProducts(args: {
       mode: "serie-por-destino",
       reanudacion: esReanudacion,
       solo_disponibles: soloDisponibles,
+      /**
+       * De dónde salieron nombre/precio/promo/stock: `"rpc"` =
+       * `fn_wapi_catalogo_tienda`, `"legacy"` = el camino anterior. Es la
+       * señal para saber si la fase 1 del plan está desplegada de verdad.
+       */
+      catalogo_fuente: fuente,
+      /** Alcance efectivo con el que se resolvió el catálogo. */
+      alcance: {
+        id_almacen: alcance.idAlmacen,
+        id_ubicacion: alcance.idUbicacion,
+      },
       productos: effProductIds.length,
       productos_resueltos: resueltos,
       productos_sin_info: sinInfo,
@@ -1470,6 +1721,11 @@ export async function dispatchProducts(args: {
       delay_max_seconds: delayMax,
       tipo_envio: tipoEnvio,
       ...(idProgramacion ? { id_programacion: idProgramacion } : {}),
+      // El alcance viaja con la cadena: el chunk siguiente resuelve el catálogo
+      // con el MISMO almacén/ubicación (si no, anunciaría el stock de toda la
+      // tienda a mitad de la tanda). Además queda en las filas de log nuevas.
+      ...(alcance.idAlmacen != null ? { id_almacen: alcance.idAlmacen } : {}),
+      ...(alcance.idUbicacion != null ? { id_ubicacion: alcance.idUbicacion } : {}),
       // El resumen lo manda el ÚLTIMO chunk de la cadena, y necesita conocer
       // la lista completa del envío — no sólo su propio trozo.
       summary_product_ids: summaryIds,
@@ -1540,13 +1796,17 @@ export async function dispatchProducts(args: {
         chat_id: p.chatId,
         tipo_envio: tipoEnvio,
         estado: "pendiente",
+        // Alcance del envío: sin esto, una reanudación no sabría con qué
+        // almacén/ubicación se resolvió la tanda.
+        id_almacen: alcance.idAlmacen,
+        id_ubicacion: alcance.idUbicacion,
       }));
       try {
         for (const lote of chunkArray(filas, 500)) {
-          const { data, error } = await admin
-            .from("app_wapi_envio_log")
-            .insert(lote)
-            .select("id, id_producto, chat_id");
+          const { data, error } = await insertarLog(
+            lote,
+            "id, id_producto, chat_id",
+          );
           if (error) throw new Error(error.message);
           for (const row of data ?? []) {
             const par: Par = {
@@ -1651,6 +1911,11 @@ export async function dispatchProducts(args: {
         delay_max_seconds: delayMax,
         tipo_envio: tipoEnvio,
         ...(idProgramacion ? { id_programacion: idProgramacion } : {}),
+        // `summary_only` también resuelve el catálogo para pintar el texto:
+        // sin el alcance, el resumen de una difusión por almacén listaría la
+        // cantidad de toda la tienda.
+        ...(alcance.idAlmacen != null ? { id_almacen: alcance.idAlmacen } : {}),
+        ...(alcance.idUbicacion != null ? { id_ubicacion: alcance.idUbicacion } : {}),
         send_summary: true,
       },
       "wapi-send-products/resumen",
@@ -1890,11 +2155,15 @@ export async function dispatchProducts(args: {
         chat_id: c,
         tipo_envio: tipoEnvio,
         estado: "pendiente",
+        // Alcance del envío (ver `SendBody.id_almacen`): se guarda en CADA fila
+        // para que reanudar sin alcance en el body use el mismo.
+        id_almacen: alcance.idAlmacen,
+        id_ubicacion: alcance.idUbicacion,
       }));
-      const { data: insertados, error: logErr } = await admin
-        .from("app_wapi_envio_log")
-        .insert(filas)
-        .select("id, chat_id");
+      const { data: insertados, error: logErr } = await insertarLog(
+        filas,
+        "id, chat_id",
+      );
       if (logErr) {
         // Sin log el envío seguiría funcionando, pero la UI no vería nada:
         // preferimos avisar y continuar sin logId antes que abortar el chunk.
@@ -2719,6 +2988,31 @@ export async function handleSendProducts(req: Request): Promise<Response> {
   if (ctx && !(await assertStoreAccess(ctx, ses.id_tienda))) {
     return errorResponse("Sin acceso a la tienda", 403);
   }
+
+  // ── ALCANCE del catálogo ─────────────────────────────────────────────
+  // Se valida ANTES de cualquier efecto (y también en dry-run): un almacén o
+  // una ubicación que no son de la tienda de la sesión devuelven 400, porque
+  // el alcance decide QUÉ existencias se anuncian.
+  const alcanceValidado = await validarAlcance(
+    admin,
+    Number(ses.id_tienda),
+    body,
+  );
+  if ("error" in alcanceValidado) {
+    return errorResponse(
+      alcanceValidado.error,
+      alcanceValidado.status,
+      "ALCANCE_INVALIDO",
+    );
+  }
+  const alcance = alcanceValidado.alcance;
+  if (alcance.idAlmacen != null || alcance.idUbicacion != null) {
+    console.log(
+      `[wapi-send-products] alcance del envío: id_almacen=` +
+        `${alcance.idAlmacen ?? "∅"} id_ubicacion=${alcance.idUbicacion ?? "∅"}`,
+    );
+  }
+
   // ── Puerta de entrada: ¿está la sesión realmente conectada? ──────────
   // La columna `status` de la BD puede estar OBSOLETA: sólo se refresca
   // cuando la app llama a wapi-session-status o cuando llega un webhook, y el
@@ -2848,6 +3142,9 @@ export async function handleSendProducts(req: Request): Promise<Response> {
     delayMax,
     tipoEnvio: body.tipo_envio ?? "manual",
     idProgramacion: body.id_programacion,
+    // El alcance resuelve el catálogo y viaja en la cadena de chunks.
+    idAlmacen: alcance.idAlmacen,
+    idUbicacion: alcance.idUbicacion,
     enviarResumen: soloResumen ? true : (body.send_summary ?? true),
     ...(soloResumen ? { summaryOnly: true } : {}),
     ...(summaryProductIds.length > 0
@@ -2905,6 +3202,12 @@ export async function handleSendProducts(req: Request): Promise<Response> {
     resumed: esReanudacion,
     summary_only: soloResumen,
     solo_disponibles: soloDisponibles,
+    // Trazabilidad del alcance: sirve para comprobar en el despliegue que el
+    // chunk 2 (y la reanudación) heredan el mismo almacén/ubicación.
+    alcance: {
+      id_almacen: alcance.idAlmacen,
+      id_ubicacion: alcance.idUbicacion,
+    },
     sesion_lista: sesionLista,
     sesion_estado_openwa: statusCrudo,
     total_mensajes_estimados: totalMensajes,

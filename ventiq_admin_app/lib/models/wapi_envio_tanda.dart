@@ -126,6 +126,23 @@ class WapiEnvioTanda {
     return null;
   }
 
+  /// Alcance con el que se despachó la tanda. Todas las filas de una tanda
+  /// comparten alcance; se toma el primero que venga informado (los backends
+  /// viejos no tienen las columnas y devuelven `null`).
+  int? get idAlmacen {
+    for (final l in logs) {
+      if (l.idAlmacen != null) return l.idAlmacen;
+    }
+    return null;
+  }
+
+  int? get idUbicacion {
+    for (final l in logs) {
+      if (l.idUbicacion != null) return l.idUbicacion;
+    }
+    return null;
+  }
+
   /// ¿Se puede reanudar? Sólo tiene sentido si quedó algo sin entregar y
   /// sabemos por qué sesión mandarlo.
   bool puedeReanudarse(DateTime ahora) {

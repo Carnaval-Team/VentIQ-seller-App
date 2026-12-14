@@ -109,6 +109,20 @@ class WapiNotificationService {
       'Programación guardada, pero tu base de datos todavía no soporta "solo '
       'disponibles": actualízala para habilitar ese filtro.';
 
+  /// ¿El backend soporta `app_wapi_programacion.id_almacen`/`id_ubicacion`?
+  ///
+  /// Mismo patrón que [soloDisponiblesSoportado]: la app puede actualizarse
+  /// antes de que se aplique la migración del alcance. Si Postgres contesta
+  /// "columna inexistente", se guarda sin ella, se recuerda en memoria y la UI
+  /// avisa de forma no bloqueante. La difusión se guarda igual (pasa a toda la
+  /// tienda) en vez de romper el guardado.
+  bool _alcanceSoportado = true;
+  bool get alcanceSoportado => _alcanceSoportado;
+
+  static const String avisoAlcanceNoSoportado =
+      'Programación guardada, pero tu base de datos todavía no soporta el '
+      'alcance por almacén/ubicación: actualízala para habilitarlo.';
+
   // =========================================================================
   // Edge Function invoker
   // =========================================================================
@@ -371,6 +385,8 @@ class WapiNotificationService {
     int delayMinSeconds = 5,
     int delayMaxSeconds = 10,
     bool soloDisponibles = false,
+    int? idAlmacen,
+    int? idUbicacion,
   }) async {
     final destPayload = destinations
         .map((d) => {
@@ -389,6 +405,10 @@ class WapiNotificationService {
       'delay_max_seconds': delayMaxSeconds,
       'tipo_envio': 'manual',
       if (soloDisponibles) 'solo_disponibles': true,
+      // Sólo se manda el alcance cuando está acotado: un `null` explícito no
+      // aporta nada y así el envío normal no cambia de contrato.
+      if (idAlmacen != null) 'id_almacen': idAlmacen,
+      if (idUbicacion != null) 'id_ubicacion': idUbicacion,
     });
   }
 
@@ -408,6 +428,8 @@ class WapiNotificationService {
     List<int> summaryProductIds = const <int>[],
     int delayMinSeconds = 5,
     int delayMaxSeconds = 10,
+    int? idAlmacen,
+    int? idUbicacion,
   }) async {
     if (logIds.isEmpty) {
       throw Exception('No hay mensajes pendientes que reanudar.');
@@ -423,6 +445,8 @@ class WapiNotificationService {
       'destinations': <Map<String, dynamic>>[],
       'delay_min_seconds': delayMinSeconds,
       'delay_max_seconds': delayMaxSeconds,
+      if (idAlmacen != null) 'id_almacen': idAlmacen,
+      if (idUbicacion != null) 'id_ubicacion': idUbicacion,
     });
   }
 
@@ -473,6 +497,10 @@ class WapiNotificationService {
   /// inexistente", se reintenta SIN el campo (la programación se guarda igual,
   /// como antes), se recuerda en [soloDisponiblesSoportado] para no reintentar
   /// en cada guardado y la UI avisa de forma no bloqueante.
+  ///
+  /// [idAlmacen]/[idUbicacion] aplican la misma tolerancia con
+  /// [alcanceSoportado]: si la migración de alcance no está aplicada, la
+  /// programación se guarda sin él (vuelve a toda la tienda) y la UI avisa.
   Future<WapiProgramacion> saveProgramacion({
     required int idTienda,
     required int idSesion,
@@ -483,6 +511,8 @@ class WapiNotificationService {
     int delayMinSeconds = 5,
     int delayMaxSeconds = 10,
     bool soloDisponibles = false,
+    int? idAlmacen,
+    int? idUbicacion,
     // Si no se pasa, detectamos la zona IANA del dispositivo automáticamente.
     // Pasar un valor explícito sólo si el cliente eligió otra zona manualmente.
     String? timezone,
@@ -500,6 +530,8 @@ class WapiNotificationService {
       delayMinSeconds: delayMinSeconds,
       delayMaxSeconds: delayMaxSeconds,
       soloDisponibles: soloDisponibles,
+      idAlmacen: idAlmacen,
+      idUbicacion: idUbicacion,
     );
 
     Future<Map<String, dynamic>> escribir(Map<String, dynamic> payload) {
@@ -521,16 +553,42 @@ class WapiNotificationService {
     final payload = modelo.toDbMap();
     // Ya sabemos que el servidor no tiene la columna: no la mandamos.
     if (!_soloDisponiblesSoportado) payload.remove('solo_disponibles');
+    if (!_alcanceSoportado) {
+      payload.remove('id_almacen');
+      payload.remove('id_ubicacion');
+    }
 
-    Map<String, dynamic> prog;
-    try {
-      prog = await escribir(payload);
-    } on PostgrestException catch (e) {
-      if (!esEsquemaFaltante(e, columna: 'solo_disponibles')) rethrow;
-      // La migración todavía no está aplicada. Guardamos SIN el campo para no
-      // romper un guardado que hoy funciona, y lo recordamos para la sesión.
-      _soloDisponiblesSoportado = false;
-      prog = await escribir(payload..remove('solo_disponibles'));
+    // COMPATIBILIDAD HACIA ATRÁS del alcance: igual que `solo_disponibles`, si
+    // el guardado falla porque la columna todavía no existe, se reintenta sin
+    // ella (la programación se guarda) y se recuerda para la sesión. Un error
+    // de Postgres nombra una sola columna, así que se quitan de una en una; las
+    // dos de alcance caen juntas porque son la misma migración.
+    final pendientes = <String>{
+      if (_soloDisponiblesSoportado) 'solo_disponibles',
+      if (_alcanceSoportado) ...['id_almacen', 'id_ubicacion'],
+    };
+    var prog = <String, dynamic>{};
+    while (true) {
+      try {
+        prog = await escribir(Map<String, dynamic>.from(payload));
+        break;
+      } on PostgrestException catch (e) {
+        final faltantes = pendientes
+            .where((columna) => esEsquemaFaltante(e, columna: columna))
+            .toList();
+        if (faltantes.isEmpty) rethrow;
+        if (faltantes.first == 'solo_disponibles') {
+          _soloDisponiblesSoportado = false;
+          payload.remove('solo_disponibles');
+          pendientes.remove('solo_disponibles');
+        } else {
+          _alcanceSoportado = false;
+          payload.remove('id_almacen');
+          payload.remove('id_ubicacion');
+          pendientes.remove('id_almacen');
+          pendientes.remove('id_ubicacion');
+        }
+      }
     }
     final idProg = (prog['id'] as num).toInt();
 

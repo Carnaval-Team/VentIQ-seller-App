@@ -70,14 +70,14 @@ depende del contrato del snapshot.
 
 | Orden | Archivo | Qué hace |
 |---|---|---|
-| 8 | `13_endurecer_privilegios.sql` | quita `PUBLIC`/`anon` de todas las `fn_lista_precio_*` y deja `authenticated`+`service_role` |
+| 9 | `13_endurecer_privilegios.sql` | quita `PUBLIC`/`anon` de todas las `fn_lista_precio_*` y deja `authenticated`+`service_role` |
 
 Va al final **a propósito**: si se aplica antes de crear una función nueva, esa
 nace abierta otra vez. Es idempotente, así que se puede reejecutar en cualquier
 momento (en newa hizo falta: 8 funciones habían quedado ejecutables por `anon`).
 
-Ejecutar `12_verificar_aplicado.sql` (solo lectura). Debe devolver todas las filas
-en `ok = true`. Comprueba: tablas con `FORCE RLS`, policies, funciones nuevas,
+Ejecutar `12_verificar_aplicado.sql` (paso 10, solo lectura). Debe devolver todas
+las filas en `ok = true`. Comprueba: tablas con `FORCE RLS`, policies, funciones nuevas,
 redondeo D20 contra los cuatro métodos, ausencia de `anon` en las RPC e índice de
 idempotencia.
 
@@ -116,7 +116,53 @@ Cuándo: después del piloto, con el respaldo de `07` guardado fuera del repo y 
 cliente nuevo publicado. Avisar a la tienda 227 (TPV 239, productos 11151 y 11152)
 de que su configuración no se migra.
 
-## 8. Qué NO se toca en este pase
+## 9. Estado verificado en main (auditoría 2026-12-14)
+
+Comparación de `main` contra los archivos de esta carpeta. Método: hash `md5` del
+cuerpo de cada función tras quitar comentarios y colapsar espacios (así no cuenta
+formato ni CRLF), y presencia/atributos de tablas y privilegios por catálogo.
+
+**Aplicado y correcto en main:**
+
+- Las 4 tablas (`app_dat_lista_precio`, `_producto`, `_tpv`, `_evento`) existen
+  con `RLS` + `FORCE`, sus índices y el único parcial de idempotencia.
+- Las **37 funciones** del plan existen; **30 coinciden con el archivo** (tras
+  normalizar comentarios/espacios) y **7 son revisiones distintas**: 5 de `05` y
+  2 de `11`.
+- F0 aplicado: `fn_admin_caja_precio_tpv_offline` lanza `MODULO_RETIRADO`
+  (`0A000`). La tabla vieja sigue con sus **4 filas** (F8 no aplicado, correcto).
+- El snapshot de la venta clásica **ya está**: `fn_registrar_venta_v3_impl`
+  menciona `snapshot_precio` 2 veces (columna y valor); el paso 7 está hecho.
+- Privilegios: todas las `fn_lista_precio_*` quedaron para `authenticated`
+  (`ABIERTA` no aparece en ninguna). `obtener_ipv` y `fn_reporte_ventas_ganancias`
+  siguen abiertas, pero ya lo estaban antes de este plan.
+
+**Falta o hay que revisar:**
+
+| # | Qué | Evidencia | Acción |
+|---|---|---|---|
+| 1 | **5 funciones de `05` son una revisión anterior a la del archivo**: `get_detalle_producto_v2`, `get_detalles_productos_batch_v2`, `buscar_producto_por_codigo_barras_v4`, `fn_get_servicentro_config` y `fn_listar_servicentro_productos`. Newa sí coincide con el archivo; main no. | hashes: archivo `7b32db80…`/`865dbfc1…`/`1f7ba6b1…`/`60e4ee97…`/`caa68a15…` vs main `134e92ee…`/`79c55862…`/`875f5459…`/`23a24467…`/`d215e34d…` | **Re-aplicar `05_catalogo_precio_tpv.sql` en main** (idempotente) |
+| 2 | **`11`: el archivo es más nuevo que lo que hay en los dos entornos.** `obtener_ipv` y `fn_reporte_ventas_ganancias` coinciden entre newa y main pero no con el archivo (main las tiene ~360 y ~125 caracteres más largas). | newa/main hash `0c61e8cd…` / `1ad60f6d…`; archivo `e5f2f20b…` / `e3152f47…` | **Revisar y re-aplicar `11_reportes_cobrado.sql` en ambos** (o corregir el archivo si main es la buena) |
+| 3 | **Paso 10 (versión obligatoria) no aplicado**: la fila vigente de `ventiq_app` es 2.9.6/859 con `version_minima = 2.8.0` y `actualizacion_obligatoria = false`; el script publica `version_minima = version_actual` y `obligatoria = true`. | `select * from app_versiones where app_name='ventiq_app' order by id desc limit 1` | Ejecutar `10_publicar_version_obligatoria.sql` (rellenando `2.9.6`/`859`) **solo si se quiere** forzar la actualización |
+| 4 | **newa está desalineado del archivo en 11 funciones** de `03` y `04` (`fn_lista_precio_guardar`, `_items_guardar`, `_agregar_categoria`, `_ajuste_porcentaje`, `_asignar_tpv`, `_eliminar`, `_historial`, `_listar`, `_por_producto`, `fn_lista_precio_tpv`, `fn_resolver_precio_tpv`). | newa `fca281e8…`… vs archivo/main `37cd1cd6…`… | **Re-aplicar `03` y `04` en newa** y repetir el recorrido del piloto: lo probado ahí no es exactamente lo que corre main |
+| 5 | F8 (DROP del módulo viejo) y el piloto real | `app_dat_lista_precio` = 0 filas, `app_dat_lista_precio_tpv` = 0 filas | Cuando toque: piloto en main (asignar lista a unos TPV y dejar otros sin lista) y F8 al final |
+
+**Cómo reproducir la auditoría** (solo lectura):
+
+```sql
+select p.proname,
+       md5(regexp_replace(regexp_replace(p.prosrc, '(?m)^[ \t]*--[^\n]*', '', 'g'),
+                          '[[:space:]]+', ' ', 'g')) as hash
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname like 'fn_lista_precio%'
+order by 1;
+```
+
+Comparar con el mismo cálculo sobre los `.sql` de esta carpeta (extrayendo el
+cuerpo entre los `$tag$`). Un hash distinto no siempre es un defecto: primero
+descartar formato; si persiste, es una revisión distinta.
+
+## 10. Qué NO se toca en este pase
 
 - `fn_reporte_ventas_con_proveedor_precios_actuales` (D17).
 - `fn_vista_precios_productos3` y `get_margenes_comerciales_by_tienda`.

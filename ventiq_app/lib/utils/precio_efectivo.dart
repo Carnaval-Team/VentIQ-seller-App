@@ -185,6 +185,9 @@ Product aplicarListaAProducto(Product producto, PriceListCache? cache) {
       reemplazarPrecioGeneralUsd: producto.precioGeneralUsd != null,
       precioCup: producto.precioCup ?? _positivo(producto.precio),
       reemplazarPrecioCup: (producto.precioCup ?? _positivo(producto.precio)) != null,
+      // D3b: las variantes sin precio propio heredan la base, y por tanto la
+      // lista; las que tienen precio propio vigente conservan el general.
+      variantes: variantesHeredandoBase(producto, producto.variantes),
     );
   }
 
@@ -322,9 +325,43 @@ double ajustarPrecioPersonalizado({
   }
 }
 
+/// Marca como «lista» las variantes que **no** tienen precio propio vigente y
+/// les pone la base efectiva del producto; las que sí lo tienen conservan el
+/// general (D3b).
+///
+/// Hace falta porque el detalle resuelve el precio base por un lado y las
+/// variantes por otro: sin esto, la ficha de un producto de lista podía seguir
+/// mostrando el general al pintar la fila de la variante.
+List<ProductVariant> variantesHeredandoBase(
+  Product producto,
+  List<ProductVariant> variantes,
+) {
+  final cup = producto.precio;
+  final usd = producto.precioUsd;
+  final generalCup = producto.precioGeneralCup;
+  final generalUsd = producto.precioGeneralUsd;
+  return variantes.map((variante) {
+    if (variante.tienePrecioPropio) return variante;
+    return variante.copiar(
+      precio: cup,
+      precioUsd: usd,
+      reemplazarUsd: true,
+      origenPrecio: 'lista',
+      precioGeneralCup: generalCup,
+      reemplazarPrecioGeneralCup: generalCup != null,
+      precioGeneralUsd: generalUsd,
+      reemplazarPrecioGeneralUsd: generalUsd != null,
+      precioCup: cup,
+      reemplazarPrecioCup: true,
+      idLista: producto.idLista,
+      tasaLista: producto.tasaLista,
+      metodoRedondeoLista: producto.metodoRedondeoLista,
+    );
+  }).toList();
+}
+
 /// Precio que debe cobrarse cuando la pantalla llegó con el **precio general**
 /// pero el TPV tiene una lista para ese producto.
-///
 /// Caso real: el catálogo se cacheó antes de que el TPV sincronizara la lista
 /// (o antes de que el administrador se la asignara) y la tarjeta sigue con el
 /// general; al agregar al carrito se cobraba ese general aunque la ficha ya

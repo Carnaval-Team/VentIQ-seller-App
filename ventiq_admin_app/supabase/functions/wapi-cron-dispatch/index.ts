@@ -25,23 +25,35 @@ import { updateSessionState } from "../_shared/session_store.ts";
 // ───────────────────────────────────────────────────────────────────────
 //  Select de la programación + BLINDAJE DEL ORDEN DE DESPLIEGUE
 //
-//  `solo_disponibles` es una columna NUEVA (migración
-//  20261028_wapi_programacion_solo_disponibles). El usuario aplica los
-//  cambios a mano, así que puede desplegar esta función ANTES de la
-//  migración. Sin blindaje, el `select` fallaría con "column ... does not
-//  exist", esta función devolvería 404 "Programación no encontrada" y el cron
-//  se saltaría la difusión diaria EN SILENCIO ese día — exactamente la clase
-//  de fallo silencioso que ya dejó la programación 13 un mes sin enviar.
+//  `solo_disponibles` (migración 20261028_wapi_programacion_solo_disponibles)
+//  y `id_almacen`/`id_ubicacion` (migración 20261214_wapi_alcance_difusion)
+//  son columnas NUEVAS. El usuario aplica los cambios a mano, así que puede
+//  desplegar esta función ANTES de las migraciones. Sin blindaje, el `select`
+//  fallaría con "column ... does not exist", esta función devolvería 404
+//  "Programación no encontrada" y el cron se saltaría la difusión diaria EN
+//  SILENCIO ese día — exactamente la clase de fallo silencioso que ya dejó la
+//  programación 13 un mes sin enviar.
 //
-//  Solución: si (y sólo si) el error es "la columna solo_disponibles no
-//  existe", se reintenta el `select` SIN ella, se asume `false` (= el
-//  comportamiento anterior: enviar todo) y se avisa en los logs. Cualquier
-//  otro orden de despliegue es seguro.
+//  Solución: si (y sólo si) el error es "esa columna no existe", se reintenta
+//  el `select` SIN ella, se asume el valor por defecto (`solo_disponibles =
+//  false`, alcance = toda la tienda = el comportamiento anterior) y se avisa
+//  en los logs. Las dos familias se resuelven por separado, así que cualquier
+//  orden de despliegue es seguro.
 // ───────────────────────────────────────────────────────────────────────
 
 /** Columnas de `app_wapi_programacion` que necesita el dispatcher. */
 const COLS_PROG_BASE = `id, id_tienda, id_sesion, activa,
       delay_min_seconds, delay_max_seconds`;
+
+/**
+ * ALCANCE de la difusión (migración `20261214_wapi_alcance_difusion`).
+ *
+ * Van aparte de `COLS_PROG_BASE` a propósito: si la migración no está
+ * aplicada, el `select` se reintenta SIN estas dos columnas (ver
+ * `cargarProgramacion`). Si estuvieran dentro de la base habría que
+ * reconstruirla para poder dejar de pedirlas.
+ */
+const COLS_PROG_ALCANCE = `id_almacen, id_ubicacion`;
 
 /** Embed de la sesión (FK única → objeto, pero se aceptan las dos formas). */
 const COLS_PROG_SESION = `sesion:app_wapi_sesion!app_wapi_programacion_id_sesion_fkey(
@@ -74,8 +86,32 @@ function esErrorColumnaSoloDisponibles(
 }
 
 /**
- * Carga la programación tolerando que la migración de `solo_disponibles`
- * todavía no esté aplicada (ver el bloque de arriba).
+ * ¿El error significa "las columnas del ALCANCE no existen" (migración
+ * `20261214_wapi_alcance_difusion` sin aplicar)? Mismo criterio que
+ * `esErrorColumnaSoloDisponibles`, pero para `id_almacen`/`id_ubicacion`.
+ */
+function esErrorColumnaAlcance(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const code = String(error.code ?? "");
+  const m = String(error.message ?? "").toLowerCase();
+  if (m.includes("id_almacen") || m.includes("id_ubicacion")) {
+    return m.includes("does not exist") || m.includes("not found") ||
+      m.includes("could not find") || m.includes("no existe") ||
+      m.includes("unknown");
+  }
+  return code === "42703";
+}
+
+/**
+ * Carga la programación tolerando que falten las migraciones de
+ * `solo_disponibles` y/o del ALCANCE (`id_almacen`, `id_ubicacion`).
+ *
+ * Las dos familias de columnas se resuelven por separado: el usuario aplica el
+ * SQL a mano, así que puede tener una sí y la otra no. Se intenta el select
+ * completo y, por cada familia que PostgREST diga que no existe, se reintenta
+ * sin ella (avisando). Cualquier otro error se devuelve tal cual.
  */
 async function cargarProgramacion(
   admin: ReturnType<typeof serviceClient>,
@@ -85,43 +121,163 @@ async function cargarProgramacion(
   error: { code?: string | null; message?: string | null } | null;
   /** `true` si la columna no existe y se ha caído al select antiguo. */
   columnaSoloDisponiblesAusente: boolean;
+  /** `true` si `id_almacen`/`id_ubicacion` no existen (alcance = tienda). */
+  columnaAlcanceAusente: boolean;
 }> {
-  const consultar = (conSoloDisponibles: boolean) =>
-    admin
+  let conSoloDisponibles = true;
+  let conAlcance = true;
+  let columnaSoloDisponiblesAusente = false;
+  let columnaAlcanceAusente = false;
+
+  const consultar = (soloDisponibles: boolean, alcance: boolean) => {
+    const cols = [
+      COLS_PROG_BASE,
+      ...(soloDisponibles ? ["solo_disponibles"] : []),
+      ...(alcance ? [COLS_PROG_ALCANCE] : []),
+      COLS_PROG_SESION,
+    ];
+    return admin
       .from("app_wapi_programacion")
-      .select(
-        `${COLS_PROG_BASE}${
-          conSoloDisponibles ? ", solo_disponibles" : ""
-        }, ${COLS_PROG_SESION}`,
-      )
+      .select(cols.join(", "))
       .eq("id", idProg)
       .maybeSingle();
-
-  const primero = await consultar(true);
-  if (!primero.error) {
-    return { prog: primero.data, error: null, columnaSoloDisponiblesAusente: false };
-  }
-  if (!esErrorColumnaSoloDisponibles(primero.error)) {
-    return {
-      prog: null,
-      error: primero.error,
-      columnaSoloDisponiblesAusente: false,
-    };
-  }
-  console.warn(
-    `[wapi-cron-dispatch] la columna app_wapi_programacion.solo_disponibles ` +
-      `NO existe todavía (${primero.error.code ?? "?"}: ` +
-      `${primero.error.message ?? ""}). Se reintenta el select SIN ella y se ` +
-      `asume solo_disponibles=false: la difusión se envía sin filtro de stock ` +
-      `(no se pierde). ACCIÓN: aplica la migración ` +
-      `20261028_wapi_programacion_solo_disponibles para activar el filtro.`,
-  );
-  const segundo = await consultar(false);
-  return {
-    prog: segundo.data,
-    error: segundo.error,
-    columnaSoloDisponiblesAusente: true,
   };
+
+  // Como máximo dos reintentos: uno por familia de columnas ausente.
+  for (let intento = 0; intento < 3; intento++) {
+    const res = await consultar(conSoloDisponibles, conAlcance);
+    if (!res.error) {
+      return {
+        prog: res.data,
+        error: null,
+        columnaSoloDisponiblesAusente,
+        columnaAlcanceAusente,
+      };
+    }
+    const faltaSolo = conSoloDisponibles &&
+      esErrorColumnaSoloDisponibles(res.error);
+    const faltaAlcance = conAlcance && esErrorColumnaAlcance(res.error);
+    if (!faltaSolo && !faltaAlcance) {
+      return {
+        prog: null,
+        error: res.error,
+        columnaSoloDisponiblesAusente,
+        columnaAlcanceAusente,
+      };
+    }
+    if (faltaSolo) {
+      conSoloDisponibles = false;
+      columnaSoloDisponiblesAusente = true;
+      console.warn(
+        `[wapi-cron-dispatch] la columna app_wapi_programacion.solo_disponibles ` +
+          `NO existe todavía (${res.error?.code ?? "?"}: ` +
+          `${res.error?.message ?? ""}). Se reintenta el select SIN ella y se ` +
+          `asume solo_disponibles=false: la difusión se envía sin filtro de ` +
+          `stock (no se pierde). ACCIÓN: aplica la migración ` +
+          `20261028_wapi_programacion_solo_disponibles.`,
+      );
+    }
+    if (faltaAlcance) {
+      conAlcance = false;
+      columnaAlcanceAusente = true;
+      console.warn(
+        `[wapi-cron-dispatch] las columnas app_wapi_programacion.id_almacen / ` +
+          `id_ubicacion NO existen todavía (${res.error?.code ?? "?"}: ` +
+          `${res.error?.message ?? ""}). Se reintenta el select SIN ellas: la ` +
+          `programación se envía con alcance = TODA LA TIENDA (no se pierde la ` +
+          `difusión). ACCIÓN: aplica la migración ` +
+          `20261214_wapi_alcance_difusion.`,
+      );
+    }
+  }
+
+  return {
+    prog: null,
+    error: {
+      code: "COLUMNAS_AUSENTES",
+      message:
+        "no se pudo cargar la programación ni con ni sin las columnas de " +
+        "solo_disponibles/alcance",
+    },
+    columnaSoloDisponiblesAusente,
+    columnaAlcanceAusente,
+  };
+}
+
+/** Normaliza un id del alcance guardado: no numérico o <= 0 → null. */
+function idAlcanceProg(valor: unknown): number | null {
+  if (valor === null || valor === undefined || valor === "") return null;
+  const n = Number(valor);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null;
+}
+
+/**
+ * Comprueba que el alcance guardado en la programación SIGUE perteneciendo a
+ * la tienda (un almacén puede borrarse o reasignarse después de guardarlo).
+ *
+ * Política: nunca se salta la difusión por esto — se degrada el alcance y se
+ * avisa. Si el almacén ya no es de la tienda, se descarta también la ubicación
+ * (colgaría de un almacén ajeno); si solo falla la ubicación, se queda el
+ * almacén. Devolver 500 y no enviar nada repetiría el fallo silencioso de la
+ * programación 13.
+ */
+async function validarAlcanceProgramacion(
+  admin: ReturnType<typeof serviceClient>,
+  idTienda: number,
+  idAlmacen: number | null,
+  idUbicacion: number | null,
+): Promise<{ idAlmacen: number | null; idUbicacion: number | null; aviso?: string }> {
+  let almacen = idAlmacen;
+  let ubicacion = idUbicacion;
+  let aviso: string | undefined;
+
+  if (almacen != null) {
+    const { data, error } = await admin
+      .from("app_dat_almacen")
+      .select("id, id_tienda, deleted_at")
+      .eq("id", almacen)
+      .maybeSingle();
+    const invalido = !!error || !data ||
+      Number((data as any)?.id_tienda) !== idTienda ||
+      !!(data as any)?.deleted_at;
+    if (invalido) {
+      aviso = `el almacén ${almacen} de la programación ya no pertenece a la ` +
+        `tienda ${idTienda} (o está eliminado): se envía con alcance = toda ` +
+        `la tienda`;
+      almacen = null;
+      ubicacion = null;
+    }
+  }
+
+  if (ubicacion != null) {
+    const { data, error } = await admin
+      .from("app_dat_layout_almacen")
+      .select("id, id_almacen, deleted_at")
+      .eq("id", ubicacion)
+      .maybeSingle();
+    let invalida = !!error || !data || !!(data as any)?.deleted_at;
+    if (!invalida && almacen != null) {
+      invalida = Number((data as any).id_almacen) !== almacen;
+    }
+    if (!invalida && almacen == null) {
+      // Sin almacén en la programación: la ubicación debe colgar de un almacén
+      // de esta tienda (si no, se anunciaría stock ajeno).
+      const { data: alm } = await admin
+        .from("app_dat_almacen")
+        .select("id, id_tienda")
+        .eq("id", Number((data as any)?.id_almacen))
+        .maybeSingle();
+      invalida = !alm || Number((alm as any).id_tienda) !== idTienda;
+    }
+    if (invalida) {
+      aviso = (aviso ? `${aviso}; ` : "") +
+        `la ubicación ${ubicacion} de la programación ya no es válida para la ` +
+        `tienda ${idTienda}: se envía sin acotar a esa ubicación`;
+      ubicacion = null;
+    }
+  }
+
+  return { idAlmacen: almacen, idUbicacion: ubicacion, ...(aviso ? { aviso } : {}) };
 }
 
 Deno.serve(async (req) => {
@@ -138,8 +294,12 @@ Deno.serve(async (req) => {
 
   const admin = serviceClient();
 
-  const { prog, error, columnaSoloDisponiblesAusente } =
-    await cargarProgramacion(admin, idProg);
+  const {
+    prog,
+    error,
+    columnaSoloDisponiblesAusente,
+    columnaAlcanceAusente,
+  } = await cargarProgramacion(admin, idProg);
 
   // PostgREST devuelve la relación embebida como objeto cuando la FK es única,
   // pero el generador de tipos la infiere como array. Aceptamos las dos formas
@@ -284,6 +444,33 @@ Deno.serve(async (req) => {
   const soloDisponibles = !columnaSoloDisponiblesAusente &&
     (prog as any).solo_disponibles === true;
 
+  // ── ALCANCE de la difusión ───────────────────────────────────────────
+  // Se reenvía tal cual lo guardó la app, pero se REVALIDA: el almacén o la
+  // ubicación pueden haberse borrado o reasignado desde que se programó. Si el
+  // alcance ya no es de la tienda se envían null + aviso, NUNCA se salta la
+  // difusión (el fallo silencioso que dejó la programación 13 un mes sin
+  // enviar).
+  const alcanceGuardado: {
+    idAlmacen: number | null;
+    idUbicacion: number | null;
+    aviso?: string;
+  } = columnaAlcanceAusente
+    // Sin las columnas no hay nada guardado que revalidar: tienda completa.
+    ? { idAlmacen: null, idUbicacion: null }
+    : await validarAlcanceProgramacion(
+      admin,
+      Number(prog.id_tienda),
+      idAlcanceProg((prog as any).id_almacen),
+      idAlcanceProg((prog as any).id_ubicacion),
+    );
+  if (alcanceGuardado.aviso) {
+    console.warn(
+      `[wapi-cron-dispatch] programación ${idProg}: ${alcanceGuardado.aviso}`,
+    );
+  }
+  const idAlmacen = alcanceGuardado.idAlmacen;
+  const idUbicacion = alcanceGuardado.idUbicacion;
+
   // Worker nuevo con 400s frescos. `wapi-send-products` responde en cuanto
   // encola el trabajo, así que esta invocación no espera al envío completo.
   const outcome = await invokeEdgeFunction(
@@ -299,6 +486,10 @@ Deno.serve(async (req) => {
       id_programacion: idProg,
       send_summary: true,
       ...(soloDisponibles ? { solo_disponibles: true } : {}),
+      // El alcance viaja al sender: es el que resuelve `fn_wapi_catalogo_tienda`
+      // y el que se guarda en cada fila de `app_wapi_envio_log` para reanudar.
+      ...(idAlmacen != null ? { id_almacen: idAlmacen } : {}),
+      ...(idUbicacion != null ? { id_ubicacion: idUbicacion } : {}),
     },
     "wapi-cron-dispatch",
   );
@@ -328,6 +519,7 @@ Deno.serve(async (req) => {
     queued: true,
     via: outcome.via,
     solo_disponibles: soloDisponibles,
+    alcance: { id_almacen: idAlmacen, id_ubicacion: idUbicacion },
     ...(columnaSoloDisponiblesAusente
       ? {
         aviso: "la columna app_wapi_programacion.solo_disponibles no existe: " +
@@ -335,6 +527,15 @@ Deno.serve(async (req) => {
           "La difusión se envió SIN filtro de stock.",
       }
       : {}),
+    ...(columnaAlcanceAusente
+      ? {
+        aviso_alcance:
+          "las columnas app_wapi_programacion.id_almacen/id_ubicacion no " +
+          "existen: aplica la migración 20261214_wapi_alcance_difusion. La " +
+          "difusión se envió con alcance = toda la tienda.",
+      }
+      : {}),
+    ...(alcanceGuardado.aviso ? { aviso_alcance: alcanceGuardado.aviso } : {}),
     total_mensajes_estimados: totalMensajes,
     tiempo_estimado_segundos: estimadoSeg,
     message: `Envío programado encolado en wapi-send-products. ` +

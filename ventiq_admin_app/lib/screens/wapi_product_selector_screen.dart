@@ -4,46 +4,42 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_colors.dart';
-import '../services/marketplace_product_service.dart';
+import '../models/wapi_catalogo_producto.dart';
+import '../services/wapi_catalogo_service.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
 
 /// Tamaño de página efectivo del selector de productos.
 ///
-/// Única fuente de verdad: se usa en el `limit_param` que se manda al RPC
-/// `get_productos_marketplace` y para decidir si quedan páginas
-/// ([wapiHayMas]). No hay ninguna otra constante de paginación.
+/// Única fuente de verdad: se usa en el `p_limite` que se manda a
+/// `fn_wapi_catalogo_tienda` y para pedir "cargar más". No hay ninguna otra
+/// constante de paginación.
 const int kWapiProductSelectorPageSize = 20;
 
-/// `get_productos_marketplace` devuelve una tabla paginada por
-/// `limit_param`/`offset_param` y **no** devuelve un total.
+/// `fn_wapi_catalogo_tienda` devuelve `total_count` exacto en cada fila.
 ///
-/// Por eso el único indicio fiable de que quedan filas es que la página haya
-/// venido completa: una página más corta que el tamaño de página es la última.
-bool wapiHayMas(int filasDevueltas, int pageSize) =>
-    pageSize > 0 && filasDevueltas >= pageSize;
+/// Por eso "quedan páginas" ya no se deduce del tamaño de la página: se compara
+/// lo cargado con el total. `totalCount <= 0` significa "sin datos" (no
+/// "infinitas páginas"): no se inventa un total.
+bool wapiHayMas(int cargados, int totalCount) =>
+    totalCount > 0 && cargados < totalCount;
 
-/// Siguiente `offset_param`: avanza por las filas que el servidor entregó, no
-/// por el tamaño del listado ya fusionado.
+/// Siguiente `offset`: avanza por las filas que el servidor entregó.
 ///
-/// Importa: si la deduplicación descartó filas, el offset debe seguir
-/// apuntando a donde el servidor cortó; usar `items.length` se saltaría
-/// productos del catálogo.
+/// La RPC ya garantiza una fila por producto (D7), pero la deduplicación de
+/// cliente sigue existiendo como red de seguridad: si descartara filas, el
+/// offset debe seguir apuntando a donde el servidor cortó.
 int wapiSiguienteOffset(int offsetActual, int filasDevueltas) =>
     offsetActual + (filasDevueltas < 0 ? 0 : filasDevueltas);
 
 /// Concatena [nuevas] detrás de [actuales] conservando el orden y descartando
 /// todo producto cuyo `idProducto` ya esté presente.
-///
-/// El RPC ordena por `denominacion` (no es única) y su join con
-/// subcategorías puede repetir una fila, así que una misma página o el salto
-/// entre páginas pueden traer el mismo producto dos veces.
-List<MarketplaceProduct> wapiFusionarSinDuplicados(
-  List<MarketplaceProduct> actuales,
-  Iterable<MarketplaceProduct> nuevas,
+List<WapiCatalogoProducto> wapiFusionarSinDuplicados(
+  List<WapiCatalogoProducto> actuales,
+  Iterable<WapiCatalogoProducto> nuevas,
 ) {
   final vistos = <int>{};
-  final salida = <MarketplaceProduct>[];
+  final salida = <WapiCatalogoProducto>[];
   for (final p in actuales) {
     if (vistos.add(p.idProducto)) salida.add(p);
   }
@@ -60,31 +56,104 @@ class WapiPaginacion {
 
   final int pageSize;
 
-  /// Filas ya entregadas por el servidor para la búsqueda vigente. Es el
-  /// `offset_param` de la siguiente página.
+  /// Filas ya entregadas por el servidor para la consulta vigente. Es el
+  /// `p_offset` de la siguiente página.
   int offset = 0;
 
-  /// `true` mientras la última página vino completa.
-  bool hayMas = true;
+  /// `total_count` de la última página (mismo valor en todas las filas).
+  int totalCount = 0;
+
+  /// `true` mientras lo cargado no alcance el total del servidor.
+  bool hayMas = false;
 
   /// Productos ya fusionados y sin duplicados, en el orden del servidor.
-  List<MarketplaceProduct> items = <MarketplaceProduct>[];
+  List<WapiCatalogoProducto> items = <WapiCatalogoProducto>[];
 
-  /// Nueva búsqueda, refresco o reintento: se olvida todo (items, offset y
-  /// "hay más") para no arrastrar estado de la consulta anterior.
+  /// Nueva búsqueda, cambio de alcance, refresco o reintento: se olvida todo
+  /// (items, offset, total y "hay más") para no arrastrar estado de la
+  /// consulta anterior.
   void reiniciar() {
     offset = 0;
-    hayMas = true;
-    items = <MarketplaceProduct>[];
+    totalCount = 0;
+    hayMas = false;
+    items = <WapiCatalogoProducto>[];
   }
 
-  /// Aplica una página devuelta por el RPC: fusiona sin duplicar, avanza el
+  /// Aplica una página devuelta por la RPC: fusiona sin duplicar, avanza el
   /// offset por filas del servidor y decide si queda algo por traer.
-  void aplicarPagina(List<MarketplaceProduct> pagina) {
+  void aplicarPagina(List<WapiCatalogoProducto> pagina, {int? total}) {
     items = wapiFusionarSinDuplicados(items, pagina);
     offset = wapiSiguienteOffset(offset, pagina.length);
-    hayMas = wapiHayMas(pagina.length, pageSize);
+    // El total manda si viene explícito; si no, se toma de la fila y, cuando
+    // la página no lo trae (backend viejo), se conserva el conocido.
+    final int t;
+    if (total != null) {
+      t = total;
+    } else if (pagina.isEmpty) {
+      t = totalCount;
+    } else {
+      final deFila = pagina.first.totalCount;
+      t = deFila > 0 ? deFila : totalCount;
+    }
+    totalCount = t < 0 ? 0 : t;
+    hayMas = wapiHayMas(items.length, totalCount);
   }
+}
+
+/// Ids de [productos] que se pueden difundir (misma regla que la tarjeta),
+/// recortados a [tope] y sin repetir.
+List<int> wapiIdsSeleccionables(
+  Iterable<WapiCatalogoProducto> productos, {
+  required int tope,
+}) {
+  final salida = <int>[];
+  final vistos = <int>{};
+  for (final p in productos) {
+    if (salida.length >= tope) break;
+    if (!p.publicable) continue;
+    if (vistos.add(p.idProducto)) salida.add(p.idProducto);
+  }
+  return salida;
+}
+
+/// Efecto de D9 sobre una cantidad de productos a difundir.
+enum WapiTopeSeleccion {
+  /// Menos de [kAvisoProductosDifusion]: se selecciona sin preguntar.
+  permite,
+
+  /// Entre [kAvisoProductosDifusion] y [kMaxProductosDifusion]: se avisa y se
+  /// pide confirmación.
+  aviso,
+
+  /// [kMaxProductosDifusion] o más: se bloquea y se pide acotar el alcance.
+  bloqueo,
+}
+
+/// Regla D9 (solo cliente; el backend no la impone).
+WapiTopeSeleccion seleccionarTodoTope(int cantidad) {
+  if (cantidad >= kMaxProductosDifusion) return WapiTopeSeleccion.bloqueo;
+  if (cantidad >= kAvisoProductosDifusion) return WapiTopeSeleccion.aviso;
+  return WapiTopeSeleccion.permite;
+}
+
+/// Alcance normalizado al cambiar de almacén.
+///
+/// Una ubicación siempre pertenece a un almacén: al cambiar de almacén (o
+/// volver a "Toda la tienda") la ubicación se descarta en vez de quedar
+/// apuntando a otro almacén.
+({int? idAlmacen, int? idUbicacion}) wapiAlcanceNormalizado({
+  required int? idAlmacenActual,
+  required int? idAlmacenNuevo,
+  int? idUbicacionNueva,
+}) {
+  if (idAlmacenNuevo == null) {
+    return (idAlmacen: null, idUbicacion: null);
+  }
+  return (
+    idAlmacen: idAlmacenNuevo,
+    idUbicacion:
+        idAlmacenNuevo == idAlmacenActual ? idUbicacionNueva : null,
+  );
 }
 
 /// Modo del selector:
@@ -96,8 +165,8 @@ enum WapiProductSelectorMode { manual, schedule }
 /// Lo que el selector devuelve al padre al confirmar.
 ///
 /// Antes sólo devolvía `List<int>`, así que la decisión "sólo disponibles"
-/// (el usuario descarta los agotados) se perdía al cerrar la pantalla y
-/// nunca llegaba al backend. Ahora viaja junto a los ids.
+/// (el usuario descarta los agotados) y el alcance elegido se perdían al cerrar
+/// la pantalla y nunca llegaban al backend.
 class WapiProductSelection {
   final List<int> ids;
 
@@ -105,16 +174,23 @@ class WapiProductSelection {
   /// descartar los productos que estén agotados en el momento del envío.
   final bool soloDisponibles;
 
+  /// Alcance con el que se hizo la selección (`null` = toda la tienda).
+  final int? idAlmacen;
+  final int? idUbicacion;
+
   const WapiProductSelection({
     required this.ids,
     this.soloDisponibles = false,
+    this.idAlmacen,
+    this.idUbicacion,
   });
 }
 
 /// Selector multi-select de productos para difundir por WhatsApp.
 ///
-/// Datos vienen del RPC paginado `get_productos_marketplace`. Sólo se
-/// muestran productos con imagen (WAPI requiere URL pública).
+/// Datos vienen de `fn_wapi_catalogo_tienda` (precio vigente, promo y stock del
+/// alcance). Sólo se muestran productos publicables: imagen pública (WAPI
+/// requiere URL), nombre y precio vigente.
 class WapiProductSelectorScreen extends StatefulWidget {
   final int idTienda;
   final WapiProductSelectorMode mode;
@@ -127,12 +203,19 @@ class WapiProductSelectorScreen extends StatefulWidget {
   /// programación) manda sobre la caché.
   final bool? initialSoloDisponibles;
 
+  /// Alcance inicial. `null` en ambos = toda la tienda (paridad con lo que se
+  /// anunciaba antes de existir el alcance).
+  final int? initialIdAlmacen;
+  final int? initialIdUbicacion;
+
   const WapiProductSelectorScreen({
     super.key,
     required this.idTienda,
     this.mode = WapiProductSelectorMode.manual,
     this.initialSelected = const {},
     this.initialSoloDisponibles,
+    this.initialIdAlmacen,
+    this.initialIdUbicacion,
   });
 
   @override
@@ -144,27 +227,30 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
   static const int _pageSize = kWapiProductSelectorPageSize;
   static const String _prefsPrefix = 'wapi_product_selection';
 
+  final WapiCatalogoService _catalogo = WapiCatalogoService();
   final Set<int> _selected = {};
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
 
-  /// Items ya fusionados (sin duplicados), offset del servidor y si quedan
-  /// páginas. Ver [WapiPaginacion].
+  /// Items ya fusionados (sin duplicados), offset del servidor y total.
+  /// Ver [WapiPaginacion].
   final WapiPaginacion _pag = WapiPaginacion(pageSize: _pageSize);
-  List<MarketplaceProduct> get _items => _pag.items;
+  List<WapiCatalogoProducto> get _items => _pag.items;
   bool get _hasMore => _pag.hayMas;
 
-  /// Generación de la consulta vigente: descarta respuestas de una búsqueda
-  /// anterior que lleguen tarde y no mezclan catálogos.
+  /// Generación de la consulta vigente: descarta respuestas de una búsqueda o
+  /// alcance anterior que lleguen tarde y no mezclan catálogos.
   int _peticion = 0;
 
   bool _loadingInitial = true;
   bool _loadingMore = false;
+  bool _seleccionandoTodo = false;
   String? _error;
   String _query = '';
   Timer? _debounce;
-  /// Filtro local (no toca el RPC): oculta del listado los productos
-  /// sin stock. No altera la selección ya hecha.
+
+  /// Filtro local (no toca la RPC): oculta del listado los productos sin stock.
+  /// No altera la selección ya hecha.
   bool _hideSinStock = false;
 
   /// Decisión del usuario: enviar sólo productos con stock. A diferencia de
@@ -172,27 +258,46 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
   /// que re-filtra con el stock del momento del envío.
   bool _soloDisponibles = false;
 
+  /// Alcance vigente (D1). `null` en ambos = toda la tienda.
+  int? _idAlmacen;
+  int? _idUbicacion;
+
+  List<WapiCatalogoAlmacen> _almacenes = <WapiCatalogoAlmacen>[];
+  List<WapiCatalogoUbicacion> _ubicaciones = <WapiCatalogoUbicacion>[];
+  bool _cargandoUbicaciones = false;
+
+  /// Fallo leyendo almacenes/ubicaciones. No bloquea el catálogo: la consulta
+  /// puede seguir en "Toda la tienda"; solo se pierde el acotado.
+  String? _errorAlcance;
+
   @override
   void initState() {
     super.initState();
     _selected.addAll(widget.initialSelected);
     _soloDisponibles = widget.initialSoloDisponibles ?? false;
+    _idAlmacen = widget.initialIdAlmacen;
+    _idUbicacion =
+        widget.initialIdAlmacen == null ? null : widget.initialIdUbicacion;
     _scrollCtrl.addListener(_onScroll);
     // Si el padre no pasó selección previa, recuperamos la última guardada
-    // en cache para esta tienda/modo.
+    // en cache para esta tienda/modo/alcance.
     if (widget.initialSelected.isEmpty) _restoreCachedSelection();
     _restoreCachedSoloDisponibles();
+    _cargarAlmacenes();
+    if (_idAlmacen != null) _cargarUbicaciones(_idAlmacen!);
     _reload();
   }
 
-  /// Clave de cache: separada por tienda y por modo (manual vs programado),
-  /// así "enviar ahora" y los programados no se pisan entre sí.
-  String get _prefsKey =>
-      '${_prefsPrefix}_${widget.idTienda}_${widget.mode.name}';
+  /// Clave de cache: separada por tienda, modo (manual vs programado) y
+  /// alcance, así "enviar ahora" y los programados no se pisan entre sí y una
+  /// selección de un alcance no reaparece en otro.
+  String get _prefsKey => '${_prefsPrefix}_${widget.idTienda}_${widget.mode.name}'
+      '_${_idAlmacen ?? 'todos'}_${_idUbicacion ?? 'todas'}';
 
   /// Clave aparte para la preferencia "solo disponibles": se guarda aunque no
-  /// haya ids seleccionados.
-  String get _prefsKeySoloDisponibles => '${_prefsKey}_solo_disponibles';
+  /// haya ids seleccionados y no depende del alcance.
+  String get _prefsKeySoloDisponibles =>
+      '${_prefsPrefix}_${widget.idTienda}_${widget.mode.name}_solo_disponibles';
 
   Future<void> _restoreCachedSoloDisponibles() async {
     // El padre tiene la última palabra (p. ej. la programación ya guardada).
@@ -212,10 +317,7 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getStringList(_prefsKey);
       if (raw == null || raw.isEmpty || !mounted) return;
-      final ids = raw
-          .map((e) => int.tryParse(e))
-          .whereType<int>()
-          .toSet();
+      final ids = raw.map((e) => int.tryParse(e)).whereType<int>().toSet();
       if (ids.isEmpty) return;
       setState(() => _selected.addAll(ids));
     } catch (_) {
@@ -265,27 +367,140 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     }
   }
 
+  // ── Alcance ──────────────────────────────────────────────────────────────
+
+  Future<void> _cargarAlmacenes() async {
+    try {
+      final lista = await _catalogo.almacenes(widget.idTienda);
+      if (!mounted) return;
+      setState(() {
+        _almacenes = lista;
+        _errorAlcance = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorAlcance = '$e');
+    }
+  }
+
+  Future<void> _cargarUbicaciones(int idAlmacen) async {
+    setState(() => _cargandoUbicaciones = true);
+    try {
+      final lista = await _catalogo.ubicaciones(idAlmacen);
+      if (!mounted || _idAlmacen != idAlmacen) return;
+      setState(() {
+        _ubicaciones = lista;
+        _cargandoUbicaciones = false;
+      });
+    } catch (e) {
+      if (!mounted || _idAlmacen != idAlmacen) return;
+      setState(() {
+        _cargandoUbicaciones = false;
+        _errorAlcance = '$e';
+      });
+    }
+  }
+
+  String _nombreAlmacen(int id) {
+    for (final a in _almacenes) {
+      if (a.id == id && a.denominacion.isNotEmpty) return a.denominacion;
+    }
+    return 'Almacén #$id';
+  }
+
+  String _nombreUbicacion(int id) {
+    for (final u in _ubicaciones) {
+      if (u.id == id && u.denominacion.isNotEmpty) return u.denominacion;
+    }
+    return 'Ubicación #$id';
+  }
+
+  String _descripcionAlcance({int? idAlmacen, int? idUbicacion}) {
+    if (idAlmacen == null) return 'Toda la tienda';
+    final base = _nombreAlmacen(idAlmacen);
+    if (idUbicacion == null) return base;
+    return '$base › ${_nombreUbicacion(idUbicacion)}';
+  }
+
+  /// Cambia el alcance. Si había productos marcados, primero avisa de que la
+  /// selección se pierde (D5: la selección guarda ids explícitos, no un
+  /// alcance dinámico).
+  Future<void> _cambiarAlcance({
+    required int? idAlmacen,
+    required int? idUbicacion,
+  }) async {
+    if (idAlmacen == _idAlmacen && idUbicacion == _idUbicacion) return;
+
+    var confirmado = true;
+    if (_selected.isNotEmpty) {
+      confirmado = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Cambiar de alcance'),
+              content: Text(
+                'Vas a pasar a "${_descripcionAlcance(idAlmacen: idAlmacen, idUbicacion: idUbicacion)}". '
+                'Se perderán los ${_selected.length} producto(s) seleccionados, '
+                'porque los ids elegidos pertenecen al alcance anterior.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Seguir aquí'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Cambiar y limpiar'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+    }
+    if (!mounted) return;
+    if (!confirmado) {
+      // Re-sincroniza el desplegable con el alcance real (el widget ya movió
+      // su índice interno al elegir la opción nueva).
+      setState(() {});
+      return;
+    }
+
+    setState(() {
+      _idAlmacen = idAlmacen;
+      _idUbicacion = idAlmacen == null ? null : idUbicacion;
+      _selected.clear();
+      _ubicaciones = <WapiCatalogoUbicacion>[];
+    });
+    await _persistSelection();
+    if (_idAlmacen != null) await _cargarUbicaciones(_idAlmacen!);
+    await _reload();
+  }
+
+  // ── Carga del catálogo ──────────────────────────────────────────────────
+
   Future<void> _reload() async {
     final token = ++_peticion;
     setState(() {
       _loadingInitial = true;
       _loadingMore = false;
       _error = null;
-      // Nueva búsqueda, refresco o reintento: se olvida la consulta anterior
-      // (items, offset y "hay más") para no arrastrar estado viejo.
       _pag.reiniciar();
     });
     try {
-      final page = await MarketplaceProductService.getProductos(
+      final res = await _catalogo.listar(
         idTienda: widget.idTienda,
+        idAlmacen: _idAlmacen,
+        idUbicacion: _idUbicacion,
+        busqueda: _query,
+        // El filtro "solo disponibles" es una preferencia de envío: el
+        // backend re-filtra al enviar. Aquí se listan todos y la UI decide.
+        soloDisponibles: false,
+        soloConImagen: true,
         limit: _pageSize,
         offset: 0,
-        search: _query,
-        soloDisponibles: false,
       );
       if (!mounted || token != _peticion) return;
       setState(() {
-        _pag.aplicarPagina(page);
+        _pag.aplicarPagina(res.items, total: res.totalCount);
         _loadingInitial = false;
       });
     } catch (e) {
@@ -300,21 +515,22 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _loadingInitial) return;
     final token = _peticion;
-    // Offset = filas que el servidor ya entregó (no el tamaño del listado ya
-    // deduplicado, que puede ser menor).
     final offset = _pag.offset;
     setState(() => _loadingMore = true);
     try {
-      final page = await MarketplaceProductService.getProductos(
+      final res = await _catalogo.listar(
         idTienda: widget.idTienda,
+        idAlmacen: _idAlmacen,
+        idUbicacion: _idUbicacion,
+        busqueda: _query,
+        soloDisponibles: false,
+        soloConImagen: true,
         limit: _pageSize,
         offset: offset,
-        search: _query,
-        soloDisponibles: false,
       );
       if (!mounted || token != _peticion) return;
       setState(() {
-        _pag.aplicarPagina(page);
+        _pag.aplicarPagina(res.items, total: res.totalCount);
         _loadingMore = false;
       });
     } catch (e) {
@@ -327,10 +543,11 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
   }
 
   /// Cambiar el texto de búsqueda invalida la paginación: [_reload] reinicia
-  /// items/offset/`hayMas` y vuelve a pedir desde `offset 0` con la consulta
+  /// items/offset/total y vuelve a pedir desde `offset 0` con la consulta
   /// nueva. Los filtros de stock ("ocultar no disponibles" y la preferencia
   /// "solo disponibles") son locales: no recargan ni reinician el offset.
   void _onSearchChanged(String v) {
+    setState(() {}); // refresca el botón de limpiar del TextField
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
       final q = v.trim();
@@ -340,21 +557,15 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     });
   }
 
-  bool _canSend(MarketplaceProduct p) =>
-      p.imagen.isNotEmpty &&
-      p.denominacion.isNotEmpty &&
-      p.precioVenta > 0;
+  bool _tieneStock(WapiCatalogoProducto p) => p.disponible;
 
   /// Productos publicables ya cargados en memoria, aplicando el filtro
   /// local de "ocultar no disponibles". Es puramente visual: NO recarga
-  /// del RPC, sólo filtra `_items`.
-  List<MarketplaceProduct> get _visibleItems => _items
-      .where(_canSend)
+  /// de la RPC, sólo filtra `_items`.
+  List<WapiCatalogoProducto> get _visibleItems => _items
+      .where((p) => p.publicable)
       .where((p) => !_hideSinStock || _tieneStock(p))
       .toList();
-
-  bool _tieneStock(MarketplaceProduct p) =>
-      p.tieneStock && p.stockDisponible > 0;
 
   @override
   Widget build(BuildContext context) {
@@ -369,50 +580,197 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
         foregroundColor: Colors.white,
       ),
       endDrawer: const AdminDrawer(),
-      body: _loadingInitial
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? _ErrorView(error: _error!, onRetry: _reload)
-              : Column(
-                  children: [
-                    _buildHeader(_visibleItems),
-                    Expanded(
-                      child: _visibleItems.isEmpty
-                          ? _EmptyView(
-                              message: _hideSinStock
-                                  ? 'Ningún producto con stock disponible.\n'
-                                      'Usa "Mostrar no disponibles" para ver el resto.'
-                                  : null,
-                              // Si el filtro local dejó la lista vacía pero el
-                              // RPC aún tiene páginas, hay que poder pedirlas.
-                              onCargarMas: _hasMore ? _loadMore : null,
-                            )
-                          : RefreshIndicator(
-                              onRefresh: _reload,
-                              child: isWeb
-                                  ? _buildGrid(_visibleItems)
-                                  : _buildList(_visibleItems),
-                            ),
-                    ),
-                    _buildBottomBar(),
-                  ],
-                ),
+      body: Column(
+        children: [
+          _buildHeader(_visibleItems),
+          Expanded(
+            child: _loadingInitial
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? _ErrorView(error: _error!, onRetry: _reload)
+                    : _visibleItems.isEmpty
+                        ? _EmptyView(
+                            message: _hideSinStock
+                                ? 'Ningún producto con stock disponible en este '
+                                    'alcance.\nUsa "Mostrar no disponibles" '
+                                    'para ver el resto.'
+                                : null,
+                            // Si el filtro local dejó la lista vacía pero el
+                            // RPC aún tiene páginas, hay que poder pedirlas.
+                            onCargarMas: _hasMore ? _loadMore : null,
+                          )
+                        : RefreshIndicator(
+                            onRefresh: _reload,
+                            child: isWeb
+                                ? _buildGrid(_visibleItems)
+                                : _buildList(_visibleItems),
+                          ),
+          ),
+          _buildBottomBar(),
+        ],
+      ),
     );
   }
 
   /// Todos los publicables cargados, ignorando el filtro visual. Las acciones
   /// de selección masiva operan sobre esto para que "ocultar no disponibles"
   /// no deje productos sin stock marcados fuera de la vista.
-  List<MarketplaceProduct> get _publicables =>
-      _items.where(_canSend).toList();
+  List<WapiCatalogoProducto> get _publicables =>
+      _items.where((p) => p.publicable).toList();
 
-  Widget _buildHeader(List<MarketplaceProduct> filtered) {
+  Widget _buildScopeBar({required bool narrow}) {
+    final idsAlmacenes = _almacenes.map((a) => a.id).toSet();
+    final idsUbicaciones = _ubicaciones.map((u) => u.id).toSet();
+    final opcionesAlmacen = <DropdownMenuItem<int?>>[
+      const DropdownMenuItem<int?>(
+        value: null,
+        child: Text('Toda la tienda', overflow: TextOverflow.ellipsis),
+      ),
+      if (_idAlmacen != null && !idsAlmacenes.contains(_idAlmacen))
+        DropdownMenuItem<int?>(
+          value: _idAlmacen,
+          child: Text('Almacén #$_idAlmacen', overflow: TextOverflow.ellipsis),
+        ),
+      ..._almacenes.map((a) => DropdownMenuItem<int?>(
+            value: a.id,
+            child: Text(
+              a.denominacion.isEmpty ? 'Almacén #${a.id}' : a.denominacion,
+              overflow: TextOverflow.ellipsis,
+            ),
+          )),
+    ];
+    final opcionesUbicacion = <DropdownMenuItem<int?>>[
+      const DropdownMenuItem<int?>(
+        value: null,
+        child: Text('Todas las ubicaciones', overflow: TextOverflow.ellipsis),
+      ),
+      if (_idUbicacion != null && !idsUbicaciones.contains(_idUbicacion))
+        DropdownMenuItem<int?>(
+          value: _idUbicacion,
+          child: Text('Ubicación #$_idUbicacion',
+              overflow: TextOverflow.ellipsis),
+        ),
+      ..._ubicaciones.map((u) => DropdownMenuItem<int?>(
+            value: u.id,
+            child: Text(
+              u.denominacion.isEmpty ? 'Ubicación #${u.id}' : u.denominacion,
+              overflow: TextOverflow.ellipsis,
+            ),
+          )),
+    ];
+
+    final almacen = DropdownButtonFormField<int?>(
+      // Si el alcance inicial aún no está en la lista (cargando o almacén
+      // borrado) se pinta la opción sintética de arriba: nunca "Toda la
+      // tienda" mientras la consulta va acotada a un almacén.
+      value: _idAlmacen,
+      // `value: null` no selecciona el ítem de valor nulo (DropdownButton lo
+      // trata como "sin selección"), así que el alcance por defecto se pinta
+      // como hint. Sin esto el desplegable arranca vacío.
+      hint: const Text('Toda la tienda', overflow: TextOverflow.ellipsis),
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Alcance',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      items: opcionesAlmacen,
+      onChanged: _almacenes.isEmpty && _idAlmacen == null
+          ? null
+          : (v) {
+              final normalizado = wapiAlcanceNormalizado(
+                idAlmacenActual: _idAlmacen,
+                idAlmacenNuevo: v,
+              );
+              _cambiarAlcance(
+                idAlmacen: normalizado.idAlmacen,
+                idUbicacion: normalizado.idUbicacion,
+              );
+            },
+    );
+
+    final ubicacion = DropdownButtonFormField<int?>(
+      value: _idUbicacion,
+      hint: const Text('Todas las ubicaciones', overflow: TextOverflow.ellipsis),
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Ubicación',
+        border: const OutlineInputBorder(),
+        isDense: true,
+        // Deshabilitada sin almacén: una ubicación no existe fuera de uno.
+        helperText: _idAlmacen == null
+            ? 'Elige un almacén'
+            : (_cargandoUbicaciones ? 'Cargando…' : null),
+      ),
+      items: opcionesUbicacion,
+      onChanged: _idAlmacen == null
+          ? null
+          : (v) => _cambiarAlcance(
+                idAlmacen: _idAlmacen,
+                idUbicacion: v,
+              ),
+    );
+
+    final fila = narrow
+        ? Column(
+            children: [
+              almacen,
+              const SizedBox(height: 6),
+              ubicacion,
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(child: almacen),
+              const SizedBox(width: 8),
+              Expanded(child: ubicacion),
+            ],
+          );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        fila,
+        if (_errorAlcance != null) ...[
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.warning_amber_rounded,
+                  size: 14, color: AppColors.warning),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  'No se pudieron cargar los almacenes: el catálogo sigue en '
+                  '"Toda la tienda". (${_errorAlcance!})',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 11, color: AppColors.textSecondary),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  setState(() => _errorAlcance = null);
+                  _cargarAlmacenes();
+                  if (_idAlmacen != null) _cargarUbicaciones(_idAlmacen!);
+                },
+                child: const Text('Reintentar'),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildHeader(List<WapiCatalogoProducto> filtered) {
     final todos = _publicables;
     final allSelectedVisible = filtered.isNotEmpty &&
         filtered.every((p) => _selected.contains(p.idProducto));
     final disponibles = todos.where(_tieneStock).toList();
     final sinStockCount = todos.length - disponibles.length;
     final narrow = MediaQuery.of(context).size.width < 700;
+    final totalAlcance = _pag.totalCount > 0 ? _pag.totalCount : _items.length;
 
     void onSoloDisponibles() {
       setState(() {
@@ -433,22 +791,21 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
       _persistSoloDisponibles();
     }
 
-    void onToggleTodos() {
-      setState(() {
-        for (final p in filtered) {
-          if (allSelectedVisible) {
+    Future<void> onToggleTodos() async {
+      if (allSelectedVisible) {
+        setState(() {
+          for (final p in filtered) {
             _selected.remove(p.idProducto);
-          } else {
-            _selected.add(p.idProducto);
           }
-        }
-      });
-      _persistSelection();
+        });
+        await _persistSelection();
+        return;
+      }
+      await _seleccionarTodoDelAlcance();
     }
 
     // Sólo filtra en memoria — no se vuelve a llamar al RPC.
-    void onToggleHide() =>
-        setState(() => _hideSinStock = !_hideSinStock);
+    void onToggleHide() => setState(() => _hideSinStock = !_hideSinStock);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -461,8 +818,8 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
               hintText: 'Buscar producto…',
               prefixIcon: const Icon(Icons.search),
               isDense: true,
-              border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10)),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
               suffixIcon: _searchCtrl.text.isEmpty
                   ? null
                   : IconButton(
@@ -475,12 +832,15 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
             ),
             onChanged: _onSearchChanged,
           ),
+          const SizedBox(height: 8),
+          _buildScopeBar(narrow: narrow),
           const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
                 child: Text(
-                  '${filtered.length} mostrado(s) • '
+                  '${filtered.length} visible(s) • '
+                  '${_items.length} de $totalAlcance • '
                   '${disponibles.length} con stock'
                   '${_soloDisponibles ? ' • sólo disponibles' : ''}'
                   '${_hideSinStock && sinStockCount > 0 ? ' • $sinStockCount oculto(s)' : ''}',
@@ -496,9 +856,8 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
                 label: _hideSinStock
                     ? 'Mostrar no disponibles'
                     : 'Ocultar no disponibles',
-                color: _hideSinStock
-                    ? AppColors.warning
-                    : AppColors.textSecondary,
+                color:
+                    _hideSinStock ? AppColors.warning : AppColors.textSecondary,
                 iconOnly: narrow,
                 onPressed: sinStockCount == 0 ? null : onToggleHide,
               ),
@@ -524,14 +883,30 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
                     : onSoloDisponibles,
               ),
               const SizedBox(width: 2),
-              _HeaderAction(
-                icon: allSelectedVisible ? Icons.deselect : Icons.select_all,
-                label: allSelectedVisible
-                    ? 'Deseleccionar todo'
-                    : 'Seleccionar todo',
-                iconOnly: narrow,
-                onPressed: filtered.isEmpty ? null : onToggleTodos,
-              ),
+              if (_seleccionandoTodo)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else
+                _HeaderAction(
+                  icon: allSelectedVisible ? Icons.deselect : Icons.select_all,
+                  label: allSelectedVisible
+                      ? 'Deseleccionar'
+                      : 'Seleccionar todo ($totalAlcance)',
+                  tooltip: allSelectedVisible
+                      ? 'Quita la marca de los productos visibles'
+                      : 'Marca todos los productos difundibles del alcance '
+                          '($totalAlcance), no solo los visibles',
+                  iconOnly: narrow && !allSelectedVisible,
+                  onPressed: (filtered.isEmpty && !allSelectedVisible)
+                      ? null
+                      : onToggleTodos,
+                ),
             ],
           ),
         ],
@@ -539,7 +914,128 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     );
   }
 
-  Widget _buildList(List<MarketplaceProduct> items) {
+  // ── Selección masiva (D5 + D9) ──────────────────────────────────────────
+
+  /// "Seleccionar todo (N)": trae los ids del alcance con la RPC (no de la
+  /// página cargada) y aplica los topes de D9.
+  Future<void> _seleccionarTodoDelAlcance() async {
+    if (_seleccionandoTodo) return;
+    setState(() => _seleccionandoTodo = true);
+    try {
+      final ids = await _catalogo.resolverIds(
+        idTienda: widget.idTienda,
+        idAlmacen: _idAlmacen,
+        idUbicacion: _idUbicacion,
+        busqueda: _query,
+        soloConImagen: true,
+        // Se pide uno más que el tope para poder distinguir "justo en el
+        // límite" de "se pasa" sin traer todo el catálogo.
+        maxIds: kMaxProductosDifusion + 1,
+      );
+      if (!mounted) return;
+      if (ids.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+            'No hay productos difundibles con este alcance y filtros.',
+          ),
+        ));
+        return;
+      }
+
+      final tope = seleccionarTodoTope(ids.length);
+      if (tope == WapiTopeSeleccion.bloqueo) {
+        await _mostrarBloqueoPorTope(ids.length);
+        return;
+      }
+      if (tope == WapiTopeSeleccion.aviso) {
+        final continuar = await _mostrarAvisoPorTope(ids.length);
+        if (continuar != true) return;
+      }
+      if (!mounted) return;
+
+      setState(() {
+        _selected
+          ..clear()
+          ..addAll(ids);
+      });
+      await _persistSelection();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+          '${ids.length} producto(s) seleccionado(s) de '
+          '${_descripcionAlcance(idAlmacen: _idAlmacen, idUbicacion: _idUbicacion)}.',
+        ),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo seleccionar todo: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _seleccionandoTodo = false);
+    }
+  }
+
+  Future<void> _mostrarBloqueoPorTope(int cantidad) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.block, color: AppColors.error),
+            SizedBox(width: 8),
+            Expanded(child: Text('Demasiados productos')),
+          ],
+        ),
+        content: Text(
+          'Este alcance tiene $cantidad productos difundibles y el máximo por '
+          'difusión es $kMaxProductosDifusion. Acota el alcance (almacén o '
+          'ubicación) o usa la búsqueda para reducir la lista. El tope es por '
+          'riesgo de bloqueo de WhatsApp y tamaño del resumen.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool?> _mostrarAvisoPorTope(int cantidad) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+            SizedBox(width: 8),
+            Expanded(child: Text('Difusión grande')),
+          ],
+        ),
+        content: Text(
+          'Vas a seleccionar $cantidad productos (más de '
+          '$kAvisoProductosDifusion). La difusión tardará mucho y aumenta el '
+          'riesgo de bloqueo de WhatsApp. ¿Seleccionar todos igualmente?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Seleccionar $cantidad'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Listas ──────────────────────────────────────────────────────────────
+
+  Widget _buildList(List<WapiCatalogoProducto> items) {
     return ListView.builder(
       controller: _scrollCtrl,
       padding: const EdgeInsets.all(12),
@@ -555,7 +1051,7 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     );
   }
 
-  Widget _buildGrid(List<MarketplaceProduct> items) {
+  Widget _buildGrid(List<WapiCatalogoProducto> items) {
     return GridView.builder(
       controller: _scrollCtrl,
       padding: const EdgeInsets.all(12),
@@ -563,7 +1059,7 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
         maxCrossAxisExtent: 380,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        mainAxisExtent: 150,
+        mainAxisExtent: 164,
       ),
       itemCount: items.length + (_hasMore ? 1 : 0),
       itemBuilder: (_, i) {
@@ -577,7 +1073,7 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     );
   }
 
-  /// Pie de la lista. Sólo aparece si el RPC dijo que quedan páginas: mientras
+  /// Pie de la lista. Sólo aparece si la RPC dijo que quedan páginas: mientras
   /// carga muestra el indicador y, en reposo, un botón explícito.
   ///
   /// El botón no es decorativo: una página corta no genera scroll y, sin él,
@@ -607,7 +1103,7 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     );
   }
 
-  void _toggle(MarketplaceProduct p) {
+  void _toggle(WapiCatalogoProducto p) {
     setState(() {
       if (_selected.contains(p.idProducto)) {
         _selected.remove(p.idProducto);
@@ -627,9 +1123,7 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     await _persistSoloDisponibles();
     if (!mounted) return;
     final sinStock = _items
-        .where((p) =>
-            _selected.contains(p.idProducto) &&
-            (!p.tieneStock || p.stockDisponible <= 0))
+        .where((p) => _selected.contains(p.idProducto) && !_tieneStock(p))
         .toList();
 
     if (sinStock.isEmpty) {
@@ -640,8 +1134,8 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
     final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Row(
-          children: const [
+        title: const Row(
+          children: [
             Icon(Icons.warning_amber_rounded, color: AppColors.warning),
             SizedBox(width: 8),
             Expanded(child: Text('Productos sin stock')),
@@ -656,13 +1150,15 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
               Text(
                 _soloDisponibles
                     ? 'Los siguientes ${sinStock.length} producto(s) no tienen '
-                        'stock y tienes activado "Solo disponibles": se '
-                        'omitirán al enviar. La programación guardará el '
-                        'filtro, así que tampoco se enviarán si siguen '
-                        'agotados cuando toque el envío.'
+                        'stock en este alcance (o no se pudo leer su stock) y '
+                        'tienes activado "Solo disponibles": se omitirán al '
+                        'enviar. La programación guardará el filtro, así que '
+                        'tampoco se enviarán si siguen agotados cuando toque el '
+                        'envío.'
                     : 'Los siguientes ${sinStock.length} producto(s) no tienen '
-                        'stock disponible. Aún puedes difundirlos, pero los '
-                        'destinatarios verán "Sin stock" en el mensaje.',
+                        'stock disponible en este alcance (o no se pudo leer su '
+                        'stock). Aún puedes difundirlos, pero los destinatarios '
+                        'verán "Sin stock" en el mensaje.',
                 style: const TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 10),
@@ -673,11 +1169,9 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: sinStock
                         .map((p) => Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 3),
+                              padding: const EdgeInsets.symmetric(vertical: 3),
                               child: Row(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const Text('• ',
                                       style: TextStyle(
@@ -698,6 +1192,14 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
                   ),
                 ),
               ),
+              if (!_soloDisponibles) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Alcance: ${_descripcionAlcance(idAlmacen: _idAlmacen, idUbicacion: _idUbicacion)}',
+                  style: const TextStyle(
+                      fontSize: 11, color: AppColors.textLight),
+                ),
+              ],
             ],
           ),
         ),
@@ -731,6 +1233,8 @@ class _WapiProductSelectorScreenState extends State<WapiProductSelectorScreen> {
   WapiProductSelection _resultado() => WapiProductSelection(
         ids: _selected.toList(),
         soloDisponibles: _soloDisponibles,
+        idAlmacen: _idAlmacen,
+        idUbicacion: _idUbicacion,
       );
 
   /// Seleccionados que el backend descartaría al enviar por estar agotados.
@@ -851,8 +1355,10 @@ class _HeaderAction extends StatelessWidget {
   }
 }
 
+enum _ClaseStock { disponible, agotado, desconocido }
+
 class _ProductTile extends StatelessWidget {
-  final MarketplaceProduct product;
+  final WapiCatalogoProducto product;
   final bool selected;
   final VoidCallback onTap;
 
@@ -862,22 +1368,66 @@ class _ProductTile extends StatelessWidget {
     required this.onTap,
   });
 
-  String _formatStock(double s) {
-    if (s % 1 == 0) return s.toStringAsFixed(0);
-    return s.toStringAsFixed(1);
+  _ClaseStock get _clase {
+    if (!product.stockConocido) return _ClaseStock.desconocido;
+    return product.disponible ? _ClaseStock.disponible : _ClaseStock.agotado;
+  }
+
+  String get _stockTexto {
+    switch (_clase) {
+      case _ClaseStock.desconocido:
+        return 'Stock sin datos';
+      case _ClaseStock.agotado:
+        return product.stockTexto ?? 'Agotado';
+      case _ClaseStock.disponible:
+        return product.stockTexto ??
+            '${wapiFormatoCantidad(product.cantidadBase ?? 0)} disp.';
+    }
+  }
+
+  String get _promoChip {
+    final promo = product.promo;
+    if (promo == null) return '';
+    final etiqueta = promo.etiqueta;
+    if (promo.incondicional) return etiqueta;
+    final min = promo.minCompra;
+    if (min != null && min > 1) {
+      return '$etiqueta · mín. ${wapiFormatoCantidad(min)}';
+    }
+    if (promo.requiereMedioPago) return '$etiqueta · requiere medio de pago';
+    return etiqueta;
   }
 
   @override
   Widget build(BuildContext context) {
-    final sinStock = !product.tieneStock || product.stockDisponible <= 0;
-    final stockText = sinStock
-        ? 'Sin stock'
-        : '${_formatStock(product.stockDisponible)} disp.';
+    final clase = _clase;
+    final sinStock = clase == _ClaseStock.agotado;
+    final colorSemaforo = switch (clase) {
+      _ClaseStock.disponible => AppColors.success,
+      _ClaseStock.agotado => AppColors.warning,
+      _ClaseStock.desconocido => AppColors.textLight,
+    };
+    final iconoSemaforo = switch (clase) {
+      // D8: stock desconocido ≠ agotado. Sin filas de inventario no se pinta
+      // semáforo de «agotado», solo un icono neutro.
+      _ClaseStock.desconocido => Icons.help_outline,
+      _ClaseStock.agotado => Icons.warning_amber_rounded,
+      _ClaseStock.disponible => Icons.inventory_2_outlined,
+    };
     final borderColor = selected
         ? AppColors.primary
         : sinStock
             ? AppColors.warning
             : AppColors.border;
+
+    final precio = product.precioMostrarCup;
+    final precioPromo = product.precioPromocionCup;
+    final base = product.cantidadBase;
+    final mostrarBase = product.stockConocido &&
+        base != null &&
+        base > 0 &&
+        (clase == _ClaseStock.disponible);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
@@ -901,6 +1451,7 @@ class _ProductTile extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Stack(
                 children: [
@@ -964,21 +1515,51 @@ class _ProductTile extends StatelessWidget {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(8),
+                        if (precioPromo != null) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.success.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '\$${wapiFormatoImporte(precioPromo)}',
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.success),
+                            ),
                           ),
-                          child: Text(
-                            '\$${product.precioVenta.toStringAsFixed(2)}',
+                          const SizedBox(width: 5),
+                          Text(
+                            '\$${wapiFormatoImporte(product.precioCup ?? 0)}',
                             style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary),
+                              fontSize: 11,
+                              color: AppColors.textLight,
+                              decoration: TextDecoration.lineThrough,
+                            ),
                           ),
-                        ),
+                        ] else
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withOpacity(0.08),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              precio == null
+                                  ? 'Sin precio'
+                                  : '\$${wapiFormatoImporte(precio)}',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: precio == null
+                                      ? AppColors.textLight
+                                      : AppColors.primary),
+                            ),
+                          ),
                         const SizedBox(width: 6),
                         if (product.categoriaNombre.isNotEmpty)
                           Flexible(
@@ -986,57 +1567,83 @@ class _ProductTile extends StatelessWidget {
                               product.categoriaNombre,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textLight),
+                                  fontSize: 11, color: AppColors.textLight),
                             ),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Icon(
-                          sinStock
-                              ? Icons.warning_amber_rounded
-                              : Icons.inventory_2_outlined,
-                          size: 13,
-                          color: sinStock
-                              ? AppColors.warning
-                              : AppColors.success,
+                    if (product.promo != null) ...[
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withOpacity(0.10),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: AppColors.warning.withOpacity(0.35)),
                         ),
-                        const SizedBox(width: 3),
-                        Text(
-                          stockText,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: sinStock
-                                ? FontWeight.w700
-                                : FontWeight.normal,
-                            color: sinStock
-                                ? AppColors.warning
-                                : AppColors.textSecondary,
-                          ),
-                        ),
-                        if (product.ubicacion != null &&
-                            product.ubicacion!.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          const Icon(Icons.place_outlined,
-                              size: 13, color: AppColors.textLight),
-                          const SizedBox(width: 2),
-                          Flexible(
-                            child: Text(
-                              product.ubicacion!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textLight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.local_offer_outlined,
+                                size: 12, color: AppColors.warning),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                _promoChip,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.warning,
+                                ),
                               ),
                             ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(iconoSemaforo,
+                            size: 13, color: colorSemaforo),
+                        const SizedBox(width: 3),
+                        Flexible(
+                          child: Text(
+                            _stockTexto,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: sinStock
+                                  ? FontWeight.w700
+                                  : FontWeight.normal,
+                              color: sinStock
+                                  ? AppColors.warning
+                                  : clase == _ClaseStock.desconocido
+                                      ? AppColors.textLight
+                                      : AppColors.textSecondary,
+                            ),
                           ),
-                        ],
+                        ),
                       ],
                     ),
+                    if (mostrarBase) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '≈ ${wapiFormatoCantidad(base)} '
+                        '${product.presentacionBase ?? 'unidad base'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.textLight,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1057,7 +1664,7 @@ class _ProductTile extends StatelessWidget {
 class _EmptyView extends StatelessWidget {
   final String? message;
 
-  /// Sólo se dibuja si el RPC aún tiene páginas sin traer: un vacío local
+  /// Sólo se dibuja si la RPC aún tiene páginas sin traer: un vacío local
   /// (filtro visual) no debe dejar al usuario sin forma de cargar más.
   final VoidCallback? onCargarMas;
 
@@ -1077,8 +1684,8 @@ class _EmptyView extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               message ??
-                  'No hay productos publicables.\n'
-                      'Asegúrate de que tienen foto y precio.',
+                  'No hay productos publicables en este alcance.\n'
+                      'Asegúrate de que tienen foto y precio vigente.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: AppColors.textSecondary),
             ),
@@ -1109,8 +1716,7 @@ class _ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline,
-                size: 56, color: AppColors.error),
+            const Icon(Icons.error_outline, size: 56, color: AppColors.error),
             const SizedBox(height: 10),
             Text(error,
                 textAlign: TextAlign.center,

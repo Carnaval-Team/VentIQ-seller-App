@@ -11,6 +11,7 @@ import '../utils/desarme_bulto_local.dart';
 import '../widgets/cocina_chip.dart';
 import '../widgets/moneda_venta_chip.dart';
 import '../services/product_service.dart';
+import '../services/price_list_cache_service.dart';
 import '../theme/ventiq_home_theme.dart';
 import '../services/user_preferences_service.dart';
 import '../services/currency_service.dart';
@@ -89,6 +90,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
   // Cache para evitar peticiones frecuentes
   static final Map<int, Map<String, List<Product>>> _productsCache = {};
   static final Map<int, DateTime> _cacheTimestamps = {};
+
+  /// Versión de la lista de precios con la que se llenó `_productsCache`.
+  /// Si el TPV resincroniza (o el admin cambia la lista), la caché en memoria
+  /// deja de valer: si no, el listado seguía pintando el precio anterior.
+  static final Map<int, String?> _cacheListaVersion = {};
   static const Duration _cacheExpiration = Duration(minutes: 5);
 
   // USD rate data
@@ -254,7 +260,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
       final useLocalData = await _userPreferencesService.shouldUseLocalData();
 
       // Verificar caché si no es refresh forzado y estamos online
-      if (!forceRefresh && !useLocalData && _isCacheValid(widget.categoryId)) {
+      final String? versionLista =
+          (await PriceListCacheService().leer())?.version;
+      if (!forceRefresh &&
+          !useLocalData &&
+          _isCacheValid(widget.categoryId) &&
+          _cacheListaVersion[widget.categoryId] == versionLista) {
         final cachedProducts = _productsCache[widget.categoryId]!;
         setState(() {
           productsBySubcategory = cachedProducts;
@@ -294,6 +305,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       // Guardar en caché
       _productsCache[widget.categoryId] = products;
       _cacheTimestamps[widget.categoryId] = DateTime.now();
+      _cacheListaVersion[widget.categoryId] = versionLista;
 
       setState(() {
         productsBySubcategory = products;

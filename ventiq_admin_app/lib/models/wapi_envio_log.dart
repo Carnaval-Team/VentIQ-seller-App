@@ -6,6 +6,14 @@ class WapiEnvioLog {
   final int? idSesion;
   final int? idProgramacion;
   final int? idProducto;
+
+  /// Alcance con el que se despachó la tanda (D5). Se persiste en cada fila de
+  /// `app_wapi_envio_log` para que una reanudación use el mismo alcance aunque
+  /// la app se haya reiniciado. Tolerante: `null` si la columna no existe
+  /// todavía o si la difusión fue de toda la tienda.
+  final int? idAlmacen;
+  final int? idUbicacion;
+
   final String chatId;
   final String tipoEnvio; // 'manual' | 'programado'
   final WapiEnvioEstado estado;
@@ -21,6 +29,8 @@ class WapiEnvioLog {
     this.idSesion,
     this.idProgramacion,
     this.idProducto,
+    this.idAlmacen,
+    this.idUbicacion,
     required this.chatId,
     required this.tipoEnvio,
     required this.estado,
@@ -49,6 +59,8 @@ class WapiEnvioLog {
       idSesion: (j['id_sesion'] as num?)?.toInt(),
       idProgramacion: (j['id_programacion'] as num?)?.toInt(),
       idProducto: (j['id_producto'] as num?)?.toInt(),
+      idAlmacen: (j['id_almacen'] as num?)?.toInt(),
+      idUbicacion: (j['id_ubicacion'] as num?)?.toInt(),
       chatId: (j['chat_id'] ?? '') as String,
       tipoEnvio: (j['tipo_envio'] ?? 'manual') as String,
       estado: parseEstado((j['estado'] ?? 'pendiente') as String),

@@ -13,6 +13,7 @@ import '../models/wapi_licencia.dart';
 import '../models/wapi_programacion.dart';
 import '../models/wapi_session.dart';
 import '../services/user_preferences_service.dart';
+import '../services/wapi_catalogo_service.dart';
 import '../services/wapi_licencia_service.dart';
 import '../services/wapi_notification_service.dart';
 import '../services/wapi_tutorial_store.dart';
@@ -44,6 +45,7 @@ class WapiNotificationsScreen extends StatefulWidget {
 class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
   final _service = WapiNotificationService.instance;
   final _licService = WapiLicenciaService.instance;
+  final _catalogo = WapiCatalogoService();
 
   int? _idTienda;
 
@@ -1073,6 +1075,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
     required int destinos,
     required WapiSession sesion,
     required bool soloDisponibles,
+    required String alcance,
   }) {
     final total = productos * destinos;
     // El backend espacia los mensajes 5–10 s para no disparar el anti-spam.
@@ -1097,6 +1100,12 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
             Text(
               '$productos producto(s) × $destinos destino(s)',
               style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Alcance: $alcance',
+              style: const TextStyle(
+                  fontSize: 12, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 6),
             Text(
@@ -1202,6 +1211,14 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
     );
     if (seleccion == null || seleccion.ids.isEmpty) return;
     final productIds = seleccion.ids;
+    // 1.b Alcance de la selección (nombres best-effort: un fallo de lectura
+    // no cambia el alcance, solo lo muestra con ids).
+    final alcance = await _catalogo.describirAlcance(
+      idTienda: _idTienda!,
+      idAlmacen: seleccion.idAlmacen,
+      idUbicacion: seleccion.idUbicacion,
+    );
+    if (!mounted) return;
 
     // 2. Destinatarios
     if (!mounted) return;
@@ -1219,6 +1236,7 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
       destinos: picker.destinatarios.length,
       sesion: sesion,
       soloDisponibles: seleccion.soloDisponibles,
+      alcance: alcance,
     );
     if (confirmado != true) return;
 
@@ -1235,6 +1253,8 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
         productIds: productIds,
         destinations: picker.destinatarios,
         soloDisponibles: seleccion.soloDisponibles,
+        idAlmacen: seleccion.idAlmacen,
+        idUbicacion: seleccion.idUbicacion,
       );
       if (!mounted) return;
       Navigator.of(context).pop(); // cerrar loading
@@ -1251,6 +1271,8 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
       final filtroStr = seleccion.soloDisponibles
           ? ' Sólo productos con stock: los agotados se omiten del envío.'
           : '';
+      final alcanceStr =
+          seleccion.idAlmacen == null ? '' : ' Alcance: $alcance.';
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1260,10 +1282,10 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
             queued
                 ? '✅ $totalEstim mensaje(s) en cola. Tiempo estimado: $tiempoStr. '
                     'Puedes seguir usando la app — revisa el historial para ver el progreso.'
-                    '$filtroStr'
+                    '$filtroStr$alcanceStr'
                 : '$totalEstim mensaje(s) encolados. '
                     'Se enviarán con jitter aleatorio para evitar bloqueos.'
-                    '$filtroStr',
+                    '$filtroStr$alcanceStr',
           ),
         ),
       );
@@ -2096,6 +2118,10 @@ class _WapiNotificationsScreenState extends State<WapiNotificationsScreen> {
         // Todos los productos de la tanda, no sólo los pendientes: así el
         // resumen final vuelve a listar el catálogo completo.
         summaryProductIds: tanda.productos,
+        // El alcance se guardó en cada fila del log: reanudar con otro alcance
+        // cambiaría qué productos son «las mismas» filas de la tanda.
+        idAlmacen: tanda.idAlmacen,
+        idUbicacion: tanda.idUbicacion,
       );
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(

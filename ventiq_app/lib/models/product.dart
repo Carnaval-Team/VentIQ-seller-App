@@ -321,24 +321,37 @@ class Product {
     // Campos nuevos de F2 (`precio_lista_cup/usd`, `origen_precio`,
     // `id_lista`): un payload viejo no los trae y todo queda null/false.
     final origen = json['origen_precio']?.toString();
+    final generalCup = _precioOpcional(
+      json['precio_general_cup'] ?? json['precio_venta_cup'] ?? json['precio'],
+    );
+    final generalUsd = _precioOpcional(
+      json['precio_general_usd'] ?? json['precio_venta_usd'],
+    );
+    // D5: si el servidor resolvió la lista, el precio EFECTIVO es el de la
+    // lista; `precio` del payload sigue siendo el general. Antes, un producto
+    // reconstruido desde JSON (tarjeta del catálogo, rieles del Home, caché
+    // offline) mostraba el general aunque la ficha ya cobrara la lista.
+    final cupLista = _precioOpcional(
+      json['precio_lista_cup'] ?? json['precio_cup'],
+    );
+    final usaLista = origen == 'lista' && cupLista != null;
     return Product(
       id: json['id'],
       denominacion: json['denominacion'],
       descripcion: json['descripcion'],
       sku: json['sku'],
       foto: json['foto'],
-      precio: json['precio']?.toDouble() ?? 0.0,
-      precioUsd: _precioOpcional(json['precio_venta_usd']),
+      precio: usaLista ? cupLista : (json['precio']?.toDouble() ?? 0.0),
+      precioUsd: usaLista
+          ? (_precioOpcional(json['precio_lista_usd']) ??
+                _precioOpcional(json['precio_venta_usd']))
+          : _precioOpcional(json['precio_venta_usd']),
       origenPrecioUsd: json['origen_precio_usd']?.toString(),
-      precioGeneralCup: _precioOpcional(
-        json['precio_general_cup'] ?? json['precio_venta_cup'],
-      ),
-      precioGeneralUsd: _precioOpcional(
-        json['precio_general_usd'] ?? json['precio_venta_usd'],
-      ),
-      precioCup: _precioOpcional(
-        json['precio_cup'] ?? json['precio_lista_cup'],
-      ),
+      precioGeneralCup: generalCup,
+      precioGeneralUsd: generalUsd,
+      precioCup: usaLista
+          ? cupLista
+          : _precioOpcional(json['precio_cup'] ?? json['precio_lista_cup']),
       origenPrecio: origen,
       idLista: _enteroOpcional(json['id_lista']),
       tasaLista: _precioOpcional(json['tasa_lista']),
@@ -564,13 +577,28 @@ class ProductVariant {
   }
 
   factory ProductVariant.fromJson(Map<String, dynamic> json) {
+    final origenVariante = json['origen_precio']?.toString();
+    final cupLista = _precioPositivoOpcional(
+      json['precio_lista_cup'] ?? json['precio_cup'],
+    );
+    final usaLista = origenVariante == 'lista' && cupLista != null;
+    final usdGeneral = _precioPositivoOpcional(
+      json['precio_general_usd'] ??
+          json['precio_venta_usd'] ??
+          json['precio_usd'],
+    );
+    final usdLista = _precioPositivoOpcional(json['precio_lista_usd']);
     return ProductVariant(
       id: json['id'],
       nombre: json['nombre'],
-      precio: json['precio']?.toDouble() ?? 0.0,
-      precioUsd: json['precio_usd'] == null
-          ? null
-          : (json['precio_usd'] as num).toDouble(),
+      // Misma regla que el producto: con la lista resuelta, el efectivo es el
+      // de la lista (D5/D3b).
+      precio: usaLista ? cupLista : (json['precio']?.toDouble() ?? 0.0),
+      precioUsd: usaLista
+          ? (usdLista ?? usdGeneral)
+          : (json['precio_usd'] == null
+                ? null
+                : (json['precio_usd'] as num).toDouble()),
       cantidad: json['cantidad'] ?? 0,
       descripcion: json['descripcion'],
       // `toJson` SÍ lo persiste, pero aquí no se leía: toda variante
@@ -588,12 +616,12 @@ class ProductVariant {
       precioGeneralCup: _precioPositivoOpcional(
         json['precio_general_cup'] ?? json['precio_venta_cup'],
       ),
-      precioGeneralUsd: _precioPositivoOpcional(
-        json['precio_general_usd'] ?? json['precio_venta_usd'],
-      ),
-      precioCup: _precioPositivoOpcional(
-        json['precio_cup'] ?? json['precio_lista_cup'],
-      ),
+      precioGeneralUsd: usdGeneral,
+      precioCup: usaLista
+          ? cupLista
+          : _precioPositivoOpcional(
+              json['precio_cup'] ?? json['precio_lista_cup'],
+            ),
       origenPrecio: json['origen_precio']?.toString(),
       idLista: _enteroDesdeJson(json['id_lista']),
       tasaLista: _precioPositivoOpcional(json['tasa_lista']),

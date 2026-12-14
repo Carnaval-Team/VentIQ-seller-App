@@ -29,7 +29,25 @@ externa para permitir difusión de productos por WhatsApp.
 | `status.ts` | Mapeo de los estados del cable de OpenWA → los 6 canónicos de la tabla |
 | `session_recovery.ts` | Escalera de recuperación: planificador puro (`planRecovery`) + ejecutor (`runRecovery`) |
 | `session_store.ts` | Persistencia del estado de sesión, tolerante a que la migración de columnas no esté aplicada |
+| `wapi_caption.ts` | Formato PURO del caption y del resumen (precio, promo, cantidad mixta, semáforo) + mapeo de la fila de `fn_wapi_catalogo_tienda`. Sin Deno: se prueba con Node |
 | `auth.ts` / `cors.ts` / `invoke.ts` | Auth (JWT + service_role), CORS y encadenado entre funciones |
+
+## Catálogo por almacén / ubicación
+
+`wapi-send-products` resuelve nombre, precio vigente, promoción y cantidad con
+`fn_wapi_catalogo_tienda(tienda, almacén, ubicación, ids…)` — la misma RPC que
+usa el selector del admin, para que lo que se ve y lo que se envía sea el mismo
+dato. El alcance viaja en el body (`id_almacen`, `id_ubicacion`), se guarda en
+cada fila de `app_wapi_envio_log` y se propaga a la cadena de chunks.
+
+Si la RPC no existe todavía (`PGRST202`), la función **no se cae**: avisa una
+vez en los logs y usa el camino anterior (precio por histórico de
+`app_dat_precio_venta`, stock sumando `app_dat_inventario_productos`).
+`dry_run.catalogo_fuente` dice cuál se usó (`"rpc"` / `"legacy"`) y
+`dry_run.alcance` con qué alcance. Lo mismo con las columnas del alcance: si
+`app_wapi_programacion.id_almacen`/`id_ubicacion` o las de `app_wapi_envio_log`
+no existen, se reintenta sin ellas y se sigue enviando (alcance = toda la
+tienda) con un warning.
 
 ## Anti-ban / Buenas prácticas
 
@@ -163,6 +181,8 @@ npx supabase db push      # o aplicar a mano en el SQL Editor
 | `20260527_wapi_dispatch_vault.sql` | Secretos del dispatcher en Vault |
 | `20260602_wapi_dispatch_debug.sql` | `fn_wapi_dispatch_debug` / `fn_wapi_force_dispatch` |
 | `20261017_wapi_session_recovery.sql` | Columnas de recuperación + `fn_wapi_session_watchdog` + cron cada 5 min |
+| `20261214_wapi_catalogo_tienda.sql` | `fn_wapi_catalogo_tienda`: precio vigente + promo + cantidad mixta + `total_count`, con alcance almacén/ubicación |
+| `20261214_wapi_alcance_difusion.sql` | `id_almacen`/`id_ubicacion` en `app_wapi_programacion` y `app_wapi_envio_log` |
 | `sql/wapi_cleanup.sql` | `fn_wapi_backlog_report` / `fn_wapi_purge_envio_log` / `fn_wapi_purge_infra_logs` |
 
 ## GUCs Postgres (para el cron)
@@ -198,6 +218,8 @@ tolerante a migraciones) se prueban sin Deno ni red:
 
 ```bash
 node --experimental-strip-types ventiq_admin_app/scripts/tests/wapi_shared.test.mjs
+node --experimental-strip-types \
+  ventiq_admin_app/supabase/functions/_shared/wapi_caption_test.mjs
 ```
 
 ## Mantenimiento de la bitácora

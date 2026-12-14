@@ -4,6 +4,7 @@ import '../config/app_colors.dart';
 import '../models/wapi_destinatario.dart';
 import '../models/wapi_programacion.dart';
 import '../models/wapi_session.dart';
+import '../services/wapi_catalogo_service.dart';
 import '../services/wapi_notification_service.dart';
 import '../utils/timezone_helper.dart';
 import '../widgets/wapi_destinatario_picker.dart';
@@ -31,6 +32,7 @@ class WapiScheduleConfigScreen extends StatefulWidget {
 
 class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
   final _service = WapiNotificationService.instance;
+  final _catalogo = WapiCatalogoService();
 
   WapiSession? _sesion;
   TimeOfDay _hora = const TimeOfDay(hour: 10, minute: 0);
@@ -39,6 +41,15 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
   int _delayMax = 10;
 
   Set<int> _productIds = {};
+
+  /// Alcance de la difusión (D1/D5): `null` en ambos = toda la tienda.
+  int? _idAlmacen;
+  int? _idUbicacion;
+
+  /// Descripción legible del alcance ("Toda la tienda", "Almacén X › Zona Y").
+  /// Los ids se resuelven a nombres de forma best-effort: si la lectura falla,
+  /// se muestran los ids y el guardado no depende de esto.
+  String _alcanceTexto = 'Toda la tienda';
 
   /// Preferencia "enviar sólo productos con stock disponible". Se persiste en
   /// `app_wapi_programacion.solo_disponibles`: el cron re-filtra con el stock
@@ -75,6 +86,8 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
       _delayMax = widget.existente!.delayMaxSeconds;
       _productIds = widget.existente!.productIds.toSet();
       _soloDisponibles = widget.existente!.soloDisponibles;
+      _idAlmacen = widget.existente!.idAlmacen;
+      _idUbicacion = widget.existente!.idUbicacion;
       // Respetamos la zona ya guardada: si el usuario la corrigió, no la
       // pisamos con la del dispositivo al reeditar.
       _tzSeleccionada = widget.existente!.timezone;
@@ -87,6 +100,26 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
       _sesion = widget.sesiones.first;
     }
     _resolveTimezone();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _resolverAlcance());
+  }
+
+  /// Traduce el alcance guardado a nombres para la tarjeta "Productos".
+  Future<void> _resolverAlcance() async {
+    final idAlmacen = _idAlmacen;
+    final idUbicacion = _idUbicacion;
+    if (idAlmacen == null) {
+      _alcanceTexto = 'Toda la tienda';
+      return;
+    }
+    final texto = await _catalogo.describirAlcance(
+      idTienda: widget.idTienda,
+      idAlmacen: idAlmacen,
+      idUbicacion: idUbicacion,
+    );
+    if (!mounted || idAlmacen != _idAlmacen || idUbicacion != _idUbicacion) {
+      return;
+    }
+    setState(() => _alcanceTexto = texto);
   }
 
   Future<void> _resolveTimezone() async {
@@ -142,6 +175,8 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
           mode: WapiProductSelectorMode.schedule,
           initialSelected: _productIds,
           initialSoloDisponibles: _soloDisponibles,
+          initialIdAlmacen: _idAlmacen,
+          initialIdUbicacion: _idUbicacion,
         ),
       ),
     );
@@ -149,7 +184,10 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
       setState(() {
         _productIds = sel.ids.toSet();
         _soloDisponibles = sel.soloDisponibles;
+        _idAlmacen = sel.idAlmacen;
+        _idUbicacion = sel.idUbicacion;
       });
+      await _resolverAlcance();
     }
   }
 
@@ -201,26 +239,31 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
         delayMinSeconds: _delayMin,
         delayMaxSeconds: _delayMax,
         soloDisponibles: _soloDisponibles,
+        idAlmacen: _idAlmacen,
+        idUbicacion: _idUbicacion,
         timezone: tz,
         idExistente: widget.existente?.id,
       );
       if (!mounted) return;
-      // Guardamos el messenger antes del pop: si el backend aún no tiene la
-      // columna, el aviso debe sobrevivir al cierre de la pantalla y ser NO
-      // bloqueante (la programación se ha guardado igual, sin el filtro).
+      // Guardamos el messenger antes del pop: si el backend aún no tiene las
+      // columnas, el aviso debe sobrevivir al cierre de la pantalla y ser NO
+      // bloqueante (la programación se ha guardado igual, sin ese campo).
       final messenger = ScaffoldMessenger.of(context);
-      final filtroNoSoportado =
-          _soloDisponibles && !_service.soloDisponiblesSoportado;
-      messenger.showSnackBar(filtroNoSoportado
+      final avisos = <String>[
+        if (_soloDisponibles && !_service.soloDisponiblesSoportado)
+          WapiNotificationService.avisoSoloDisponiblesNoSoportado,
+        if (_idAlmacen != null && !_service.alcanceSoportado)
+          WapiNotificationService.avisoAlcanceNoSoportado,
+      ];
+      messenger.showSnackBar(avisos.isEmpty
           ? const SnackBar(
-              backgroundColor: AppColors.warning,
-              duration: Duration(seconds: 7),
-              content: Text(
-                  WapiNotificationService.avisoSoloDisponiblesNoSoportado),
-            )
-          : const SnackBar(
               backgroundColor: AppColors.success,
               content: Text('Programación guardada'),
+            )
+          : SnackBar(
+              backgroundColor: AppColors.warning,
+              duration: const Duration(seconds: 7),
+              content: Text(avisos.join('\n')),
             ));
       Navigator.of(context).pop();
     } catch (e) {
@@ -379,6 +422,37 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
                     const Divider(height: 20),
                     Row(
                       children: [
+                        const Icon(Icons.place_outlined,
+                            size: 16, color: AppColors.primary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Alcance: $_alcanceTexto',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    const Text(
+                      'El almacén/ubicación se elige dentro del selector de '
+                      'productos. Cambiarlo allí limpia la selección, porque '
+                      'los ids pertenecen al alcance anterior.',
+                      style: TextStyle(fontSize: 11, color: AppColors.textLight),
+                    ),
+                    if (!_service.alcanceSoportado && _idAlmacen != null) ...[
+                      const SizedBox(height: 6),
+                      const _AvisoNoSoportado(
+                        mensaje: WapiNotificationService.avisoAlcanceNoSoportado,
+                      ),
+                    ],
+                    const Divider(height: 20),
+                    Row(
+                      children: [
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -420,7 +494,10 @@ class _WapiScheduleConfigScreenState extends State<WapiScheduleConfigScreen> {
                               ),
                               if (!_service.soloDisponiblesSoportado) ...[
                                 const SizedBox(height: 6),
-                                const _AvisoNoSoportado(),
+                                const _AvisoNoSoportado(
+                                  mensaje: WapiNotificationService
+                                      .avisoSoloDisponiblesNoSoportado,
+                                ),
                               ],
                             ],
                           ),
@@ -659,7 +736,8 @@ class _TimezoneNotice extends StatelessWidget {
 /// `solo_disponibles`, así que el filtro no se puede guardar (el resto de la
 /// programación se guarda con normalidad).
 class _AvisoNoSoportado extends StatelessWidget {
-  const _AvisoNoSoportado();
+  final String mensaje;
+  const _AvisoNoSoportado({required this.mensaje});
 
   @override
   Widget build(BuildContext context) {
@@ -677,7 +755,7 @@ class _AvisoNoSoportado extends StatelessWidget {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              WapiNotificationService.avisoSoloDisponiblesNoSoportado,
+              mensaje,
               style: const TextStyle(
                 fontSize: 11.5,
                 color: AppColors.textPrimary,

@@ -29,14 +29,72 @@ sesión; no se recalculan ventas, pagos, costos ni liquidaciones; no se implemen
 
 | Phase | Status |
 |---|---|
-| 1. RPC + columnas de alcance (SQL, newa) | not started |
-| 2. Edge functions (`wapi-send-products`, `wapi-cron-dispatch`) | not started |
-| 3. Admin Flutter (selector, modelos, programación) | not started |
+| 1. RPC + columnas de alcance (SQL, newa) | done |
+| 2. Edge functions (`wapi-send-products`, `wapi-cron-dispatch`) | done (código + tests; dry-run real pendiente de despliegue) |
+| 3. Admin Flutter (selector, modelos, programación) | done (analyze + tests; prueba visual pendiente) |
 | 4. Unificar avisos de agotado con la misma RPC (opcional) | not started |
 
-Current phase: 1 · Recommended next: 1
+Current phase: 2/3 verificación · Recommended next: pase a main (§ Pase a main) o fase 4
 > Executing agent: update this table at the end of your run and note any
 > deviation from the plan in one line each, below this block.
+
+## Estado de ejecución (2026-12-14)
+
+- **Fase 1 — hecha y aplicada en newa.** Las dos migraciones están aplicadas;
+  `verificar_catalogo_tienda.sql` da **15/15 OK, 0 FALLA** y los fixtures con
+  `ROLLBACK` **7/7**. Paridad medida: precio **0/134** discrepancias contra
+  `app_v_precio_venta_base_vigente`; stock **0/134** contra
+  `fn_stock_saldos_presentacion`; `total_count` = 134; `solo_disponibles` = 62
+  filas y 0 con `tiene_stock=false`; guard 42501 con usuario de otra tienda;
+  alcance ajeno 22023.
+- **Rendimiento.** La primera versión calculaba precio/promo/stock/presentación
+  sobre TODO el catálogo filtrado antes del `LIMIT`; se reestructuró en
+  `prods → filtrados (filtros + total_count) → pagina → SELECT final`. En newa
+  (tienda 42, página 20) el LATERAL de stock bajó de `loops=134` a `loops=20`,
+  y la llamada de ~27 ms a **~22 ms en frío / mediana 7,9 ms en régimen**.
+- **Fase 2 — código hecho y probado sin red.** `wapi_caption.ts` +
+  `wapi_caption_test.mjs`: **34/34**. La RPC se validó contra newa con filas
+  reales. **No desplegado** (no hay Supabase CLI ni Deno en la máquina); el
+  dry-run real, el troceo con alcance y la reanudación quedan como puerta
+  manual en `DEPLOY_CATALOGO_ALMACEN.md`. newa tiene 0 sesiones WAPI, así que
+  el dry-run ni siquiera tendría sesión hasta sembrar un fixture.
+- **Fase 3 — código hecho.** `analyze_files` sobre los archivos de la fase:
+  **No errors**. Tests vía runner MCP: **+51 All tests passed**
+  (`wapi_product_selector_paginacion_test`, `wapi_catalogo_service_test`,
+  `wapi_envio_tanda_card_test`, `no_mock_data_contract_test`,
+  `app_compile_test`). `flutter test` por pwsh no arranca en esta sesión por el
+  lockfile del SDK fuera del workspace (bloqueo de entorno, no de código);
+  queda pendiente la prueba visual/manual en newa.
+
+### Desviaciones aceptadas en la ejecución
+
+- **D-1 ·** El modo `p_ids` también exige `deleted_at IS NULL`: no se anuncia un
+  producto borrado. No filtra `es_vendible` ni imagen (eso lo decide el
+  llamador), como pedía el plan.
+- **D-2 ·** `promo_requiere_medio_pago` pliega
+  `requiere_medio_pago OR id_medio_pago_requerido IS NOT NULL`; es la conjunción
+  exacta que exige `promo_incondicional`.
+- **D-3 ·** `promo_precio_*` se calcula para cualquier promo de descuento
+  (también condicionada); quien decide aplicarlo es `promo_incondicional`. El
+  mensaje nunca aplica una promo condicionada.
+- **D-4 ·** `stock_desglose` incluye además `sku_codigo` (clave que ya usan los
+  helpers vivos de stock).
+- **D-5 ·** `p_offset` se sanea a `>= 0` (un offset negativo rompe PostgreSQL).
+- **D-6 ·** Las fixtures de "Agotado" fuerzan `cantidad_final = 0` con
+  `session_replication_role = replica` para no disparar los triggers de aviso
+  de agotado; todo dentro del `ROLLBACK`.
+- **D-7 ·** La edge function manda **los 10 argumentos** de la RPC (los
+  defaults explícitos), para que PostgREST no confunda "default omitido" con
+  "función inexistente" y apague el catálogo nuevo en silencio.
+- **D-8 ·** El mapeo fila→`ProdInfo` vive en `_shared/wapi_caption.ts`
+  (`mapearCatalogoRpc`), no en `index.ts`, para que el contrato de columnas
+  esté cubierto por los tests de Node.
+- **D-9 ·** Productos con `deleted_at` ya no se anuncian: la RPC los omite en
+  modo ids y el envío los descarta con `PRODUCTO_NO_ENCONTRADO`. Antes se
+  enviaban.
+- **D-10 ·** `saveProgramacion` reintenta el guardado quitando columnas
+  ausentes de una en una (`solo_disponibles`, luego `id_almacen`/
+  `id_ubicacion`), igual que el patrón previo.
 
 ## Decisions & context
 
@@ -390,6 +448,9 @@ la cantidad del alcance de tienda; sin la RPC, sigue funcionando.
   `search_path` fijo. S5/S8 del plan hermano siguen pendientes y fuera de alcance.
 
 ## Pase a main
+
+Receta completa (archivos, orden, comandos, verificación y puertas manuales):
+`docs/planes/notificacion-clientes/DEPLOY_CATALOGO_ALMACEN.md`.
 
 Orden (todo aditivo; si algo falla, se detiene y se reporta):
 

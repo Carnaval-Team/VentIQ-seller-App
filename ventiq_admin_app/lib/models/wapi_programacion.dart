@@ -22,6 +22,15 @@ class WapiProgramacion {
   /// tal cual lo que eligió el usuario, aunque alguno se haya agotado.
   final bool soloDisponibles;
 
+  /// Alcance de la difusión (D1/D5): `null` en ambos = toda la tienda.
+  ///
+  /// Los ids se persisten junto a la programación para que el cron resuelva el
+  /// catálogo con el mismo alcance aunque la app se haya reiniciado. Tolerante
+  /// a backends donde las columnas aún no existen (migración pendiente): en ese
+  /// caso llegan `null` y la difusión vuelve a toda la tienda.
+  final int? idAlmacen;
+  final int? idUbicacion;
+
   WapiProgramacion({
     required this.id,
     required this.idTienda,
@@ -37,6 +46,8 @@ class WapiProgramacion {
     this.productIds = const [],
     this.destinatarioIds = const [],
     this.soloDisponibles = false,
+    this.idAlmacen,
+    this.idUbicacion,
   });
 
   factory WapiProgramacion.fromJson(
@@ -72,6 +83,8 @@ class WapiProgramacion {
       destinatarioIds: destinatarioIds ?? const [],
       // Tolerante a backends viejos donde la columna aún no existe.
       soloDisponibles: (j['solo_disponibles'] as bool?) ?? false,
+      idAlmacen: (j['id_almacen'] as num?)?.toInt(),
+      idUbicacion: (j['id_ubicacion'] as num?)?.toInt(),
     );
   }
 
@@ -94,5 +107,9 @@ class WapiProgramacion {
         'delay_min_seconds': delayMinSeconds,
         'delay_max_seconds': delayMaxSeconds,
         'solo_disponibles': soloDisponibles,
+        // `null` es un valor válido: "toda la tienda". Se manda siempre para
+        // poder volver a ampliar el alcance de una programación ya acotada.
+        'id_almacen': idAlmacen,
+        'id_ubicacion': idUbicacion,
       };
 }
