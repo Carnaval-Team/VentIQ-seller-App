@@ -8,6 +8,7 @@ import '../../services/fondo_inversion_service.dart';
 import '../../services/pendientes_service.dart';
 import '../../services/reportes_service.dart';
 import '../../utils/navigation_guard.dart';
+import '../../widgets/motion/motion.dart';
 import '../inventory_reception_screen.dart';
 import 'resumen_calculos.dart';
 import 'resumen_graficos.dart';
@@ -42,7 +43,17 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
   final _pendientes = PendientesService();
   final _fondo = FondoInversionService();
 
+  /// Secciones que participan de la entrada escalonada: cuatro KPI y cuatro
+  /// bloques (los tres gráficos y los pendientes).
+  static const int _seccionesReveladas = 8;
+
   bool _cargando = true;
+
+  /// `true` desde que llegaron los datos por primera vez. La entrada escalonada
+  /// se monta con ellos, y a partir de ahí no se vuelve a montar: un refresco
+  /// (o un cambio de tienda) recarga cifras sin reanimar el resumen entero.
+  bool _revelado = false;
+
   Map<String, dynamic>? _caja;
   Map<String, dynamic>? _comprasPorEstado;
   Map<String, dynamic>? _movimientos;
@@ -156,6 +167,9 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
         ..clear()
         ..addAll(errores);
       _cargando = false;
+      // Aquí, y no en `build`: la bandera marca que el resumen ya tiene datos y
+      // que la entrada puede montarse. Se queda encendida para siempre.
+      _revelado = true;
       _actualizado = DateTime.now();
     });
   }
@@ -195,19 +209,21 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1800),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _header(compact),
-                    SizedBox(height: compact ? 12 : 16),
-                    _accionesRapidas(compact),
-                    SizedBox(height: compact ? 14 : 18),
-                    _kpis(compact),
-                    SizedBox(height: compact ? 14 : 18),
-                    _graficos(compact),
-                    SizedBox(height: compact ? 14 : 18),
-                    _bloquePendientes(compact),
-                  ],
+                child: _conEntrada(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _header(compact),
+                      SizedBox(height: compact ? 12 : 16),
+                      _accionesRapidas(compact),
+                      SizedBox(height: compact ? 14 : 18),
+                      _kpis(compact),
+                      SizedBox(height: compact ? 14 : 18),
+                      _graficos(compact),
+                      SizedBox(height: compact ? 14 : 18),
+                      _bloquePendientes(compact),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -215,6 +231,17 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
         );
       },
     );
+  }
+
+  /// Monta la entrada escalonada la primera vez que hay datos.
+  ///
+  /// Antes de eso devuelve el contenido tal cual: los estados de «Cargando…» no
+  /// se revelan, porque todavía no hay nada que enseñar. Una recarga posterior
+  /// encuentra `_revelado` en `true`, el `RevealGroup` ya está montado y su
+  /// `AnimationController` no vuelve a arrancar.
+  Widget _conEntrada(Widget contenido) {
+    if (!_revelado) return contenido;
+    return RevealGroup(count: _seccionesReveladas, child: contenido);
   }
 
   // ── Cabecera ────────────────────────────────────────────────────────────
@@ -392,6 +419,9 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       ResumenKpiCard(
         label: 'Disponible del fondo',
         value: valorDisponible,
+        // Solo cuenta cuando hay una única moneda: «2 monedas» no es una cifra.
+        valor: disponible.length == 1 ? disponible.first.valor : null,
+        formato: disponible.length == 1 ? cifraMoneda : null,
         valorMoneda: monedaDisponible,
         subtitle: subtitleDisponible.isEmpty ? null : subtitleDisponible,
         icon: Icons.savings_outlined,
@@ -406,6 +436,11 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
         value: comprasAbiertas == null
             ? kSinDato
             : '$comprasAbiertas ${comprasAbiertas == 1 ? 'compra' : 'compras'}',
+        valor: comprasAbiertas?.toDouble(),
+        formato: comprasAbiertas == null
+            ? null
+            : (v) =>
+                  '${v.round()} ${comprasAbiertas == 1 ? 'compra' : 'compras'}',
         subtitle: subtitlePendiente,
         icon: Icons.hourglass_bottom,
         accent: AppColors.warning,
@@ -418,6 +453,8 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       ResumenKpiCard(
         label: 'Facturas por recibir',
         value: _facturas == null ? kSinDato : '${facturas.sinRecibir}',
+        valor: _facturas == null ? null : facturas.sinRecibir.toDouble(),
+        formato: _facturas == null ? null : (v) => '${v.round()}',
         subtitle: _facturas == null || facturas.vacio
             ? (_facturas == null ? null : 'Sin facturas en el período')
             : '${facturas.parciales} parciales · ${facturas.completas} '
@@ -433,6 +470,8 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       ResumenKpiCard(
         label: 'Ganancia del período',
         value: ganancia.vacio ? kSinDato : cifraMoneda(ganancia.cup),
+        valor: ganancia.vacio ? null : ganancia.cup,
+        formato: ganancia.vacio ? null : cifraMoneda,
         valorMoneda: ganancia.vacio ? null : 'CUP',
         subtitle: ganancia.vacio
             ? (errorLiquidaciones == null
@@ -458,7 +497,8 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           spacing: gap,
           runSpacing: gap,
           children: [
-            for (final card in cards) SizedBox(width: ancho, child: card),
+            for (var i = 0; i < cards.length; i++)
+              SizedBox(width: ancho, child: Reveal(index: i, child: cards[i])),
           ],
         );
       },
@@ -507,6 +547,9 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           ? 'Por estado de compra'
           : 'Por estado de compra · $monedaEstados',
       compact: compact,
+      // 4..7: después de los cuatro KPI. El tope de `MotionTokens.staggerCap`
+      // hace que las tres últimas secciones entren casi a la vez.
+      revealIndex: 4,
       child: _errores['compras'] != null
           ? ResumenEstado(
               texto: _errores['compras']!,
@@ -526,6 +569,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           ? 'Saldos del fondo'
           : 'Saldos del fondo · $monedaSaldo',
       compact: compact,
+      revealIndex: 5,
       child: _errores['caja'] != null
           ? ResumenEstado(texto: _errores['caja']!, onReintentar: _cargar)
           : _cargando && _caja == null
@@ -544,6 +588,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           : 'Entradas ${cifraMoneda(totalFlujo.entradas)} · '
                 'salidas ${cifraMoneda(totalFlujo.salidas)} · $monedaFlujo',
       compact: compact,
+      revealIndex: 6,
       child: _errores['movimientos'] != null
           ? ResumenEstado(
               texto: _errores['movimientos']!,
@@ -608,6 +653,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       titulo: 'Pendientes más antiguos',
       subtitulo: 'Lo pedido que lleva más días sin movimiento',
       compact: compact,
+      revealIndex: 7,
       accion: _panel == null || filas.isEmpty
           ? null
           : TextButton(

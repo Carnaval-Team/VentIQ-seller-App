@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
 import '../config/app_colors.dart';
+import '../widgets/motion/motion.dart';
 import '../services/auth_service.dart';
 import '../services/drawer_menu_service.dart';
 import '../services/user_preferences_service.dart';
@@ -32,6 +35,11 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _rememberMe = false;
   String? _errorMessage;
+
+  /// Identidad del mensaje de error visible. Cambia solo cuando llega un
+  /// mensaje **distinto**, y es lo que dispara la sacudida del banner: repetir
+  /// el mismo aviso en cada rebuild no lo vuelve a mover.
+  int _golpeError = 0;
 
   @override
   void initState() {
@@ -144,7 +152,7 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               // Panel de marca: solo en pantallas anchas. Es lo que hace que el
               // login parezca un producto y no un formulario suelto.
-              Expanded(flex: 5, child: _panelMarca()),
+              Expanded(flex: 5, child: EntradaMarca(child: _panelMarca())),
               Expanded(
                 flex: 4,
                 child: Center(
@@ -249,6 +257,19 @@ class _LoginScreenState extends State<LoginScreen> {
           Image.asset(
             'assets/images/login_bg.jpg',
             fit: BoxFit.cover,
+            // La foto entra con un fade cuando termina de decodificarse, no de
+            // golpe a mitad de la entrada del texto. `AnimatedOpacity` conserva
+            // su estado entre los rebuilds del `frameBuilder`, así que la
+            // opacidad va de 0 a 1 una sola vez.
+            frameBuilder: (context, hijo, frame, sincrona) {
+              if (sincrona || prefersReducedMotion(context)) return hijo;
+              return AnimatedOpacity(
+                opacity: frame == null ? 0 : 1,
+                duration: MotionTokens.image,
+                curve: MotionCurves.enter,
+                child: hijo,
+              );
+            },
             // La foto es secundaria: si el asset falta, el panel sigue siendo
             // azul y el texto se lee igual.
             errorBuilder: (_, __, ___) => const SizedBox.shrink(),
@@ -362,227 +383,241 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _formulario({required bool compacto}) {
     return Form(
       key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // En la tarjeta móvil el título ya va fuera, encima del formulario.
-          if (!compacto) ...[
-            const Text(
-              'Iniciar sesión',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Usa el correo con el que registraste tu tienda.',
-              style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 28),
+      child: RevealGroup(
+        // Tres grupos: qué es esta pantalla, lo que se rellena y lo que se
+        // pulsa. Es la unidad en la que se lee un formulario.
+        count: 3,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Reveal(index: 0, child: _grupoTitulo(compacto)),
+            Reveal(index: 1, child: _grupoCampos()),
+            Reveal(index: 2, child: _grupoAcciones()),
           ],
+        ),
+      ),
+    );
+  }
 
-          const Text(
-            'Email',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
+  /// Grupo 0: qué es esta pantalla.
+  ///
+  /// En la tarjeta móvil el título ya va fuera del formulario; el grupo se
+  /// queda vacío en vez de duplicarlo.
+  Widget _grupoTitulo(bool compacto) {
+    if (compacto) return const SizedBox.shrink();
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Iniciar sesión',
+          style: TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.5,
+            color: AppColors.textPrimary,
           ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _emailController,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            style: const TextStyle(fontSize: 14.5),
-            decoration: _decoracionCampo(
-              icono: Icons.alternate_email,
-              pista: 'tu@correo.com',
-            ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Ingresa tu email';
-              }
-              if (!RegExp(
-                r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-              ).hasMatch(value.trim())) {
-                return 'Ingresa un email válido';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 18),
+        ),
+        SizedBox(height: 6),
+        Text(
+          'Usa el correo con el que registraste tu tienda.',
+          style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+        ),
+        SizedBox(height: 28),
+      ],
+    );
+  }
 
-          const Text(
-            'Contraseña',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
+  /// Grupo 1: lo que se rellena.
+  Widget _grupoCampos() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Email',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
           ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _passwordController,
-            obscureText: _obscurePassword,
-            textInputAction: TextInputAction.done,
-            style: const TextStyle(fontSize: 14.5),
-            decoration: _decoracionCampo(
-              icono: Icons.lock_outline,
-              pista: '••••••••',
-              sufijo: IconButton(
-                icon: Icon(
+        ),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: _emailController,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          style: const TextStyle(fontSize: 14.5),
+          decoration: _decoracionCampo(
+            icono: Icons.alternate_email,
+            pista: 'tu@correo.com',
+          ),
+          validator: (value) {
+            if (value == null || value.trim().isEmpty) {
+              return 'Ingresa tu email';
+            }
+            if (!RegExp(
+              r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+            ).hasMatch(value.trim())) {
+              return 'Ingresa un email válido';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 18),
+
+        const Text(
+          'Contraseña',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: _passwordController,
+          obscureText: _obscurePassword,
+          textInputAction: TextInputAction.done,
+          style: const TextStyle(fontSize: 14.5),
+          decoration: _decoracionCampo(
+            icono: Icons.lock_outline,
+            pista: '••••••••',
+            sufijo: IconButton(
+              // El ojo cambia con un crossfade escalado: sin él, el icono
+              // saltaba de glifo entre dos estados que se leen juntos.
+              icon: AnimatedSwitcher(
+                duration: _movimiento(context, MotionTokens.press),
+                transitionBuilder: (hijo, animacion) =>
+                    ScaleTransition(scale: animacion, child: hijo),
+                child: Icon(
                   _obscurePassword
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
+                  key: ValueKey(_obscurePassword),
                   size: 19,
                 ),
-                color: AppColors.textSecondary,
-                tooltip: _obscurePassword ? 'Mostrar' : 'Ocultar',
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
               ),
+              color: AppColors.textSecondary,
+              tooltip: _obscurePassword ? 'Mostrar' : 'Ocultar',
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
             ),
-            onFieldSubmitted: (_) => _handleLogin(),
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Ingresa tu contraseña';
-              }
-              if (value.length < 6) {
-                return 'La contraseña debe tener al menos 6 caracteres';
-              }
-              return null;
-            },
           ),
-          const SizedBox(height: 10),
+          onFieldSubmitted: (_) => _handleLogin(),
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'Ingresa tu contraseña';
+            }
+            if (value.length < 6) {
+              return 'La contraseña debe tener al menos 6 caracteres';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 10),
 
-          // En 390 px la fila «Recordarme | ¿Olvidaste?» no cabe: el enlace
-          // baja a su propia línea en pantallas estrechas.
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final recordarme = Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: Checkbox(
-                      value: _rememberMe,
-                      onChanged: (value) =>
-                          setState(() => _rememberMe = value ?? false),
-                      activeColor: AppColors.primary,
-                      side: const BorderSide(
-                        color: AppColors.border,
-                        width: 1.4,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        // En 390 px la fila «Recordarme | ¿Olvidaste?» no cabe: el enlace
+        // baja a su propia línea en pantallas estrechas.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final recordarme = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: Checkbox(
+                    value: _rememberMe,
+                    onChanged: (value) =>
+                        setState(() => _rememberMe = value ?? false),
+                    activeColor: AppColors.primary,
+                    side: const BorderSide(color: AppColors.border, width: 1.4),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(5),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () => setState(() => _rememberMe = !_rememberMe),
-                    child: const Text(
-                      'Recordarme',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              );
-
-              final olvido = TextButton(
-                onPressed: () => _showComingSoonDialog('Recuperar contraseña'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ),
-                child: const Text('¿Olvidaste tu contraseña?'),
-              );
-
-              if (constraints.maxWidth < 340) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [recordarme, olvido],
-                );
-              }
-              return Row(
-                children: [
-                  recordarme,
-                  const Spacer(),
-                  Flexible(child: olvido),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-
-          if (_errorMessage != null) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: AppColors.error.withValues(alpha: 0.25),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.error_outline,
-                    color: AppColors.error,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _errorMessage!,
-                      style: const TextStyle(
-                        color: AppColors.error,
-                        fontSize: 12.5,
-                        height: 1.45,
-                      ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () => setState(() => _rememberMe = !_rememberMe),
+                  child: const Text(
+                    'Recordarme',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
-
-          SizedBox(
-            height: 50,
-            child: FilledButton(
-              onPressed: _isLoading ? null : _handleLogin,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
                 ),
+              ],
+            );
+
+            final olvido = TextButton(
+              onPressed: () => _showComingSoonDialog('Recuperar contraseña'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 textStyle: const TextStyle(
-                  fontSize: 15,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              child: const Text('¿Olvidaste tu contraseña?'),
+            );
+
+            if (constraints.maxWidth < 340) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [recordarme, olvido],
+              );
+            }
+            return Row(
+              children: [
+                recordarme,
+                const Spacer(),
+                Flexible(child: olvido),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        _bannerError(),
+      ],
+    );
+  }
+
+  /// Grupo 2: lo que se pulsa.
+  Widget _grupoAcciones() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 50,
+          child: FilledButton(
+            onPressed: _isLoading ? null : _handleLogin,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            // El ancho no se mueve: el `stretch` del formulario ya fija el del
+            // botón y el `AnimatedSwitcher` apila la etiqueta y el spinner en
+            // el mismo hueco, así que el fondo no salta de tamaño.
+            child: AnimatedSwitcher(
+              duration: _movimiento(context, MotionTokens.press),
+              switchInCurve: MotionCurves.enter,
+              switchOutCurve: MotionCurves.exit,
               child: _isLoading
                   ? const SizedBox(
+                      key: ValueKey('login-spinner'),
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
@@ -590,82 +625,139 @@ class _LoginScreenState extends State<LoginScreen> {
                         strokeWidth: 2,
                       ),
                     )
-                  : const Text('Entrar'),
+                  : const Text('Entrar', key: ValueKey('login-etiqueta')),
             ),
           ),
-          const SizedBox(height: 24),
+        ),
+        const SizedBox(height: 24),
 
-          // Separador con el texto en medio. El texto no se encoge: si la caja
-          // es estrecha (tarjeta móvil), los `Divider` desaparecen en vez de
-          // empujar la fila fuera del ancho. Antes desbordaba 44 px a 390.
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final etiqueta = Text(
-                '¿Todavía no tienes tienda?',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.textSecondary.withValues(alpha: 0.9),
+        // Separador con el texto en medio. El texto no se encoge: si la caja
+        // es estrecha (tarjeta móvil), los `Divider` desaparecen en vez de
+        // empujar la fila fuera del ancho. Antes desbordaba 44 px a 390.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final etiqueta = Text(
+              '¿Todavía no tienes tienda?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.textSecondary.withValues(alpha: 0.9),
+              ),
+            );
+            // 220 px cubre el texto a 11.5 px con holgura.
+            if (constraints.maxWidth < 260) {
+              return Center(child: etiqueta);
+            }
+            return Row(
+              children: [
+                const Expanded(child: Divider(color: AppColors.border)),
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: etiqueta,
+                  ),
                 ),
-              );
-              // 220 px cubre el texto a 11.5 px con holgura.
-              if (constraints.maxWidth < 260) {
-                return Center(child: etiqueta);
-              }
-              return Row(
-                children: [
-                  const Expanded(child: Divider(color: AppColors.border)),
-                  Flexible(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: etiqueta,
+                const Expanded(child: Divider(color: AppColors.border)),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+
+        SizedBox(
+          height: 48,
+          child: OutlinedButton.icon(
+            onPressed: () =>
+                Navigator.pushNamed(context, '/store-registration'),
+            icon: const Icon(Icons.add_business_outlined, size: 18),
+            label: const Text('Crear mi tienda'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              side: BorderSide(
+                color: AppColors.primary.withValues(alpha: 0.45),
+                width: 1.2,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+
+        Center(
+          child: TextButton.icon(
+            onPressed: _showSupportDialog,
+            icon: const Icon(Icons.support_agent, size: 16),
+            label: const Text('Contactar soporte'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.textSecondary,
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontSize: 12.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Banner de error del formulario.
+  ///
+  /// Vive siempre en el árbol: así `AnimatedSize` tiene un tamaño con el que
+  /// animar la entrada (y la salida, si el mensaje se limpia) en vez de
+  /// aparecer de golpe y empujar el botón. La sacudida la pone
+  /// [SacudidaError] y solo cuando llega un mensaje distinto del anterior.
+  Widget _bannerError() {
+    final reducido = prefersReducedMotion(context);
+    return AnimatedSize(
+      duration: reducido ? Duration.zero : MotionTokens.hover,
+      curve: MotionCurves.enter,
+      alignment: Alignment.topCenter,
+      child: AnimatedOpacity(
+        opacity: _errorMessage == null ? 0 : 1,
+        duration: reducido ? Duration.zero : MotionTokens.hover,
+        curve: MotionCurves.enter,
+        child: _errorMessage == null
+            ? const SizedBox(width: double.infinity, height: 0)
+            : SacudidaError(
+                golpe: _golpeError,
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.25),
                     ),
                   ),
-                  const Expanded(child: Divider(color: AppColors.border)),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-
-          SizedBox(
-            height: 48,
-            child: OutlinedButton.icon(
-              onPressed: () =>
-                  Navigator.pushNamed(context, '/store-registration'),
-              icon: const Icon(Icons.add_business_outlined, size: 18),
-              label: const Text('Crear mi tienda'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                side: BorderSide(
-                  color: AppColors.primary.withValues(alpha: 0.45),
-                  width: 1.2,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: AppColors.error,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                            color: AppColors.error,
+                            fontSize: 12.5,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          Center(
-            child: TextButton.icon(
-              onPressed: _showSupportDialog,
-              icon: const Icon(Icons.support_agent, size: 16),
-              label: const Text('Contactar soporte'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.textSecondary,
-                visualDensity: VisualDensity.compact,
-                textStyle: const TextStyle(fontSize: 12.5),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -981,30 +1073,38 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (e) {
       print('❌ Login error: $e');
+      final mensaje = _mensajeDeError(e);
       setState(() {
-        if (e.toString().contains('NO_SUPERVISOR_PRIVILEGES')) {
-          _errorMessage =
-              'Esta es la app de administración. Los vendedores deben usar la app de ventas.';
-        } else if (e.toString().contains('NO_ADMIN_PRIVILEGES')) {
-          _errorMessage =
-              'No tienes permisos de administrador. Solo gerentes, supervisores, auditores y almaceneros pueden acceder.';
-        } else if (e.toString().contains('NO_STORE_ASSIGNED')) {
-          _errorMessage =
-              'Tu usuario no tiene una tienda asignada. Contacta al administrador.';
-        } else if (e.toString().contains('Invalid login credentials')) {
-          _errorMessage =
-              'Credenciales inválidas. Verifica tu email y contraseña.';
-        } else if (e.toString().contains('Email not confirmed')) {
-          _errorMessage = 'Email no confirmado. Revisa tu bandeja de entrada.';
-        } else if (e.toString().contains('Too many requests')) {
-          _errorMessage = 'Demasiados intentos. Intenta de nuevo más tarde.';
-        } else {
-          _errorMessage =
-              'Error de conexión. Verifica tu internet e intenta de nuevo.';
-        }
+        // Un mensaje distinto es un aviso nuevo: incrementa el golpe y el
+        // banner se sacude **una** vez. Repetir el mismo error no lo mueve.
+        if (mensaje != _errorMessage) _golpeError++;
+        _errorMessage = mensaje;
         _isLoading = false;
       });
     }
+  }
+
+  /// Traduce el fallo del login al texto que ve el usuario.
+  String _mensajeDeError(Object e) {
+    if (e.toString().contains('NO_SUPERVISOR_PRIVILEGES')) {
+      return 'Esta es la app de administración. Los vendedores deben usar la app de ventas.';
+    }
+    if (e.toString().contains('NO_ADMIN_PRIVILEGES')) {
+      return 'No tienes permisos de administrador. Solo gerentes, supervisores, auditores y almaceneros pueden acceder.';
+    }
+    if (e.toString().contains('NO_STORE_ASSIGNED')) {
+      return 'Tu usuario no tiene una tienda asignada. Contacta al administrador.';
+    }
+    if (e.toString().contains('Invalid login credentials')) {
+      return 'Credenciales inválidas. Verifica tu email y contraseña.';
+    }
+    if (e.toString().contains('Email not confirmed')) {
+      return 'Email no confirmado. Revisa tu bandeja de entrada.';
+    }
+    if (e.toString().contains('Too many requests')) {
+      return 'Demasiados intentos. Intenta de nuevo más tarde.';
+    }
+    return 'Error de conexión. Verifica tu internet e intenta de nuevo.';
   }
 
   void _showSupportDialog() {
@@ -1348,5 +1448,125 @@ class _LoginScreenState extends State<LoginScreen> {
         Expanded(child: Text(value, style: const TextStyle(fontSize: 13))),
       ],
     );
+  }
+}
+
+/// Duración efectiva de un cambio de estado: cero si el sistema pide reducir
+/// movimiento.
+///
+/// Los implicit de esta pantalla (`AnimatedSwitcher`, `AnimatedSize`,
+/// `AnimatedOpacity`) no pasan por el kit, así que la preferencia se consulta
+/// aquí. Se queda en `Duration.zero` y no en «no montar el widget»: el estado
+/// final es el mismo y no hay que duplicar el árbol.
+Duration _movimiento(BuildContext context, Duration token) =>
+    prefersReducedMotion(context) ? Duration.zero : token;
+
+/// Entrada del panel de marca del login: fade y 12 px desde la izquierda.
+///
+/// No es un `Reveal` porque el panel no forma parte del escalonado del
+/// formulario (arranca a la vez que él, no después) y su recorrido es
+/// horizontal, no la subida de 8 px del kit. Con movimiento reducido pinta el
+/// hijo tal cual, sin un solo `Opacity` intermedio.
+class EntradaMarca extends StatelessWidget {
+  const EntradaMarca({super.key, required this.child});
+
+  final Widget child;
+
+  /// Desplazamiento inicial: 12 px a la izquierda de su sitio.
+  static const Offset _desde = Offset(-12, 0);
+
+  @override
+  Widget build(BuildContext context) {
+    if (prefersReducedMotion(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: MotionTokens.brand,
+      curve: MotionCurves.enter,
+      child: child,
+      // `Opacity` + `Transform`: ninguno toca el layout del panel vecino.
+      builder: (context, t, hijo) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: _desde * (1 - t), child: hijo),
+      ),
+    );
+  }
+}
+
+/// Saca el hijo de su sitio **una** vez cada vez que cambia [golpe].
+///
+/// Es lo que usa el banner de error del login: repetir el mismo mensaje en cada
+/// rebuild no debe moverlo. Cuatro ciclos de 6 px, `MotionTokens.shake`, y
+/// termina exactamente donde empezó. Con movimiento reducido se queda quieto.
+class SacudidaError extends StatefulWidget {
+  const SacudidaError({super.key, required this.golpe, required this.child});
+
+  /// Identidad del aviso. Un valor distinto del anterior dispara una sacudida;
+  /// el mismo valor reconstruido, ninguna.
+  final int golpe;
+
+  final Widget child;
+
+  @override
+  State<SacudidaError> createState() => _SacudidaErrorState();
+}
+
+class _SacudidaErrorState extends State<SacudidaError>
+    with SingleTickerProviderStateMixin {
+  /// Amplitud del vaivén y número de ciclos completos.
+  static const double _amplitud = 6;
+  static const int _ciclos = 4;
+
+  late final AnimationController _controlador;
+  bool _reducido = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controlador = AnimationController(
+      vsync: this,
+      duration: MotionTokens.shake,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // `MediaQuery` no está disponible en `initState` y esto se consulta al
+    // decidir si un golpe nuevo arranca; con la preferencia activa no arranca.
+    _reducido = prefersReducedMotion(context);
+  }
+
+  @override
+  void didUpdateWidget(SacudidaError oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.golpe != widget.golpe && !_reducido) {
+      _controlador.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controlador.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_reducido) return widget.child;
+    return AnimatedBuilder(
+      animation: _controlador,
+      child: widget.child,
+      builder: (context, hijo) => Transform.translate(
+        offset: Offset(_desplazamiento(), 0),
+        child: hijo,
+      ),
+    );
+  }
+
+  /// Un seno de `_ciclos` vueltas: empieza en 0, cruza a los dos lados y
+  /// aterriza en 0. Nada de irse a la deriva al terminar.
+  double _desplazamiento() {
+    if (!_controlador.isAnimating) return 0;
+    return _amplitud * math.sin(_ciclos * 2 * math.pi * _controlador.value);
   }
 }

@@ -84,6 +84,7 @@ import 'screens/depositos_bancarios/monedas_depositos_screen.dart';
 import 'screens/depositos_bancarios/bancos_screen.dart';
 import 'screens/depositos_bancarios/tipos_extraccion_screen.dart';
 import 'utils/app_route_observer.dart';
+import 'widgets/motion/motion.dart';
 import 'widgets_home/widget_background_scheduler.dart';
 import 'widgets/ai_assistant_overlay.dart';
 
@@ -130,6 +131,16 @@ class MyApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: AppColors.primary),
         useMaterial3: true,
+        // Una sola transición de ruta para toda la app. Android e iOS conservan
+        // las suyas (predictive back / Cupertino); escritorio era donde no había
+        // ninguna y cada plataforma se sentía como un producto distinto.
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: <TargetPlatform, PageTransitionsBuilder>{
+            TargetPlatform.windows: _RutaCortaPageTransitionsBuilder(),
+            TargetPlatform.macOS: _RutaCortaPageTransitionsBuilder(),
+            TargetPlatform.linux: _RutaCortaPageTransitionsBuilder(),
+          },
+        ),
         appBarTheme: AppBarTheme(
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
@@ -355,4 +366,19 @@ class PlatformAwareDashboardScreen extends StatelessWidget {
       return const DashboardScreen();
     }
   }
+}
+
+/// Transición de ruta del admin: la de Android U que ya trae el SDK
+/// (`FadeForwardsPageTransitionsBuilder`) con la duración corta del kit.
+///
+/// Se hereda en vez de escribirse a mano porque el SDK ya resuelve el cruce de
+/// opacidad y el desplazamiento de la página saliente; lo único que sobra es su
+/// `transitionDuration`, fijo en 450 ms, que aquí baja a [MotionTokens.page].
+/// `reverseTransitionDuration` la hereda, así que entrar y salir duran lo mismo.
+class _RutaCortaPageTransitionsBuilder
+    extends FadeForwardsPageTransitionsBuilder {
+  const _RutaCortaPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => MotionTokens.page;
 }

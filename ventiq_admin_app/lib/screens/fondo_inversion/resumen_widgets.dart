@@ -1,9 +1,11 @@
+import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 
 import '../../config/app_colors.dart';
 import '../../models/pendientes.dart';
+import '../../widgets/motion/motion.dart';
 import 'resumen_calculos.dart';
 
 /// Cifra monetaria del resumen: `1,234.50` con separador de miles.
@@ -22,6 +24,9 @@ String cifraMoneda(double valor) {
 
 /// Tarjeta de KPI del resumen.
 ///
+/// La caja, el hover y el press los pone `AnimatedSurface`; el ripple lo añade
+/// esta tarjeta por dentro (con `InkWell`) cuando tiene `onTap`.
+///
 /// El acento es un [Container] hijo y no un `Border` asimétrico: un borde no
 /// uniforme con `borderRadius` revienta el `BoxDecoration` en runtime.
 class ResumenKpiCard extends StatelessWidget {
@@ -38,9 +43,15 @@ class ResumenKpiCard extends StatelessWidget {
     this.onReintentar,
     this.onTap,
     this.compact = false,
+    this.valor,
+    this.formato,
   });
 
   final String label;
+
+  /// Cifra ya formateada. Es lo que se pinta cuando la tarjeta no recibe
+  /// [valor]/[formato] (textos como «3 monedas» o el marcador de sin dato, que
+  /// no tienen un número que contar).
   final String value;
   final IconData icon;
   final Color accent;
@@ -54,87 +65,88 @@ class ResumenKpiCard extends StatelessWidget {
   final VoidCallback? onTap;
   final bool compact;
 
+  /// Destino del contador `CountUp`. Cuando viene junto a [formato], la cifra
+  /// cuenta desde cero en vez de aparecer de golpe; [value] queda como el
+  /// texto de respaldo.
+  final double? valor;
+
+  /// Cómo se pinta cada frame del contador. Debe producir el mismo texto que
+  /// [value] en el frame final.
+  final String Function(double valor)? formato;
+
+  bool get _cuenta => valor != null && formato != null;
+
   @override
   Widget build(BuildContext context) {
-    final contenido = Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x141F2937),
-            blurRadius: 6,
-            offset: Offset(0, 2),
+    final cuerpo = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(height: 3, color: accent),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            compact ? 14 : 18,
+            compact ? 12 : 16,
+            compact ? 12 : 16,
+            compact ? 12 : 16,
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(height: 3, color: accent),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              compact ? 14 : 18,
-              compact ? 12 : 16,
-              compact ? 12 : 16,
-              compact ? 12 : 16,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        label.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.5,
-                          color: AppColors.textSecondary,
-                        ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.5,
+                        color: AppColors.textSecondary,
                       ),
                     ),
-                    Icon(icon, size: compact ? 14 : 16, color: accent),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _valor(compact),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.textSecondary,
-                      height: 1.25,
-                    ),
                   ),
+                  Icon(icon, size: compact ? 14 : 16, color: accent),
                 ],
+              ),
+              const SizedBox(height: 8),
+              _valor(compact),
+              if (subtitle != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  subtitle!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textSecondary,
+                    height: 1.25,
+                  ),
+                ),
               ],
-            ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
 
-    if (onTap == null) return contenido;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: contenido,
-      ),
+    return AnimatedSurface(
+      borderRadius: 12,
+      // El tap y su ripple viven dentro, en el `InkWell`, para que la sombra
+      // del hover y el hundimiento del press sigan siendo del kit.
+      child: onTap == null
+          ? cuerpo
+          : Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: onTap,
+                child: cuerpo,
+              ),
+            ),
     );
   }
 
@@ -177,23 +189,36 @@ class ResumenKpiCard extends StatelessWidget {
         ),
       );
     }
+
+    final estilo = TextStyle(
+      fontSize: compact ? 22 : 26,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.6,
+      color: AppColors.textPrimary,
+    );
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
         Flexible(
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: compact ? 22 : 26,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.6,
-              color: AppColors.textPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+          child: _cuenta
+              ? CountUp(
+                  value: valor!,
+                  format: formato!,
+                  style: estilo,
+                  // Dos decimales en los frames intermedios: con cero, los
+                  // cents de una cifra monetaria saltarían de golpe.
+                  decimals: 2,
+                )
+              : Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: estilo.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
         ),
         if (valorMoneda != null && valorMoneda!.isNotEmpty) ...[
           const SizedBox(width: 5),
@@ -235,81 +260,82 @@ class ResumenQuickAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muestraBadge = badge != null && badge! > 0;
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border),
-          ),
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 8 : 12,
-            vertical: compact ? 8 : 10,
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 30,
-                height: 30,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
+    return AnimatedSurface(
+      borderRadius: 10,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 12,
+              vertical: compact ? 8 : 10,
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 30,
+                  height: 30,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(icon, size: 17, color: color),
                       ),
-                      child: Icon(icon, size: 17, color: color),
-                    ),
-                    if (muestraBadge)
-                      Positioned(
-                        right: -5,
-                        top: -5,
-                        child: Container(
-                          constraints: const BoxConstraints(minWidth: 16),
-                          height: 16,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.white, width: 1.5),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            badge! > 99 ? '99+' : '$badge',
-                            style: const TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              height: 1,
+                      if (muestraBadge)
+                        Positioned(
+                          right: -5,
+                          top: -5,
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 16),
+                            height: 16,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.5,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              badge! > 99 ? '99+' : '$badge',
+                              style: const TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                height: 1,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: compact ? 11 : 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                    height: 1.2,
+                    ],
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: compact ? 11 : 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -318,6 +344,10 @@ class ResumenQuickAction extends StatelessWidget {
 }
 
 /// Bloque blanco del resumen: título, subtítulo y contenido.
+///
+/// Con [revealIndex] se envuelve en `Reveal` y participa del escalonado del
+/// `RevealGroup` que lo contenga; sin él se pinta tal cual, así que los
+/// llamadores que ya existían no cambian. Sigue siendo `StatelessWidget`.
 class ResumenSeccion extends StatelessWidget {
   const ResumenSeccion({
     super.key,
@@ -326,6 +356,7 @@ class ResumenSeccion extends StatelessWidget {
     this.accion,
     required this.child,
     this.compact = false,
+    this.revealIndex,
   });
 
   final String titulo;
@@ -334,9 +365,12 @@ class ResumenSeccion extends StatelessWidget {
   final Widget child;
   final bool compact;
 
+  /// Posición en la entrada escalonada del resumen. `null` = sin animación.
+  final int? revealIndex;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final caja = Container(
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -389,6 +423,11 @@ class ResumenSeccion extends StatelessWidget {
         ],
       ),
     );
+
+    final index = revealIndex;
+    if (index == null) return caja;
+    // Suelto (sin `RevealGroup` encima) `Reveal` pinta el hijo sin animar.
+    return Reveal(index: index, child: caja);
   }
 }
 
@@ -441,6 +480,10 @@ class ResumenEstado extends StatelessWidget {
 ///
 /// Se desplaza en horizontal por debajo de 720 px en vez de comprimir las
 /// columnas de cifras hasta hacerlas ilegibles.
+///
+/// Las filas entran escalonadas con un tope de [topeEscalonado]: una tabla de
+/// cuarenta filas no puede convertirse en una cascada de dos segundos. El tope
+/// es de índice: de la sexta fila en adelante todas comparten retardo.
 class ResumenTablaPendientes extends StatelessWidget {
   const ResumenTablaPendientes({
     super.key,
@@ -453,22 +496,31 @@ class ResumenTablaPendientes extends StatelessWidget {
 
   static const double _anchoMinimo = 720;
 
+  /// Filas que participan en la cascada (la séptima ya entra con la sexta).
+  static const int topeEscalonado = 6;
+
   @override
   Widget build(BuildContext context) {
-    final tabla = SizedBox(
-      width: _anchoMinimo,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _cabecera(),
-          const Divider(height: 1, color: AppColors.border),
-          for (var i = 0; i < filas.length; i++) ...[
-            _fila(filas[i]),
-            if (i != filas.length - 1)
-              const Divider(height: 1, color: AppColors.border),
+    final tabla = RevealGroup(
+      count: filas.length.clamp(1, topeEscalonado),
+      child: SizedBox(
+        width: _anchoMinimo,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _cabecera(),
+            const Divider(height: 1, color: AppColors.border),
+            for (var i = 0; i < filas.length; i++) ...[
+              Reveal(
+                index: math.min(i, topeEscalonado - 1),
+                child: _fila(filas[i]),
+              ),
+              if (i != filas.length - 1)
+                const Divider(height: 1, color: AppColors.border),
+            ],
           ],
-        ],
+        ),
       ),
     );
 

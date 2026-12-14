@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../config/app_colors.dart';
+import '../../widgets/motion/motion.dart';
 import 'resumen_calculos.dart';
 import 'resumen_widgets.dart';
 
@@ -71,87 +72,98 @@ class ResumenGraficoEstados extends StatelessWidget {
         const SizedBox(height: 12),
         SizedBox(
           height: alto,
-          child: BarChart(
-            BarChartData(
-              alignment: BarChartAlignment.spaceAround,
-              minY: 0,
-              maxY: maximo * 1.16,
-              barTouchData: BarTouchData(enabled: false),
-              gridData: FlGridData(
-                show: true,
-                drawVerticalLine: false,
-                horizontalInterval: intervalo,
-                getDrawingHorizontalLine: (_) =>
-                    const FlLine(color: AppColors.border, strokeWidth: 1),
-              ),
-              borderData: FlBorderData(show: false),
-              titlesData: FlTitlesData(
-                topTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
+          // `animate: false`: el resumen no tiene selector de período. El
+          // gráfico se dibuja una vez al montarse y una recarga no lo redibuja,
+          // igual que las tarjetas no vuelven a entrar.
+          child: ChartReveal(
+            animate: false,
+            builder: (context, t) => BarChart(
+              BarChartData(
+                alignment: BarChartAlignment.spaceAround,
+                minY: 0,
+                maxY: maximo * 1.16,
+                barTouchData: BarTouchData(enabled: false),
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: intervalo,
+                  getDrawingHorizontalLine: (_) =>
+                      const FlLine(color: AppColors.border, strokeWidth: 1),
                 ),
-                rightTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 46,
-                    interval: intervalo,
-                    getTitlesWidget: (value, meta) => Text(
-                      cifraEje(value),
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: AppColors.textLight,
+                borderData: FlBorderData(show: false),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 46,
+                      interval: intervalo,
+                      getTitlesWidget: (value, meta) => Text(
+                        cifraEje(value),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.textLight,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 28,
-                    getTitlesWidget: (value, meta) {
-                      final i = value.round();
-                      if (i < 0 || i >= estados.length) {
-                        return const SizedBox.shrink();
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          estados[i].etiqueta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            color: AppColors.textSecondary,
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 28,
+                      getTitlesWidget: (value, meta) {
+                        final i = value.round();
+                        if (i < 0 || i >= estados.length) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            estados[i].etiqueta,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
+                // El eje queda fijo con los valores reales y las barras crecen
+                // hasta él: así el gráfico no reescala mientras se dibuja.
+                barGroups: [
+                  for (var i = 0; i < estados.length; i++)
+                    BarChartGroupData(
+                      x: i,
+                      barsSpace: 4,
+                      barRods: [
+                        BarChartRodData(
+                          toY: estados[i].facturado * t,
+                          color: AppColors.primary,
+                          width: 12,
+                        ),
+                        BarChartRodData(
+                          toY: estados[i].pagado * t,
+                          color: AppColors.success,
+                          width: 12,
+                        ),
+                      ],
+                    ),
+                ],
               ),
-              barGroups: [
-                for (var i = 0; i < estados.length; i++)
-                  BarChartGroupData(
-                    x: i,
-                    barsSpace: 4,
-                    barRods: [
-                      BarChartRodData(
-                        toY: estados[i].facturado,
-                        color: AppColors.primary,
-                        width: 12,
-                      ),
-                      BarChartRodData(
-                        toY: estados[i].pagado,
-                        color: AppColors.success,
-                        width: 12,
-                      ),
-                    ],
-                  ),
-              ],
+              // Cero y no los 150 ms por defecto de `fl_chart`: el retarget
+              // implícito arrancaría en el valor final y se comería el dibujo
+              // de `ChartReveal` (doble animación sobre la misma geometría).
+              swapAnimationDuration: Duration.zero,
             ),
-            swapAnimationDuration: Duration.zero,
           ),
         ),
       ],
@@ -189,23 +201,30 @@ class ResumenGraficoSaldo extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          PieChart(
-            PieChartData(
-              startDegreeOffset: -90,
-              centerSpaceRadius: centro,
-              sectionsSpace: 2,
-              pieTouchData: PieTouchData(enabled: false),
-              sections: [
-                for (var i = 0; i < porciones.length; i++)
-                  PieChartSectionData(
-                    value: porciones[i].valor.abs(),
-                    color: _paletaDona[i % _paletaDona.length],
-                    radius: anillo,
-                    showTitle: false,
-                  ),
-              ],
+          // La dona no tiene «dibujo» por valor: el barrido de cada sección es
+          // `360 · valor / Σvalor`, así que multiplicar los valores por `t` deja
+          // las porciones idénticas (y en `t = 0` sería 0/0). Lo que crece con
+          // `t` es el radio del anillo: aparece desde el centro del hueco.
+          ChartReveal(
+            animate: false,
+            builder: (context, t) => PieChart(
+              PieChartData(
+                startDegreeOffset: -90,
+                centerSpaceRadius: centro,
+                sectionsSpace: 2,
+                pieTouchData: PieTouchData(enabled: false),
+                sections: [
+                  for (var i = 0; i < porciones.length; i++)
+                    PieChartSectionData(
+                      value: porciones[i].valor.abs(),
+                      color: _paletaDona[i % _paletaDona.length],
+                      radius: anillo * t,
+                      showTitle: false,
+                    ),
+                ],
+              ),
+              swapAnimationDuration: Duration.zero,
             ),
-            swapAnimationDuration: Duration.zero,
           ),
           Column(
             mainAxisSize: MainAxisSize.min,
@@ -338,85 +357,91 @@ class ResumenGraficoFlujo extends StatelessWidget {
         const SizedBox(height: 12),
         SizedBox(
           height: alto,
-          child: LineChart(
-            LineChartData(
-              minY: minY - intervalo * 0.2,
-              maxY: maxY + intervalo * 0.2,
-              lineTouchData: const LineTouchData(enabled: false),
-              gridData: FlGridData(
-                show: true,
-                drawVerticalLine: false,
-                horizontalInterval: intervalo == 0 ? null : intervalo,
-                getDrawingHorizontalLine: (_) =>
-                    const FlLine(color: AppColors.border, strokeWidth: 1),
-              ),
-              borderData: FlBorderData(show: false),
-              titlesData: FlTitlesData(
-                topTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
+          child: ChartReveal(
+            animate: false,
+            builder: (context, t) => LineChart(
+              LineChartData(
+                minY: minY - intervalo * 0.2,
+                maxY: maxY + intervalo * 0.2,
+                lineTouchData: const LineTouchData(enabled: false),
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: intervalo == 0 ? null : intervalo,
+                  getDrawingHorizontalLine: (_) =>
+                      const FlLine(color: AppColors.border, strokeWidth: 1),
                 ),
-                rightTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 46,
-                    interval: intervalo == 0 ? null : intervalo,
-                    getTitlesWidget: (value, meta) => Text(
-                      cifraEje(value),
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: AppColors.textLight,
+                borderData: FlBorderData(show: false),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 46,
+                      interval: intervalo == 0 ? null : intervalo,
+                      getTitlesWidget: (value, meta) => Text(
+                        cifraEje(value),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.textLight,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 26,
-                    getTitlesWidget: (value, meta) {
-                      final i = value.round();
-                      if (i < 0 || i >= puntos.length) {
-                        return const SizedBox.shrink();
-                      }
-                      if (i % paso != 0 && i != puntos.length - 1) {
-                        return const SizedBox.shrink();
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          DateFormat('d/M').format(puntos[i].dia),
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: AppColors.textSecondary,
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 26,
+                      getTitlesWidget: (value, meta) {
+                        final i = value.round();
+                        if (i < 0 || i >= puntos.length) {
+                          return const SizedBox.shrink();
+                        }
+                        if (i % paso != 0 && i != puntos.length - 1) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            DateFormat('d/M').format(puntos[i].dia),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: [
+                      for (var i = 0; i < puntos.length; i++)
+                        FlSpot(i.toDouble(), puntos[i].neto * t),
+                    ],
+                    isCurved: true,
+                    curveSmoothness: 0.2,
+                    color: AppColors.primary,
+                    barWidth: 2,
+                    dotData: const FlDotData(show: false),
+                    belowBarData: BarAreaData(
+                      show: true,
+                      color: AppColors.primary.withValues(alpha: 0.10),
+                    ),
+                  ),
+                ],
               ),
-              lineBarsData: [
-                LineChartBarData(
-                  spots: [
-                    for (var i = 0; i < puntos.length; i++)
-                      FlSpot(i.toDouble(), puntos[i].neto),
-                  ],
-                  isCurved: true,
-                  curveSmoothness: 0.2,
-                  color: AppColors.primary,
-                  barWidth: 2,
-                  dotData: const FlDotData(show: false),
-                  belowBarData: BarAreaData(
-                    show: true,
-                    color: AppColors.primary.withValues(alpha: 0.10),
-                  ),
-                ),
-              ],
+              // Cero: el trazo lo dibuja `ChartReveal`, no el retarget interno
+              // de `fl_chart`. Con su duración por defecto habría dos
+              // animaciones peleando por la misma geometría.
+              duration: Duration.zero,
             ),
-            duration: Duration.zero,
           ),
         ),
       ],

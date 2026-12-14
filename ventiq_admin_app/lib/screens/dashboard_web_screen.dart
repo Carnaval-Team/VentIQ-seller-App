@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../config/app_colors.dart';
+import '../widgets/motion/motion.dart';
 import '../widgets/admin_drawer.dart';
 import '../widgets/admin_bottom_navigation.dart';
 import '../services/dashboard_service.dart';
@@ -482,7 +483,28 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       ),
       body: Stack(
         children: [
-          _isLoading ? _buildLoadingState() : _buildWebDashboard(),
+          // Precondición del plan: el dashboard solo se desmonta cuando
+          // todavía NO hay datos. Con datos, un refresco no borra la pantalla:
+          // se queda montada (el `RevealGroup` conserva su controller, así que
+          // la entrada no se repite en cada cambio de período) y arriba se
+          // superpone una barra de 2 px. Antes esto era
+          // `_isLoading ? loading : dashboard`, y por eso la entrada se
+          // habría vuelto a disparar con cada filtro.
+          if (_isLoading && _dashboardData.isEmpty)
+            _buildLoadingState()
+          else
+            _buildWebDashboard(),
+          if (_isLoading && _dashboardData.isNotEmpty)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                color: AppColors.primary,
+                backgroundColor: AppColors.primary.withValues(alpha: 0.15),
+              ),
+            ),
           Positioned(bottom: 16, left: 16, child: _buildUsdRateChip()),
           // Checklist de activación, flotante abajo a la derecha (estilo
           // Stripe). En web `/dashboard` resuelve a esta pantalla, no a
@@ -509,20 +531,10 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
     );
   }
 
+  /// Mientras no hay datos: la forma real de la pantalla en gris, no un
+  /// spinner centrado. Ver `_DashboardSkeleton`.
   Widget _buildLoadingState() {
-    return const Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          CircularProgressIndicator(color: AppColors.primary),
-          SizedBox(height: 16),
-          Text(
-            'Cargando dashboard...',
-            style: TextStyle(fontSize: 16, color: AppColors.textSecondary),
-          ),
-        ],
-      ),
-    );
+    return const _DashboardSkeleton();
   }
 
   Widget _buildWebDashboard() {
@@ -598,29 +610,44 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         Flexible(child: _buildPeriodSelector()),
         const SizedBox(width: 8),
         _iconAction(
-          icon: Icons.refresh_rounded,
+          icon: _RotatingIcon(
+            icon: Icons.refresh_rounded,
+            spinning: _isLoading,
+            size: 18,
+            color: AppColors.textSecondary,
+          ),
           tooltip: 'Actualizar datos',
           onPressed: _loadDashboardData,
         ),
       ],
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 820) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [title, const SizedBox(height: 16), controls],
+    // Un solo controller para las dos piezas de la cabecera: el título entra
+    // primero y los controles 45 ms después. El `RevealGroup` sobrevive a los
+    // rebuilds, así que cambiar de período no vuelve a animar la cabecera.
+    return RevealGroup(
+      count: 2,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 820) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Reveal(index: 0, child: title),
+                const SizedBox(height: 16),
+                Reveal(index: 1, child: controls),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(flex: 4, child: Reveal(index: 0, child: title)),
+              const SizedBox(width: 16),
+              Expanded(flex: 6, child: Reveal(index: 1, child: controls)),
+            ],
           );
-        }
-        return Row(
-          children: [
-            Expanded(flex: 4, child: title),
-            const SizedBox(width: 16),
-            Expanded(flex: 6, child: controls),
-          ],
-        );
-      },
+        },
+      ),
     );
   }
 
@@ -643,45 +670,71 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
           ),
         ],
       ),
-      child: Wrap(
-        spacing: 2,
-        runSpacing: 2,
-        children:
-            options.map((value) {
-              final selected = value == _selectedTimeFilter;
-              return TextButton(
-                onPressed: () {
-                  if (value == _selectedTimeFilter) return;
-                  setState(() {
-                    _selectedTimeFilter = value;
-                  });
-                  _loadDashboardData();
-                },
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  backgroundColor:
-                      selected ? AppColors.primary.withOpacity(0.10) : null,
-                  foregroundColor:
-                      selected ? AppColors.primary : AppColors.textSecondary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+      // `Material` transparente dentro de la caja blanca: el `InkWell` de cada
+      // pastilla pinta su ripple/hover en el `Material` más cercano, y sin este
+      // ese Material sería el del `Scaffold`, que queda **detrás** del blanco y
+      // hace el feedback invisible.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Wrap(
+          spacing: 2,
+          runSpacing: 2,
+          children:
+              options.map((value) {
+                final selected = value == _selectedTimeFilter;
+                return InkWell(
+                  onTap: () {
+                    if (value == _selectedTimeFilter) return;
+                    setState(() {
+                      _selectedTimeFilter = value;
+                    });
+                    _loadDashboardData();
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: AnimatedContainer(
+                    duration: MotionTokens.panel,
+                    curve: MotionCurves.enter,
+                    // Padding constante, sin `alignment`: un `Container` con
+                    // `alignment` se estira a todo el ancho disponible y dentro
+                    // de un `Wrap` convierte el selector en una columna de
+                    // pastillas de ancho completo.
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.primary.withValues(alpha: 0.10)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: selected
+                            ? AppColors.primary.withValues(alpha: 0.28)
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: Text(
+                      value,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected
+                            ? AppColors.primary
+                            : AppColors.textSecondary,
+                      ),
+                    ),
                   ),
-                  textStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
-                child: Text(value),
-              );
-            }).toList(),
+                );
+              }).toList(),
+        ),
       ),
     );
   }
 
   Widget _iconAction({
-    required IconData icon,
+    required Widget icon,
     required String tooltip,
     required VoidCallback onPressed,
   }) {
@@ -700,7 +753,7 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
               borderRadius: BorderRadius.circular(9),
               border: Border.all(color: AppColors.border),
             ),
-            child: Icon(icon, size: 18, color: AppColors.textSecondary),
+            child: icon,
           ),
         ),
       ),
@@ -719,6 +772,8 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         label: 'Ventas total',
         value:
             '\$${_formatCurrency((_dashboardData['totalSales'] as num?)?.toDouble() ?? 0.0)}',
+        numericValue: (_dashboardData['totalSales'] as num?)?.toDouble() ?? 0.0,
+        formatValue: (v) => '\$${_formatCurrency(v)}',
         icon: Icons.trending_up,
         accent: AppColors.success,
         trend: salesChange,
@@ -729,6 +784,8 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       _buildKpiCard(
         label: 'Órdenes',
         value: '${_dashboardData['totalOrders'] ?? 0}',
+        numericValue: ((_dashboardData['totalOrders'] as num?) ?? 0).toDouble(),
+        formatValue: (v) => '${v.round()}',
         icon: Icons.receipt_long,
         accent: AppColors.info,
         trend: ordersChange,
@@ -739,6 +796,9 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       _buildKpiCard(
         label: 'Productos',
         value: '${_dashboardData['totalProducts'] ?? 0}',
+        numericValue: ((_dashboardData['totalProducts'] as num?) ?? 0)
+            .toDouble(),
+        formatValue: (v) => '${v.round()}',
         icon: Icons.inventory_2_outlined,
         accent: AppColors.warning,
         note: '$outOfStock sin stock',
@@ -749,6 +809,9 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         label: 'Gastos',
         value:
             '\$${_formatCurrency((_dashboardData['totalExpenses'] as num?)?.toDouble() ?? 0.0)}',
+        numericValue:
+            (_dashboardData['totalExpenses'] as num?)?.toDouble() ?? 0.0,
+        formatValue: (v) => '\$${_formatCurrency(v)}',
         icon: Icons.money_off,
         accent: AppColors.error,
         trend: expensesChange,
@@ -761,28 +824,38 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       ),
     ];
 
+    // Un `Reveal` por tarjeta, todas sobre el mismo controller: entran en
+    // cascada pero comparten una sola línea de tiempo.
+    final reveladas = <Widget>[
+      for (var i = 0; i < cards.length; i++)
+        Reveal(index: i, child: cards[i]),
+    ];
+
+    Widget contenido;
     if (isWide) {
-      return Row(children: _spacedRow(cards, 16));
-    }
-    if (isMedium) {
-      return Column(
+      contenido = Row(children: _spacedRow(reveladas, 16));
+    } else if (isMedium) {
+      contenido = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: _spacedRow(cards.sublist(0, 2), 16)),
+          Row(children: _spacedRow(reveladas.sublist(0, 2), 16)),
           const SizedBox(height: 16),
-          Row(children: _spacedRow(cards.sublist(2), 16)),
+          Row(children: _spacedRow(reveladas.sublist(2), 16)),
+        ],
+      );
+    } else {
+      contenido = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < reveladas.length; i++) ...[
+            reveladas[i],
+            if (i != reveladas.length - 1) const SizedBox(height: 12),
+          ],
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < cards.length; i++) ...[
-          cards[i],
-          if (i != cards.length - 1) const SizedBox(height: 12),
-        ],
-      ],
-    );
+
+    return RevealGroup(count: reveladas.length, child: contenido);
   }
 
   List<Widget> _spacedRow(List<Widget> children, double gap) {
@@ -805,6 +878,13 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
     List<FlSpot>? sparkline,
     VoidCallback? onTap,
     bool trendIsGoodWhenPositive = true,
+    // Cifra numérica que el contador anima. Sin ella se pinta `value` tal cual:
+    // el formateo actual tiene tramos (`K`, `M`, sufijos) que no se pueden
+    // reconstruir desde un `double`, así que cada llamador decide.
+    double? numericValue,
+    // Cómo se pinta cada frame del contador. Debe reproducir exactamente el
+    // texto de `value` en su último frame.
+    String Function(double valor)? formatValue,
   }) {
     final hasTrend = trend != null;
     final trendIsGood = !hasTrend || (trend >= 0) == trendIsGoodWhenPositive;
@@ -812,20 +892,19 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
         ? (trendIsGood ? AppColors.success : AppColors.error)
         : accent;
 
-    final card = Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF1F2937).withOpacity(0.06),
-            blurRadius: 3,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
+    const estiloCifra = TextStyle(
+      fontSize: 22,
+      height: 1.15,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.5,
+      color: AppColors.textPrimary,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+
+    final card = AnimatedSurface(
+      // El `InkWell` con el ripple lo pone esta pantalla por fuera; la
+      // superficie aporta la caja, el hover y el press.
+      hover: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -872,30 +951,45 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Flexible(
-                      child: Text(
-                        value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.5,
-                          color: AppColors.textPrimary,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
+                      // Con `numericValue` la cifra cuenta desde cero con
+                      // cifras tabulares (el ancho no tiembla). Sin él se
+                      // mantiene el texto de siempre, que es el formateo que la
+                      // pantalla ya tenía.
+                      child: numericValue != null && formatValue != null
+                          ? CountUp(
+                              value: numericValue,
+                              format: formatValue,
+                              style: estiloCifra,
+                              // Dos decimales en los frames intermedios: con
+                              // cifras de moneda, contar de unidad en unidad se
+                              // ve a saltos. El último frame usa el valor
+                              // exacto, así que el resultado es `formatValue(x)`.
+                              decimals: 2,
+                            )
+                          : Text(
+                              value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: estiloCifra,
+                            ),
                     ),
                     if (sparkline != null && sparkline.length > 1) ...[
                       const SizedBox(width: 6),
                       SizedBox(
                         width: 54,
                         height: 22,
-                        child: CustomPaint(
-                          painter: _SparklinePainter(
-                            spots: sparkline,
-                            color: accent,
-                          ),
+                        // La sparkline se dibuja de izquierda a derecha: el
+                        // painter no anima el layout, solo los puntos que pinta.
+                        child: ChartReveal(
+                          animate: false,
+                          builder:
+                              (context, t) => CustomPaint(
+                                painter: _SparklinePainter(
+                                  spots: sparkline,
+                                  color: accent,
+                                  progress: t,
+                                ),
+                              ),
                         ),
                       ),
                     ],
@@ -1061,7 +1155,9 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
                         ),
                       ),
                     )
-                    : LineChart(
+                    : ChartReveal(
+                      animate: false,
+                      builder: (context, t) => LineChart(
                       LineChartData(
                         gridData: FlGridData(
                           show: true,
@@ -1154,7 +1250,11 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
                         ),
                         lineBarsData: [
                           LineChartBarData(
-                            spots: spots,
+                            // La curva se dibuja de izquierda a derecha
+                            // multiplicando la altura por `t`. Los ejes no se
+                            // mueven: el máximo sale de la serie completa, así
+                            // que la línea crece hacia arriba y no salta.
+                            spots: _escalaY(spots, t),
                             isCurved: true,
                             gradient: const LinearGradient(
                               colors: [AppColors.primary, Color(0xFF4A90E2)],
@@ -1186,6 +1286,16 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
                           ),
                         ],
                       ),
+                      // Durante la entrada el dibujo lo lleva `ChartReveal`
+                      // (la `t` de arriba), así que fl_chart no debe animar por
+                      // su cuenta: con su `duration` por defecto arrancaría en
+                      // el valor final y no se vería el trazo. Terminada la
+                      // entrada, sí retargetea suave al cambiar de período.
+                      duration: t >= 1
+                          ? MotionTokens.chartRetarget
+                          : Duration.zero,
+                      curve: MotionCurves.enter,
+                    ),
                     ),
           ),
         ],
@@ -1249,23 +1359,33 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    PieChart(
-                      PieChartData(
-                        sections: _buildPieSections(categoryData),
-                        borderData: FlBorderData(show: false),
-                        sectionsSpace: 3,
-                        centerSpaceRadius: 26,
-                        startDegreeOffset: -90,
+                    ChartReveal(
+                      animate: false,
+                      builder: (context, t) => PieChart(
+                        PieChartData(
+                          sections: _buildPieSections(categoryData, t),
+                          borderData: FlBorderData(show: false),
+                          sectionsSpace: 3,
+                          centerSpaceRadius: 26,
+                          startDegreeOffset: -90,
+                        ),
+                        // La dona la abre `ChartReveal` multiplicando cada
+                        // valor por `t`; fl_chart no debe animar además. Ojo:
+                        // `PieChart` nombra sus tiempos `swapAnimation*`.
+                        swapAnimationDuration: t >= 1
+                            ? MotionTokens.chartRetarget
+                            : Duration.zero,
+                        swapAnimationCurve: MotionCurves.enter,
                       ),
                     ),
-                    Text(
-                      '${categoryData.length}',
+                    CountUp(
+                      value: categoryData.length.toDouble(),
+                      format: (v) => '${v.round()}',
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
                         height: 1.1,
                         color: AppColors.textPrimary,
-                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -1365,17 +1485,28 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
     );
   }
 
+  /// Secciones de la dona escaladas por `t`: con `t = 0` no hay anillo y a
+  /// medida que sube se abre hasta los valores reales. Multiplicar el valor (y
+  /// no dibujar un anillo parcial) mantiene la proporción entre categorías
+  /// durante toda la entrada.
   List<PieChartSectionData> _buildPieSections(
-    List<Map<String, dynamic>> categoryData,
-  ) {
+    List<Map<String, dynamic>> categoryData, [
+    double t = 1,
+  ]) {
     return categoryData.map((item) {
       return PieChartSectionData(
         color: Color(item['color'] ?? 0xFF9E9E9E),
-        value: (item['value'] ?? 0).toDouble(),
+        value: (item['value'] ?? 0).toDouble() * t,
         radius: 40,
         showTitle: false, // No mostrar títulos en el pie
       );
     }).toList();
+  }
+
+  /// Las mismas `FlSpot` con la altura multiplicada por `t`.
+  List<FlSpot> _escalaY(List<FlSpot> spots, double t) {
+    if (t >= 1) return spots;
+    return <FlSpot>[for (final spot in spots) FlSpot(spot.x, spot.y * t)];
   }
 
   Widget _buildInventorySection() {
@@ -1408,7 +1539,14 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
       ),
     ];
 
-    return _panel(
+    final reveladas = <Widget>[
+      for (var i = 0; i < stats.length; i++)
+        Reveal(index: i, child: stats[i]),
+    ];
+
+    return RevealGroup(
+      count: reveladas.length,
+      child: _panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1461,9 +1599,9 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (var i = 0; i < stats.length; i++) ...[
-                      stats[i],
-                      if (i != stats.length - 1)
+                    for (var i = 0; i < reveladas.length; i++) ...[
+                      reveladas[i],
+                      if (i != reveladas.length - 1)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 10),
                           child: Divider(height: 1, color: AppColors.border),
@@ -1475,9 +1613,9 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (var i = 0; i < stats.length; i++) ...[
-                    Expanded(child: stats[i]),
-                    if (i != stats.length - 1)
+                  for (var i = 0; i < reveladas.length; i++) ...[
+                    Expanded(child: reveladas[i]),
+                    if (i != reveladas.length - 1)
                       Container(
                         width: 1,
                         height: 50,
@@ -1490,6 +1628,7 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
             },
           ),
         ],
+      ),
       ),
     );
   }
@@ -2068,14 +2207,33 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
 /// Sparkline mínima para las tarjetas KPI: reutiliza los puntos del gráfico de
 /// ventas para dibujar una línea con relleno degradado, sin otro paquete.
 class _SparklinePainter extends CustomPainter {
-  _SparklinePainter({required this.spots, required this.color});
+  _SparklinePainter({
+    required this.spots,
+    required this.color,
+    this.progress = 1.0,
+  });
 
   final List<FlSpot> spots;
   final Color color;
 
+  /// Cuánto de la serie se dibuja, de 0 a 1. El `ChartReveal` de la tarjeta lo
+  /// mueve durante la entrada; en reposo vale 1.
+  ///
+  /// Se recortan **puntos**, no el ancho con un `ClipRect`: el trazo crece
+  /// hacia la derecha con su grosor y su cap redondo intactos, y no se pinta
+  /// nada que luego haya que recortar.
+  final double progress;
+
   @override
   void paint(Canvas canvas, Size size) {
     if (spots.length < 2 || size.width <= 0 || size.height <= 0) {
+      return;
+    }
+
+    final visibles = (spots.length * progress.clamp(0.0, 1.0))
+        .floor()
+        .clamp(0, spots.length);
+    if (visibles < 2) {
       return;
     }
 
@@ -2087,21 +2245,29 @@ class _SparklinePainter extends CustomPainter {
     }
     final range = (maxY - minY) < 0.0001 ? 1.0 : maxY - minY;
 
+    // Las X se calculan sobre la serie **completa**: con `visibles` puntos el
+    // trazo ocupa su trozo real de la izquierda en vez de estirarse a todo el
+    // ancho en cada frame.
+    double dx(int i) => size.width * (i / (spots.length - 1));
+    double dy(FlSpot spot) =>
+        size.height - 2 - ((spot.y - minY) / range) * (size.height - 4);
+
     final line = Path();
-    for (var i = 0; i < spots.length; i++) {
-      final dx = size.width * (i / (spots.length - 1));
-      final dy =
-          size.height - 2 - ((spots[i].y - minY) / range) * (size.height - 4);
+    for (var i = 0; i < visibles; i++) {
       if (i == 0) {
-        line.moveTo(dx, dy);
+        line.moveTo(dx(i), dy(spots[i]));
       } else {
-        line.lineTo(dx, dy);
+        line.lineTo(dx(i), dy(spots[i]));
       }
     }
 
+    // El relleno termina en el último punto dibujado, no en el borde derecho:
+    // si no, durante la entrada asomaría una cuña de relleno por delante del
+    // trazo.
+    final ultimoX = dx(visibles - 1);
     canvas.drawPath(
       Path.from(line)
-        ..lineTo(size.width, size.height)
+        ..lineTo(ultimoX, size.height)
         ..lineTo(0, size.height)
         ..close(),
       Paint()
@@ -2125,5 +2291,305 @@ class _SparklinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.spots != spots;
+      oldDelegate.color != color ||
+      oldDelegate.spots != spots ||
+      oldDelegate.progress != progress;
+}
+
+/// Icono que gira mientras la pantalla carga y se queda quieto en reposo.
+///
+/// Tiene su propio `AnimationController` porque el giro es una línea de tiempo
+/// independiente de la entrada de las tarjetas: si colgara del mismo controller
+/// que el `RevealGroup`, girar el icono reiniciaría la entrada. El giro no
+/// aporta información que no dé ya la barra de progreso; existe para que el
+/// icono diga «estoy trabajando» sin mover nada del layout.
+class _RotatingIcon extends StatefulWidget {
+  const _RotatingIcon({
+    required this.icon,
+    required this.spinning,
+    required this.size,
+    required this.color,
+  });
+
+  final IconData icon;
+  final bool spinning;
+  final double size;
+  final Color color;
+
+  @override
+  State<_RotatingIcon> createState() => _RotatingIconState();
+}
+
+class _RotatingIconState extends State<_RotatingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    // El kit no tiene un token de giro; se reutiliza `MotionTokens.chart`
+    // (700 ms por vuelta) para no escribir una `Duration` a mano, que es justo
+    // lo que vigila `test/motion_contract_test.dart`.
+    _controller = AnimationController(
+      vsync: this,
+      duration: MotionTokens.chart,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // `MediaQuery` no se lee en `initState`; aquí ya está disponible. Si el
+    // sistema pide reducir movimiento, el giro no arranca nunca.
+    if (widget.spinning && !prefersReducedMotion(context)) {
+      if (!_controller.isAnimating && _controller.value == 0) {
+        _controller.repeat();
+      }
+    } else {
+      _detener();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_RotatingIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.spinning != widget.spinning) {
+      if (widget.spinning && !prefersReducedMotion(context)) {
+        _controller.repeat();
+      } else {
+        _detener();
+      }
+    }
+  }
+
+  /// Parar **y** volver a cero: dejarlo donde cayó lo congelaría torcido.
+  void _detener() {
+    if (!_controller.isAnimating && _controller.value == 0) return;
+    _controller.stop();
+    _controller.value = 0;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icono = Icon(widget.icon, size: widget.size, color: widget.color);
+    // Con movimiento reducido el icono se pinta quieto: girar es movimiento
+    // decorativo, y la barra de progreso ya informa de la carga.
+    if (prefersReducedMotion(context)) return icono;
+    return RotationTransition(turns: _controller, child: icono);
+  }
+}
+
+/// Esqueleto del dashboard de escritorio: la composición real (cabecera,
+/// cuatro KPI, gráficos e inventario) en formas grises.
+///
+/// Nada de cifras de relleno: un cero se lee como un dato medido y el contrato
+/// del repo prohíbe inventar datos, así que aquí solo hay cajas.
+class _DashboardSkeleton extends StatelessWidget {
+  const _DashboardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isWide = screenWidth >= 1200;
+    final isMedium = screenWidth >= 900;
+    final padding = isWide ? 24.0 : 16.0;
+
+    Widget kpi() => const SkeletonPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              SkeletonBox(width: 78, height: 10),
+              Spacer(),
+              SkeletonBox(width: 30, height: 30, radius: 8),
+            ],
+          ),
+          SizedBox(height: 14),
+          SkeletonBox(width: 108, height: 22),
+          SizedBox(height: 10),
+          SkeletonBox(width: 70, height: 10),
+        ],
+      ),
+    );
+
+    Widget columnOf(List<Widget> children, double gap) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          children[i],
+          if (i != children.length - 1) SizedBox(height: gap),
+        ],
+      ],
+    );
+
+    Widget rowOf(List<Widget> children, double gap) => Row(
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          Expanded(child: children[i]),
+          if (i != children.length - 1) SizedBox(width: gap),
+        ],
+      ],
+    );
+
+    final kpis = <Widget>[kpi(), kpi(), kpi(), kpi()];
+
+    // Mismo punto de quiebre que `_buildPageHeader` (820 px): si aquí se
+    // pintara siempre en fila, en una ventana estrecha el bloque de controles
+    // desbordaría.
+    final cabeceraTitulo = const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SkeletonBox(width: 130, height: 11),
+        SizedBox(height: 8),
+        SkeletonBox(width: 210, height: 22),
+        SizedBox(height: 8),
+        SkeletonBox(width: 160, height: 11),
+      ],
+    );
+
+    final cabeceraControles = const Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        SkeletonBox(width: 260, height: 28, radius: 10),
+        SizedBox(width: 8),
+        SkeletonBox(width: 34, height: 34, radius: 10),
+      ],
+    );
+
+    final cabecera = screenWidth < 820
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              cabeceraTitulo,
+              const SizedBox(height: 16),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: SkeletonBox(width: 260, height: 28, radius: 10),
+              ),
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(flex: 4, child: cabeceraTitulo),
+              const SizedBox(width: 16),
+              Expanded(flex: 6, child: cabeceraControles),
+            ],
+          );
+
+    final graficos = isWide
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Expanded(flex: 8, child: _SkeletonChartPanel()),
+              SizedBox(width: 16),
+              Expanded(flex: 5, child: _SkeletonChartPanel()),
+            ],
+          )
+        : columnOf(const [
+            _SkeletonChartPanel(),
+            _SkeletonChartPanel(),
+          ], 16);
+
+    return SkeletonScope(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(padding, 16, padding, 20),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1800),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                cabecera,
+                const SizedBox(height: 14),
+                if (isWide)
+                  rowOf(kpis, 16)
+                else if (isMedium)
+                  columnOf([
+                    rowOf(kpis.sublist(0, 2), 16),
+                    rowOf(kpis.sublist(2), 16),
+                  ], 16)
+                else
+                  columnOf(kpis, 12),
+                const SizedBox(height: 14),
+                graficos,
+                const SizedBox(height: 14),
+                // Estado del inventario: tres columnas dentro de un panel.
+                const SkeletonPanel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SkeletonBox(width: 180, height: 15),
+                      SizedBox(height: 8),
+                      SkeletonBox(width: 140, height: 11),
+                      SizedBox(height: 18),
+                      Row(
+                        children: [
+                          Expanded(child: _SkeletonStatColumn()),
+                          SizedBox(width: 16),
+                          Expanded(child: _SkeletonStatColumn()),
+                          SizedBox(width: 16),
+                          Expanded(child: _SkeletonStatColumn()),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Panel de gráfico en gris, con la forma de la caja que va a sustituirlo.
+class _SkeletonChartPanel extends StatelessWidget {
+  const _SkeletonChartPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SkeletonPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SkeletonBox(width: 160, height: 15),
+          SizedBox(height: 8),
+          SkeletonBox(width: 110, height: 11),
+          SizedBox(height: 16),
+          // `width: double.infinity`: un `SkeletonBox` sin ancho dentro de una
+          // `Column` mide cero (el `SizedBox` envuelve un `DecoratedBox` sin
+          // hijo, que se queda en el mínimo).
+          SkeletonBox(width: double.infinity, height: 170, radius: 8),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una de las tres columnas de «Estado del inventario».
+class _SkeletonStatColumn extends StatelessWidget {
+  const _SkeletonStatColumn();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SkeletonBox(width: double.infinity, height: 12),
+        SizedBox(height: 10),
+        SkeletonBox(width: double.infinity, height: 20, radius: 4),
+        SizedBox(height: 10),
+        SkeletonBox(width: 90, height: 11),
+      ],
+    );
+  }
 }

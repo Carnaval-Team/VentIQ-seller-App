@@ -6,6 +6,7 @@ import '../services/dashboard_service.dart';
 import '../services/permissions_service.dart';
 import '../services/sales_service.dart';
 import '../utils/number_formatter.dart';
+import '../widgets/motion/motion.dart';
 import 'analytics/rotation_detail_screen.dart';
 import 'productos_con_existencia_screen.dart';
 import 'analytics/stock_alerts_detail_screen.dart';
@@ -254,7 +255,9 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
 
   Widget _buildContent() {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      // Esqueleto con la forma real (cabecera, acciones, KPIs, dos columnas):
+      // al llegar los datos lo único que cambia es lo de dentro de cada caja.
+      return _buildSkeleton();
     }
     if (_errorMessage.isNotEmpty) {
       return _buildErrorState();
@@ -268,15 +271,21 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
         final isWeb = constraints.maxWidth >= 900;
         final compact = constraints.maxWidth < 640;
 
+        // Orden de lectura de las cinco tarjetas: en escritorio se lee la
+        // columna izquierda y luego la derecha; en móvil, una detrás de otra.
+        final orden = isWeb
+            ? (alertas: 0, top: 1, comercial: 2, proveedores: 3, caducidades: 4)
+            : (alertas: 0, top: 4, comercial: 1, proveedores: 2, caducidades: 3);
+
         final left = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _buildKpis(isWeb),
             const SizedBox(height: 16),
-            _buildAlertsCard(),
+            Reveal(index: orden.alertas, child: _buildAlertsCard()),
             if (isWeb) ...[
               const SizedBox(height: 16),
-              _buildTopProductsCard(),
+              Reveal(index: orden.top, child: _buildTopProductsCard()),
             ],
           ],
         );
@@ -284,14 +293,14 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
         final right = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildCommercialCard(),
+            Reveal(index: orden.comercial, child: _buildCommercialCard()),
             const SizedBox(height: 16),
-            _buildSuppliersCard(),
+            Reveal(index: orden.proveedores, child: _buildSuppliersCard()),
             const SizedBox(height: 16),
-            _buildCaducidadesCard(),
+            Reveal(index: orden.caducidades, child: _buildCaducidadesCard()),
             if (!isWeb) ...[
               const SizedBox(height: 16),
-              _buildTopProductsCard(),
+              Reveal(index: orden.top, child: _buildTopProductsCard()),
             ],
           ],
         );
@@ -316,30 +325,223 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
                   ],
                   _buildQuickActions(),
                   const SizedBox(height: 16),
-                  if (isWeb)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 8, child: left),
-                        const SizedBox(width: 16),
-                        Expanded(flex: 4, child: right),
-                      ],
-                    )
-                  else
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [left, const SizedBox(height: 16), right],
-                    ),
-                  if (_vencidos > 0 || _sinStock > 0) ...[
-                    const SizedBox(height: 16),
-                    _buildActionHint(),
-                  ],
+                  // Un solo grupo para las cinco tarjetas: una línea de tiempo
+                  // y un controller, no cinco entradas desfasadas.
+                  RevealGroup(
+                    count: 5,
+                    child: isWeb
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 8, child: left),
+                              const SizedBox(width: 16),
+                              Expanded(flex: 4, child: right),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [left, const SizedBox(height: 16), right],
+                          ),
+                  ),
+                  // El aviso vive siempre en el árbol (cerrado mide cero) para
+                  // poder animar su entrada y su salida.
+                  _buildActionHint(),
                 ],
               ),
             ),
           ),
         );
       },
+    );
+  }
+
+  // ── Esqueleto de carga ──────────────────────────────────────────────────
+
+  /// Misma silueta que el contenido real: cabecera, cuatro acciones rápidas,
+  /// fila de KPIs y las dos columnas. Ni una cifra de relleno: un cero se lee
+  /// como un dato medido.
+  Widget _buildSkeleton() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWeb = constraints.maxWidth >= 900;
+        final compact = constraints.maxWidth < 640;
+        final hueco = SizedBox(height: isWeb ? 16 : 12);
+
+        final izquierda = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (isWeb)
+              _skeletonKpiRow(4)
+            else
+              Column(
+                children: [
+                  _skeletonKpiRow(2),
+                  const SizedBox(height: 10),
+                  _skeletonKpiRow(2),
+                ],
+              ),
+            hueco,
+            _skeletonCard(height: 210, lineas: 3),
+            if (isWeb) ...[
+              hueco,
+              _skeletonCard(height: 220, lineas: 5),
+            ],
+          ],
+        );
+
+        final derecha = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _skeletonCard(height: 190, lineas: 3),
+            hueco,
+            _skeletonCard(height: 120, lineas: 1),
+            hueco,
+            _skeletonCard(height: 110, lineas: 1),
+            if (!isWeb) ...[
+              hueco,
+              _skeletonCard(height: 200, lineas: 4),
+            ],
+          ],
+        );
+
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            compact ? 12 : 24,
+            compact ? 12 : 20,
+            compact ? 12 : 24,
+            24,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1800),
+              child: SkeletonScope(
+                // Un solo controller para todo el barrido: con uno por caja
+                // serían una docena de tickers repitiéndose desincronizados.
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.showHeader) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SkeletonBox(
+                                  width: compact ? 160 : 210,
+                                  height: compact ? 17 : 22,
+                                ),
+                                const SizedBox(height: 6),
+                                SkeletonBox(
+                                  width: compact ? 70 : 130,
+                                  height: 10,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const SkeletonBox(width: 18, height: 18, radius: 9),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Row(
+                      children: [
+                        for (var i = 0; i < 4; i++) ...[
+                          if (i > 0) const SizedBox(width: 10),
+                          const Expanded(
+                            child: SkeletonPanel(
+                              height: 68,
+                              padding: EdgeInsets.symmetric(vertical: 10),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SkeletonBox(width: 28, height: 28, radius: 8),
+                                  SizedBox(height: 6),
+                                  SkeletonBox(width: 52, height: 9),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    if (isWeb)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 8, child: izquierda),
+                          const SizedBox(width: 16),
+                          Expanded(flex: 4, child: derecha),
+                        ],
+                      )
+                    else
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          izquierda,
+                          const SizedBox(height: 16),
+                          derecha,
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Fila de tarjetas de KPI en gris, con el mismo reparto que las reales.
+  Widget _skeletonKpiRow(int columnas) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < columnas; i++) ...[
+            if (i > 0) SizedBox(width: columnas > 2 ? 12 : 10),
+            const Expanded(
+              child: SkeletonPanel(
+                padding: EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBox(width: 78, height: 9),
+                    SizedBox(height: 10),
+                    SkeletonBox(width: 96, height: 19),
+                    SizedBox(height: 8),
+                    SkeletonBox(width: double.infinity, height: 9),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Panel gris con la altura aproximada de su tarjeta real.
+  Widget _skeletonCard({required double height, required int lineas}) {
+    return SkeletonPanel(
+      height: height,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SkeletonBox(width: 120, height: 12),
+          const SizedBox(height: 12),
+          for (var i = 0; i < lineas; i++) ...[
+            const SkeletonBox(width: double.infinity, height: 9),
+            const SizedBox(height: 8),
+          ],
+        ],
+      ),
     );
   }
 
@@ -445,10 +647,14 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
   Widget _buildKpis(bool isWeb) {
     final rotacion = _rotacionAnual;
 
+    // La cifra que cuenta es el número; el texto que se pinta al final es
+    // exactamente el mismo que antes (`formatValue(countValue)`).
     final cards = <Widget>[
       _KpiCard(
         label: 'Valor del inventario',
         value: 'CUP ${NumberFormatter.formatCurrency(_valorCup)}',
+        countValue: _valorCup,
+        formatValue: (v) => 'CUP ${NumberFormatter.formatCurrency(v)}',
         subtitle: _valorUsd > 0
             ? '≈ ${NumberFormatter.formatCurrency(_valorUsd)} USD · costo del stock'
             : 'costo del stock',
@@ -459,6 +665,8 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
       _KpiCard(
         label: 'Productos',
         value: '${_metrics.totalProducts}',
+        countValue: _metrics.totalProducts.toDouble(),
+        formatValue: (v) => '${v.round()}',
         subtitle: '$_productosConStock con stock · '
             '${_metrics.outOfStockProducts} sin stock',
         icon: Icons.inventory_2_outlined,
@@ -467,6 +675,8 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
       _KpiCard(
         label: 'Estado del stock',
         value: '${_metrics.outOfStockProducts}',
+        countValue: _metrics.outOfStockProducts.toDouble(),
+        formatValue: (v) => '${v.round()}',
         subtitle: _metrics.outOfStockProducts > 0
             ? 'sin stock · $_stockBajo con stock bajo'
             : 'sin faltantes',
@@ -488,53 +698,68 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
           : _KpiCard(
               label: 'Rotación anual',
               value: rotacion == null ? '—' : rotacion.toStringAsFixed(1),
+              // Sin costo de ventas no hay rotación: `null` se pinta «—», no un
+              // cero que parezca una medición.
+              countValue: rotacion,
+              formatValue: (v) => v.toStringAsFixed(1),
+              decimals: 1,
               subtitle: rotacion == null
                   ? 'sin costo de ventas del mes'
                   : 'veces al año (costo/stock)',
               icon: Icons.rotate_right_rounded,
-              accent: (rotacion ?? 0) >= 4 ? AppColors.success : AppColors.warning,
+              accent: (rotacion ?? 0) >= 4
+                  ? AppColors.success
+                  : AppColors.warning,
               onTap: _openRotation,
             ),
     ];
 
     if (isWeb) {
-      return IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < cards.length; i++) ...[
-              if (i > 0) const SizedBox(width: 12),
-              Expanded(child: cards[i]),
+      return RevealGroup(
+        count: cards.length,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: Reveal(index: i, child: cards[i])),
+              ],
             ],
-          ],
+          ),
         ),
       );
     }
 
-    return Column(
-      children: [
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: cards[0]),
-              const SizedBox(width: 10),
-              Expanded(child: cards[1]),
-            ],
+    // En móvil el grupo es uno solo para las dos filas: la entrada sigue el
+    // orden de lectura (0-1 arriba, 2-3 abajo).
+    return RevealGroup(
+      count: cards.length,
+      child: Column(
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: Reveal(index: 0, child: cards[0])),
+                const SizedBox(width: 10),
+                Expanded(child: Reveal(index: 1, child: cards[1])),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 10),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: cards[2]),
-              const SizedBox(width: 10),
-              Expanded(child: cards[3]),
-            ],
+          const SizedBox(height: 10),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: Reveal(index: 2, child: cards[2])),
+                const SizedBox(width: 10),
+                Expanded(child: Reveal(index: 3, child: cards[3])),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -977,7 +1202,48 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
     );
   }
 
+  /// Aviso de alertas del pie.
+  ///
+  /// Vive siempre en el árbol para poder animar su salida; cerrado mide cero y
+  /// no pinta marco. `AnimatedSize` mide **el aviso**, nunca la columna: las
+  /// tarjetas de arriba no se reordenan cuando aparece.
   Widget _buildActionHint() {
+    final aviso = _vencidos > 0 || _sinStock > 0;
+
+    // Con movimiento reducido aparece y desaparece sin animar.
+    if (prefersReducedMotion(context)) {
+      return aviso
+          ? Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: _hintBox(),
+            )
+          : const SizedBox(width: double.infinity, height: 0);
+    }
+
+    final contenido = aviso
+        ? Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: _hintBox(),
+          )
+        : const SizedBox(width: double.infinity, height: 0);
+
+    return AnimatedSize(
+      duration: MotionTokens.panel,
+      curve: MotionCurves.move,
+      alignment: Alignment.topCenter,
+      child: AnimatedSwitcher(
+        duration: MotionTokens.panel,
+        switchInCurve: MotionCurves.enter,
+        switchOutCurve: MotionCurves.exit,
+        // Fade solo del aviso: el resto de la pantalla ni se entera.
+        transitionBuilder: (child, animacion) =>
+            FadeTransition(opacity: animacion, child: child),
+        child: contenido,
+      ),
+    );
+  }
+
+  Widget _hintBox() {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1185,7 +1451,7 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
   }
 }
 
-class _QuickActionTile extends StatelessWidget {
+class _QuickActionTile extends StatefulWidget {
   const _QuickActionTile({
     required this.label,
     required this.icon,
@@ -1199,43 +1465,80 @@ class _QuickActionTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_QuickActionTile> createState() => _QuickActionTileState();
+}
+
+/// La caja, el hover y el press los pone `AnimatedSurface`; el `InkWell` de
+/// dentro conserva el ripple. El `MouseRegion` propio hace falta para el
+/// icono: la superficie no expone su hover, y el icono crece **dentro de su
+/// hueco** (`AnimatedScale` es un transform, no cambia la fila).
+class _QuickActionTileState extends State<_QuickActionTile> {
+  bool _hovered = false;
+
+  void _cambiarHover(bool valor) {
+    if (_hovered == valor || !mounted) return;
+    setState(() => _hovered = valor);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        height: 68,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
+    final reducido = prefersReducedMotion(context);
+    final activo = widget.onTap != null;
+
+    Widget icono = Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        color: widget.color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Icon(widget.icon, size: 16, color: widget.color),
+    );
+
+    if (!reducido) {
+      icono = AnimatedScale(
+        // 1.06 y no 1.2: en un icono de 16 px, más se lee como un rebote.
+        scale: _hovered && activo ? 1.06 : 1,
+        duration: MotionTokens.hover,
+        curve: MotionCurves.enter,
+        child: icono,
+      );
+    }
+
+    return MouseRegion(
+      onEnter: (_) => _cambiarHover(true),
+      onExit: (_) => _cambiarHover(false),
+      child: AnimatedSurface(
+        borderRadius: 12,
+        // Sin acción no hay hover: resaltar una caja que no hace nada engaña.
+        hover: activo,
+        child: InkWell(
+          onTap: widget.onTap,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, size: 16, color: color),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+          child: SizedBox(
+            height: 68,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  icono,
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1250,17 +1553,66 @@ class _KpiCard extends StatelessWidget {
     required this.icon,
     required this.accent,
     this.onTap,
+    this.countValue,
+    this.formatValue,
+    this.decimals = 0,
   });
 
   final String label;
+
+  /// Texto final de la cifra. Se pinta tal cual cuando no hay nada que contar
+  /// («Ver», «—»).
   final String value;
+
   final String subtitle;
   final IconData icon;
   final Color accent;
   final VoidCallback? onTap;
 
+  /// Cifra que cuenta desde cero hasta [countValue]. `null` deja [value]: un
+  /// cero de relleno se leería como un dato medido.
+  final double? countValue;
+
+  /// Cómo se pinta cada frame. El último frame usa [countValue] exacto, así
+  /// que el resultado final es idéntico al texto de antes.
+  final String Function(double valor)? formatValue;
+
+  /// Decimales de los frames intermedios.
+  final int decimals;
+
   @override
   Widget build(BuildContext context) {
+    final estiloValor = TextStyle(
+      fontSize: 19,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.4,
+      color: accent == AppColors.error ? AppColors.error : AppColors.textPrimary,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    final cifra = countValue;
+    final formato = formatValue;
+
+    final valor = cifra != null && formato != null
+        // `CountUp` es contrato cerrado y no acepta `maxLines`/`overflow`: el
+        // ancho lo absorbe un `scaleDown` en vez de desbordar la tarjeta.
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: CountUp(
+              value: cifra,
+              format: formato,
+              decimals: decimals,
+              style: estiloValor,
+            ),
+          )
+        : Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: estiloValor,
+          );
+
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -1299,20 +1651,7 @@ class _KpiCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.4,
-                      color: accent == AppColors.error
-                          ? AppColors.error
-                          : AppColors.textPrimary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
+                  valor,
                   const SizedBox(height: 2),
                   Text(
                     subtitle,

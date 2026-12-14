@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../config/app_colors.dart';
@@ -6,6 +8,7 @@ import '../services/permissions_service.dart';
 import '../services/ai_strategic_recommendations_service.dart';
 import '../widgets/admin_bottom_navigation.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/motion/motion.dart';
 import '../utils/number_formatter.dart';
 import '../utils/navigation_guard.dart';
 import 'productos_con_existencia_screen.dart';
@@ -26,6 +29,14 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
   bool _isLoadingKPIs = true;
   bool _isLoadingCharts = true;
   bool _isLoadingAlerts = true;
+
+  /// Carga del resumen completo (KPIs + gráficos + alertas).
+  ///
+  /// Antes no existía: el resumen se pintaba con ceros de relleno mientras las
+  /// tres cargas estaban en vuelo, y un cero se lee como un dato medido. Se
+  /// mantiene aparte de `_isLoadingKPIs`/`_isLoadingCharts` porque esos dos se
+  /// apagan por partes y aquí lo que importa es "¿ya hay algo que enseñar?".
+  bool _isLoadingResumen = true;
 
   // Permisos
   final PermissionsService _permissionsService = PermissionsService();
@@ -63,17 +74,24 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
   }
 
   void _onTabChanged() {
-    if (_tabController.indexIsChanging) return;
-    if (_tabController.index == 3 && !_hasTriggeredStrategicAi) {
+    if (!mounted) return;
+    // La IA de estrategia solo arranca con la pestaña ya asentada: durante el
+    // arrastre el índice pasa por valores intermedios.
+    if (!_tabController.indexIsChanging &&
+        _tabController.index == 3 &&
+        !_hasTriggeredStrategicAi) {
       _hasTriggeredStrategicAi = true;
       _runStrategicAnalysis();
     }
-    if (mounted) setState(() {});
+    // El indicador de la pestaña activa es un `AnimatedContainer` propio, así
+    // que hay que repintar en cuanto cambia el índice y no al terminar la
+    // animación del `TabBar`.
+    setState(() {});
   }
 
   Future<void> _runStrategicAnalysis({bool force = false}) async {
     if (_isLoadingStrategicAi) return;
-    if (_isLoadingKPIs || _isLoadingCharts || _isLoadingAlerts) {
+    if (_isLoadingResumen || _isLoadingKPIs || _isLoadingCharts || _isLoadingAlerts) {
       // Esperar a que terminen las cargas base si aún están en curso
       await _loadDashboardData();
     }
@@ -128,7 +146,15 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
   Future<void> _loadDashboardData() async {
     print('📊 Iniciando carga de datos del dashboard de productos...');
 
-    await Future.wait([_loadKPIs(), _loadChartsData(), _loadAlertsData()]);
+    if (mounted) setState(() => _isLoadingResumen = true);
+
+    try {
+      await Future.wait([_loadKPIs(), _loadChartsData(), _loadAlertsData()]);
+    } finally {
+      // `finally` y no el final del `try`: un fallo en cualquiera de las tres
+      // cargas no puede dejar el resumen en esqueleto para siempre.
+      if (mounted) setState(() => _isLoadingResumen = false);
+    }
 
     print('✅ Datos del dashboard cargados completamente');
   }
@@ -331,10 +357,13 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
             child: TabBarView(
               controller: _tabController,
               children: [
-                _buildResumenTab(),
-                _buildBCGTab(),
-                _buildAlertasTab(),
-                _buildEstrategiaTab(),
+                // `TabBarView` desmonta lo que sale de pantalla: sin el
+                // keep-alive, volver a una pestaña ya visitada repetiría su
+                // entrada como si fuera la primera vez.
+                _MantenerPestanaViva(child: _buildResumenTab()),
+                _MantenerPestanaViva(child: _buildBCGTab()),
+                _MantenerPestanaViva(child: _buildAlertasTab()),
+                _MantenerPestanaViva(child: _buildEstrategiaTab()),
               ],
             ),
           ),
@@ -359,6 +388,14 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     Color(0xFF10B981),
     Color(0xFFF59E0B),
     Color(0xFF9CA3AF),
+  ];
+
+  /// Etiquetas de las cuatro pestañas, en el orden de `_tabController`.
+  static const List<String> _pestanas = [
+    'Resumen',
+    'Análisis',
+    'Alertas',
+    'Estrategia',
   ];
 
   bool get _esAncho => MediaQuery.of(context).size.width >= 1200;
@@ -537,6 +574,9 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
   }
 
   Widget _buildTabs() {
+    // El indicador por defecto del `TabBar` se apaga (transparente) y cada
+    // etiqueta lleva el suyo debajo: así el subrayado es un `AnimatedContainer`
+    // que crece desde 0 en vez de saltar de una pastilla a otra.
     return Container(
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.border)),
@@ -545,8 +585,7 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
         controller: _tabController,
         isScrollable: true,
         tabAlignment: TabAlignment.start,
-        indicatorColor: AppColors.primary,
-        indicatorWeight: 2,
+        indicatorColor: Colors.transparent,
         labelColor: AppColors.primary,
         unselectedLabelColor: AppColors.textSecondary,
         labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
@@ -554,11 +593,49 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
-        tabs: const [
-          Tab(text: 'Resumen'),
-          Tab(text: 'Análisis'),
-          Tab(text: 'Alertas'),
-          Tab(text: 'Estrategia'),
+        tabs: [
+          for (var i = 0; i < _pestanas.length; i++)
+            _tabConIndicador(i, _pestanas[i]),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabConIndicador(int indice, String etiqueta) {
+    final activa = _tabController.index == indice;
+    return Tab(
+      height: 52,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(etiqueta, maxLines: 1),
+          const SizedBox(height: 8),
+          // El `SizedBox` reserva el hueco y el subrayado crece por escala
+          // anclada a la izquierda: animar `width` sería una propiedad de
+          // layout y, aunque aquí no empujaría a las pestañas vecinas, obliga a
+          // recalcular en cada frame.
+          SizedBox(
+            width: 22,
+            height: 2,
+            child: AnimatedOpacity(
+              duration: MotionTokens.panel,
+              curve: MotionCurves.enter,
+              opacity: activa ? 1 : 0,
+              child: AnimatedScale(
+                duration: MotionTokens.panel,
+                curve: MotionCurves.enter,
+                alignment: Alignment.centerLeft,
+                scale: activa ? 1 : 0.4,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -660,6 +737,17 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     );
   }
 
+  /// Estilo de la cifra grande de un KPI. Vive aquí y no en cada `_kpiCard`
+  /// para que el `CountUp` pinte exactamente el mismo texto que el `Text`.
+  static const TextStyle _estiloValorKpi = TextStyle(
+    fontSize: 22,
+    height: 1.15,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.5,
+    color: AppColors.textPrimary,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
   Widget _kpiCard({
     required String label,
     required String value,
@@ -668,7 +756,26 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     String? note,
     Color? noteColor,
     Widget? trailing,
+    /// Valor numérico de la cifra. Si viene junto a [formatValue], la cifra se
+    /// cuenta con `CountUp` en vez de pintarse de golpe.
+    double? numericValue,
+    String Function(double)? formatValue,
+    int decimals = 0,
   }) {
+    final cifra = numericValue != null && formatValue != null
+        ? CountUp(
+            value: numericValue,
+            format: formatValue,
+            style: _estiloValorKpi,
+            decimals: decimals,
+          )
+        : Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _estiloValorKpi,
+          );
+
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -726,21 +833,7 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Flexible(
-                      child: Text(
-                        value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.5,
-                          color: AppColors.textPrimary,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
+                    Flexible(child: cifra),
                     if (trailing != null) ...[
                       const SizedBox(width: 8),
                       trailing,
@@ -769,17 +862,24 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
   }
 
   Widget _kpiGrid(List<Widget> cards) {
-    if (_esAncho) {
-      return Row(children: _spacedRow(cards, 16));
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(children: _spacedRow(cards.sublist(0, 2), 12)),
-        const SizedBox(height: 12),
-        Row(children: _spacedRow(cards.sublist(2), 12)),
-      ],
-    );
+    // Un `Reveal` por tarjeta y **un** controlador para las cuatro: el
+    // escalonado es una sola línea de tiempo, no cuatro tickers arrancando.
+    final reveladas = <Widget>[
+      for (var i = 0; i < cards.length; i++) Reveal(index: i, child: cards[i]),
+    ];
+
+    final rejilla = _esAncho
+        ? Row(children: _spacedRow(reveladas, 16))
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: _spacedRow(reveladas.sublist(0, 2), 12)),
+              const SizedBox(height: 12),
+              Row(children: _spacedRow(reveladas.sublist(2), 12)),
+            ],
+          );
+
+    return RevealGroup(count: cards.length, child: rejilla);
   }
 
   List<Widget> _spacedRow(List<Widget> children, double gap) {
@@ -823,6 +923,10 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
   // ── 1. Resumen ───────────────────────────────────────────────────────────
 
   Widget _buildResumenTab() {
+    // Mientras no haya ni un KPI cargado solo se pintan formas: un cero de
+    // relleno se lee como una cifra medida y el admin no inventa datos.
+    if (_isLoadingResumen && _kpis.isEmpty) return _buildResumenSkeleton();
+
     final total = _kpis['totalProductos'] ?? 0;
     final activos = _kpis['productosActivos'] ?? 0;
     final conStock = _kpis['productosConStock'] ?? 0;
@@ -833,10 +937,16 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     final stockBajo = _kpis['productosStockBajo'] ?? 0;
     final sinStock = _kpis['productosSinStock'] ?? 0;
 
+    final totalNum = (_kpis['totalProductos'] as num?)?.toDouble() ?? 0;
+    final sinMovimientoNum =
+        (_kpis['productosSinMovimiento'] as num?)?.toDouble() ?? 0;
+
     final cards = [
       _kpiCard(
         label: 'Total productos',
         value: '$total',
+        numericValue: totalNum,
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.inventory_2_outlined,
         accent: AppColors.primary,
         note: '$activos activos',
@@ -844,6 +954,9 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Con stock',
         value: '${pctConStock.toStringAsFixed(1)} %',
+        numericValue: pctConStock,
+        formatValue: (v) => '${v.toStringAsFixed(1)} %',
+        decimals: 1,
         icon: Icons.check_circle_outline,
         accent: AppColors.success,
         note: '$conStock productos disponibles',
@@ -851,6 +964,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Valor del inventario',
         value: '${NumberFormatter.formatCurrency(valor)} CUP',
+        numericValue: valor,
+        formatValue: (v) => '${NumberFormatter.formatCurrency(v)} CUP',
         icon: Icons.savings_outlined,
         accent: AppColors.info,
         note: '$unidades unidades en total',
@@ -858,6 +973,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Sin movimiento',
         value: '$sinMovimiento',
+        numericValue: sinMovimientoNum,
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.hourglass_empty_rounded,
         accent: AppColors.warning,
         note: '$sinStock sin stock · $stockBajo bajo mínimo',
@@ -868,46 +985,116 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     ];
 
     return _tabScroll(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Las acciones rápidas van arriba, en una sola fila, como antes.
-          _buildQuickActions(),
-          const SizedBox(height: 16),
-          _kpiGrid(cards),
-          const SizedBox(height: 16),
-          _twoColumns(
-            left: _buildCategoryPanel(),
-            right: _buildTopProductsPanel(),
-          ),
-          // El estudio de inversión se mantiene accesible, pero fuera de la
-          // fila de acciones rápidas para que las cuatro quepan en móvil.
-          if (_canViewGanancias) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const ProductosConExistenciaScreen(),
-                  ),
-                ),
-                icon: const Icon(Icons.savings_outlined, size: 16),
-                label: const Text('Estudio de inversión'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+      child: RevealGroup(
+        count: 3,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Las acciones rápidas van arriba, en una sola fila, como antes.
+            Reveal(index: 0, child: _buildQuickActions()),
+            const SizedBox(height: 16),
+            // La rejilla trae su propio `RevealGroup`: aquí entra como bloque,
+            // no tarjeta a tarjeta, para no encadenar dos cascadas.
+            _kpiGrid(cards),
+            const SizedBox(height: 16),
+            Reveal(
+              index: 1,
+              child: _twoColumns(
+                left: _buildCategoryPanel(),
+                right: _buildTopProductsPanel(),
+              ),
+            ),
+            // El estudio de inversión se mantiene accesible, pero fuera de la
+            // fila de acciones rápidas para que las cuatro quepan en móvil.
+            if (_canViewGanancias) ...[
+              const SizedBox(height: 8),
+              Reveal(
+                index: 2,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ProductosConExistenciaScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.savings_outlined, size: 16),
+                    label: const Text('Estudio de inversión'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Esqueleto del resumen: mismas piezas y misma altura que el contenido real
+  /// (acciones, cuatro KPI, dos paneles) para que al llegar los datos nada
+  /// salte de sitio; lo único que cambia es lo de dentro.
+  Widget _buildResumenSkeleton() {
+    Widget cajaKpi() => const SkeletonPanel(
+      height: 132,
+      padding: EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          SkeletonBox(width: 90, height: 10),
+          SkeletonBox(width: 64, height: 22),
+          SkeletonBox(width: 110, height: 10),
+        ],
+      ),
+    );
+
+    final acciones = <Widget>[
+      for (var i = 0; i < 4; i++)
+        const SkeletonPanel(
+          height: 78,
+          padding: EdgeInsets.all(12),
+          child: Center(child: SkeletonBox(width: 28, height: 28)),
+        ),
+    ];
+
+    return _tabScroll(
+      child: SkeletonScope(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: _spacedRow(acciones, 8)),
+            const SizedBox(height: 16),
+            if (_esAncho)
+              Row(
+                children: _spacedRow([
+                  cajaKpi(),
+                  cajaKpi(),
+                  cajaKpi(),
+                  cajaKpi(),
+                ], 16),
+              )
+            else ...[
+              Row(children: _spacedRow([cajaKpi(), cajaKpi()], 12)),
+              const SizedBox(height: 12),
+              Row(children: _spacedRow([cajaKpi(), cajaKpi()], 12)),
+            ],
+            const SizedBox(height: 16),
+            _twoColumns(
+              left: const SkeletonPanel(height: 288),
+              right: const SkeletonPanel(height: 288),
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -941,22 +1128,31 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
-                      PieChart(
-                        PieChartData(
-                          sections: _pieSections(data, total),
-                          borderData: FlBorderData(show: false),
-                          sectionsSpace: 3,
-                          centerSpaceRadius: 30,
-                          startDegreeOffset: -90,
-                        ),
+                      // La dona se abre al entrar en vez de aparecer entera.
+                      ChartReveal(
+                        animate: false,
+                        builder:
+                            (context, t) => PieChart(
+                              PieChartData(
+                                sections: _pieSections(data, t),
+                                borderData: FlBorderData(show: false),
+                                sectionsSpace: 3,
+                                centerSpaceRadius: 30,
+                                startDegreeOffset: -90,
+                              ),
+                              // El tween implícito de `fl_chart` retrasaría
+                              // cada frame 150 ms y el dibujo seguiría
+                              // creciendo después de `t = 1`.
+                              swapAnimationDuration: Duration.zero,
+                            ),
                       ),
-                      Text(
-                        '${data.length}',
+                      CountUp(
+                        value: data.length.toDouble(),
+                        format: (valor) => valor.round().toString(),
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
-                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -1059,15 +1255,19 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
 
   List<PieChartSectionData> _pieSections(
     List<Map<String, dynamic>> data,
-    double total,
+    double t,
   ) {
     return data.asMap().entries.map((entry) {
       final item = entry.value;
       final cantidad = (item['cantidad'] as num?)?.toDouble() ?? 0;
+      final base = cantidad <= 0 ? 0.0001 : cantidad;
       return PieChartSectionData(
         color: _paletaCategorias[entry.key % _paletaCategorias.length],
-        value: cantidad <= 0 ? 0.0001 : cantidad,
-        radius: 46,
+        // `fl_chart` reparte los ángulos por proporción, así que multiplicar
+        // todos los valores por `t` no mueve ni un grado: el suelo en `t = 0`
+        // evita la suma cero y lo que abre la dona es el radio.
+        value: base * (t <= 0 ? 0.0001 : t),
+        radius: 46 * t,
         showTitle: false,
       );
     }).toList();
@@ -1088,81 +1288,188 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
           _hairline(),
           if (productos.isEmpty)
             _emptyState('Sin productos para mostrar')
-          else
-            ...productos.asMap().entries.map((entry) {
-              final p = entry.value;
-              return Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withOpacity(0.10),
-                            borderRadius: BorderRadius.circular(7),
-                          ),
-                          child: Center(
-                            child: Text(
-                              '${entry.key + 1}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                p['denominacion'] ?? 'Producto',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              if ((p['categoria'] ?? '').toString().isNotEmpty)
-                                Text(
-                                  p['categoria'].toString(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textLight,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${p['stockActual'] ?? 0} u.',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
+          else ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 124,
+              child: ChartReveal(
+                animate: false,
+                builder:
+                    (context, t) => BarChart(
+                      _barrasTopProductos(productos, t),
+                      // La entrada la lleva `ChartReveal`; el tween implícito
+                      // de `fl_chart` retrasaría cada frame 150 ms y la barra
+                      // seguiría creciendo después de `t = 1`.
+                      swapAnimationDuration: Duration.zero,
                     ),
-                  ),
-                  if (entry.key != productos.length - 1)
-                    Container(height: 1, color: const Color(0xFFF3F4F6)),
-                ],
-              );
-            }),
+              ),
+            ),
+            const SizedBox(height: 4),
+            ...productos.asMap().entries.map(
+              (entry) => _filaTopProducto(
+                entry.value,
+                entry.key,
+                esUltima: entry.key == productos.length - 1,
+              ),
+            ),
+          ],
         ],
       ),
+    );
+  }
+
+  /// Barras del top de productos. `toY` es el stock real multiplicado por
+  /// `t`: las barras nacen en 0 y crecen hasta su altura definitiva.
+  BarChartData _barrasTopProductos(
+    List<Map<String, dynamic>> productos,
+    double t,
+  ) {
+    var maximo = 0.0;
+    for (final producto in productos) {
+      final stock = (producto['stockActual'] as num?)?.toDouble() ?? 0;
+      if (stock > maximo) maximo = stock;
+    }
+    // El techo sale de los valores reales, no de los ya escalados: si no, las
+    // barras nacerían a su altura final.
+    final techo = maximo <= 0 ? 1.0 : maximo * 1.15;
+
+    return BarChartData(
+      minY: 0,
+      maxY: techo,
+      alignment: BarChartAlignment.spaceAround,
+      groupsSpace: 10,
+      borderData: FlBorderData(show: false),
+      gridData: FlGridData(
+        horizontalInterval: techo / 4,
+        drawVerticalLine: false,
+        getDrawingHorizontalLine:
+            (value) => const FlLine(color: AppColors.border, strokeWidth: 1),
+      ),
+      titlesData: FlTitlesData(
+        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        rightTitles: const AxisTitles(
+          sideTitles: SideTitles(showTitles: false),
+        ),
+        leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 20,
+            getTitlesWidget: (value, meta) {
+              final indice = value.round();
+              if (indice < 1 || indice > productos.length) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '$indice',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.textLight,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      barTouchData: BarTouchData(enabled: false),
+      barGroups: [
+        for (var i = 0; i < productos.length; i++)
+          BarChartGroupData(
+            x: i + 1,
+            barRods: [
+              BarChartRodData(
+                toY: ((productos[i]['stockActual'] as num?)?.toDouble() ?? 0) * t,
+                color: AppColors.primary,
+                width: 16,
+                borderRadius: BorderRadius.circular(3),
+                backDrawRodData: BackgroundBarChartRodData(
+                  show: true,
+                  toY: techo,
+                  color: AppColors.surfaceVariant,
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _filaTopProducto(
+    Map<String, dynamic> p,
+    int indice, {
+    required bool esUltima,
+  }) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Center(
+                  child: Text(
+                    '${indice + 1}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      p['denominacion'] ?? 'Producto',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    if ((p['categoria'] ?? '').toString().isNotEmpty)
+                      Text(
+                        p['categoria'].toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textLight,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${p['stockActual'] ?? 0} u.',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!esUltima)
+          Container(height: 1, color: const Color(0xFFF3F4F6)),
+      ],
     );
   }
 
@@ -1309,6 +1616,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Estrellas',
         value: '$estrellas',
+        numericValue: estrellas.toDouble(),
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.star_outline_rounded,
         accent: AppColors.success,
         note: 'Alto crecimiento · alta cuota',
@@ -1317,6 +1626,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Vacas lecheras',
         value: '$vacas',
+        numericValue: vacas.toDouble(),
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.water_drop_outlined,
         accent: AppColors.primary,
         note: 'Bajo crecimiento · alta cuota',
@@ -1325,6 +1636,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Interrogantes',
         value: '$interrogantes',
+        numericValue: interrogantes.toDouble(),
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.help_outline_rounded,
         accent: AppColors.warning,
         note: 'Alto crecimiento · baja cuota',
@@ -1333,6 +1646,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Perros',
         value: '$perros',
+        numericValue: perros.toDouble(),
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.trending_down_rounded,
         accent: AppColors.error,
         note: 'Bajo crecimiento · baja cuota',
@@ -1457,6 +1772,11 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
 
         Widget fondo(Color color) => Container(color: color.withOpacity(0.05));
 
+        // El escalonado va por **importancia** (mayor volumen de ventas
+        // primero), no por el orden en que llegan los productos: la burbuja
+        // que más pesa en el negocio es la que se ve entrar antes.
+        final ordenEntrada = _ordenPorImportancia(productos);
+
         return Stack(
           clipBehavior: Clip.hardEdge,
           children: [
@@ -1514,12 +1834,13 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
               bottom: 8,
               child: _etiquetaCuadrante('Perros', AppColors.error),
             ),
-            for (final p in productos)
+            for (var i = 0; i < productos.length; i++)
               _burbuja(
-                p,
+                productos[i],
                 ancho: ancho,
                 alto: alto,
                 maxCrecimiento: maxCrecimiento,
+                orden: ordenEntrada[i],
               ),
           ],
         );
@@ -1539,11 +1860,39 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     );
   }
 
+  /// Orden de entrada de cada burbuja (0 = la primera) por **importancia**:
+  /// mayor volumen de ventas del período. `List.sort` no es estable, así que
+  /// se ordenan índices y se rellena la posición de cada producto original.
+  List<int> _ordenPorImportancia(List<Map<String, dynamic>> productos) {
+    final indices = List<int>.generate(productos.length, (i) => i);
+    indices.sort((a, b) {
+      final volumenB = _volumenBcg(productos[b]);
+      final volumenA = _volumenBcg(productos[a]);
+      return volumenB.compareTo(volumenA);
+    });
+    final orden = List<int>.filled(productos.length, 0);
+    for (var posicion = 0; posicion < indices.length; posicion++) {
+      orden[indices[posicion]] = posicion;
+    }
+    return orden;
+  }
+
+  /// Volumen de ventas del producto en CUP: la medida de importancia de la
+  /// matriz. Los umbrales son de respaldo, no equivalencias: `valor_ventas` es
+  /// lo que devuelve `get_bcg_productos_sin_log`.
+  double _volumenBcg(Map<String, dynamic> producto) {
+    return (producto['valor_ventas'] as num?)?.toDouble() ??
+        (producto['tamanio_relativo'] as num?)?.toDouble() ??
+        (producto['cuota_mercado'] as num?)?.toDouble() ??
+        0;
+  }
+
   Widget _burbuja(
     Map<String, dynamic> producto, {
     required double ancho,
     required double alto,
     required double maxCrecimiento,
+    required int orden,
   }) {
     final cuota = ((producto['cuota_mercado'] as num?)?.toDouble() ?? 0).clamp(
       0.0,
@@ -1560,24 +1909,30 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     );
 
     // Cuota alta a la izquierda, crecimiento alto arriba (convención BCG).
+    // La posición se calcula una vez y **no se anima**: animar `left`/`top`
+    // movería la burbuja de su cuadrante y recalcularía el layout en cada
+    // frame. Lo que entra es el `scale` y la opacidad de dentro.
     final x = (1 - cuota / 100) * ancho - tamano / 2;
     final y = (1 - crecimiento / maxCrecimiento) * alto - tamano / 2;
 
     return Positioned(
       left: x.clamp(0.0, ancho - tamano),
       top: y.clamp(0.0, alto - tamano),
-      child: Tooltip(
-        message:
-            '${producto['denominacion'] ?? 'Producto'}\n'
-            'Cuota ${cuota.toStringAsFixed(1)} % · '
-            'Crecimiento ${crecimiento.toStringAsFixed(0)} %',
-        child: Container(
-          width: tamano,
-          height: tamano,
-          decoration: BoxDecoration(
-            color: color.withOpacity(0.55),
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 1.5),
+      child: _BurbujaBcg(
+        orden: orden,
+        child: Tooltip(
+          message:
+              '${producto['denominacion'] ?? 'Producto'}\n'
+              'Cuota ${cuota.toStringAsFixed(1)} % · '
+              'Crecimiento ${crecimiento.toStringAsFixed(0)} %',
+          child: Container(
+            width: tamano,
+            height: tamano,
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.55),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 1.5),
+            ),
           ),
         ),
       ),
@@ -1816,11 +2171,15 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
         .where((a) => a['tipoAlerta'] == 'stock_bajo')
         .length;
     final sinMovimiento = _kpis['productosSinMovimiento'] ?? 0;
+    final sinMovimientoNum =
+        (_kpis['productosSinMovimiento'] as num?)?.toDouble() ?? 0;
 
     final cards = [
       _kpiCard(
         label: 'Sin stock',
         value: '$sinStock',
+        numericValue: sinStock.toDouble(),
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.remove_shopping_cart_outlined,
         accent: AppColors.error,
         note: 'Rotura total',
@@ -1828,6 +2187,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Stock bajo',
         value: '$stockBajo',
+        numericValue: stockBajo.toDouble(),
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.warning_amber_rounded,
         accent: AppColors.warning,
         note: 'Bajo el mínimo',
@@ -1835,6 +2196,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Sin movimiento',
         value: '$sinMovimiento',
+        numericValue: sinMovimientoNum,
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.hourglass_empty_rounded,
         accent: AppColors.textSecondary,
         note: 'Sin ventas recientes',
@@ -1842,6 +2205,8 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
       _kpiCard(
         label: 'Total alertas',
         value: '${_alerts.length}',
+        numericValue: _alerts.length.toDouble(),
+        formatValue: NumberFormatter.formatNumber,
         icon: Icons.notifications_none_rounded,
         accent: AppColors.info,
         note: 'Detectadas automáticamente',
@@ -1967,8 +2332,18 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     }).toList();
   }
 
+  /// Filas que la tabla de alertas pinta como máximo.
+  static const int _filasAlertaVisibles = 12;
+
+  /// Filas que entran escalonadas. El resto se ve desde el primer frame: una
+  /// cascada de doce filas se siente como una pausa, no como un acabado.
+  static const int _filasEscalonadasAlerta = 8;
+
   Widget _buildAlertsTable() {
     final alertas = _alertasFiltradas;
+    final visibles = alertas.length < _filasAlertaVisibles
+        ? alertas.length
+        : _filasAlertaVisibles;
 
     return _panel(
       child: Column(
@@ -1994,124 +2369,153 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
           if (alertas.isEmpty)
             _emptyState('No hay alertas que coincidan con el filtro')
           else
-            ...alertas.take(12).map((alerta) {
-              final esCritica = alerta['tipoAlerta'] == 'sin_stock';
-              final color = esCritica ? AppColors.error : AppColors.warning;
-              return Column(
+            RevealGroup(
+              count: _filasEscalonadasAlerta,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  color: color,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: _pill(
-                                  esCritica ? 'Crítica' : 'Advertencia',
-                                  color: color,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          flex: 5,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                alerta['denominacion'] ?? 'Producto',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                alerta['sku']?.toString() ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  color: AppColors.textLight,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            '${alerta['stockActual'] ?? 0}',
-                            textAlign: TextAlign.right,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: color,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            '${alerta['stockMinimo'] ?? 0}',
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.textSecondary,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          flex: 2,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton(
-                              onPressed: () => NavigationGuard
-                                  .navigateWithPermission(context, '/products'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppColors.primary,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                minimumSize: const Size(0, 26),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                textStyle: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              child: const Text('Ver'),
-                            ),
-                          ),
-                        ),
-                      ],
+                  for (var i = 0; i < visibles; i++)
+                    _filaAlerta(
+                      alertas[i],
+                      indice: i,
+                      esUltima: i == visibles - 1,
                     ),
-                  ),
-                  if (alerta != alertas.take(12).last)
-                    Container(height: 1, color: const Color(0xFFF3F4F6)),
                 ],
-              );
-            }),
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  /// Una fila de la tabla de alertas. Solo las primeras
+  /// `_filasEscalonadasAlerta` entran con `Reveal`; el resto se pinta desde el
+  /// primer frame.
+  Widget _filaAlerta(
+    Map<String, dynamic> alerta, {
+    required int indice,
+    required bool esUltima,
+  }) {
+    final esCritica = alerta['tipoAlerta'] == 'sin_stock';
+    final color = esCritica ? AppColors.error : AppColors.warning;
+    final fila = Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: _pill(
+                        esCritica ? 'Crítica' : 'Advertencia',
+                        color: color,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      alerta['denominacion'] ?? 'Producto',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      alerta['sku']?.toString() ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.textLight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  '${alerta['stockActual'] ?? 0}',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  '${alerta['stockMinimo'] ?? 0}',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => NavigationGuard.navigateWithPermission(
+                      context,
+                      '/products',
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      minimumSize: const Size(0, 26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: const Text('Ver'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!esUltima)
+          Container(height: 1, color: const Color(0xFFF3F4F6)),
+      ],
+    );
+
+    if (indice < _filasEscalonadasAlerta) {
+      return Reveal(index: indice, child: fila);
+    }
+    return fila;
   }
 
   Widget _buildAlertsSeverityPanel(int sinStock, int stockBajo) {
@@ -2130,27 +2534,43 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
               const SizedBox(height: 10),
               _hairline(),
               const SizedBox(height: 14),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: sinStock == 0 ? 1 : sinStock,
-                      child: Container(height: 8, color: AppColors.error),
-                    ),
-                    Expanded(
-                      flex: stockBajo == 0 ? 1 : stockBajo,
-                      child: Container(height: 8, color: AppColors.warning),
-                    ),
-                    Expanded(
-                      flex: info <= 0 ? 1 : info,
-                      child: Container(
-                        height: 8,
-                        color: AppColors.textLight.withOpacity(0.5),
+              // La barra crece desde 0; el `Transform` escala el eje X, no el
+              // ancho, así que no hay layout por frame.
+              ChartReveal(
+                animate: false,
+                builder:
+                    (context, t) => Transform.scale(
+                      scaleX: t,
+                      alignment: Alignment.centerLeft,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: sinStock == 0 ? 1 : sinStock,
+                              child: Container(
+                                height: 8,
+                                color: AppColors.error,
+                              ),
+                            ),
+                            Expanded(
+                              flex: stockBajo == 0 ? 1 : stockBajo,
+                              child: Container(
+                                height: 8,
+                                color: AppColors.warning,
+                              ),
+                            ),
+                            Expanded(
+                              flex: info <= 0 ? 1 : info,
+                              child: Container(
+                                height: 8,
+                                color: AppColors.textLight.withOpacity(0.5),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
-                ),
               ),
               const SizedBox(height: 14),
               _severidadFila('Críticas', sinStock, AppColors.error, total),
@@ -2260,19 +2680,27 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
   // ── 4. Estrategia ────────────────────────────────────────────────────────
 
   Widget _buildEstrategiaTab() {
+    final tieneInsights =
+        _strategicResult != null && _strategicResult!.insights.isNotEmpty;
+
     return _tabScroll(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildAiSummaryCard(),
-          if (_strategicResult != null &&
-              _strategicResult!.insights.isNotEmpty) ...[
+      child: RevealGroup(
+        count: tieneInsights ? 3 : 2,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Reveal(index: 0, child: _buildAiSummaryCard()),
+            if (tieneInsights) ...[
+              const SizedBox(height: 16),
+              Reveal(index: 1, child: _buildInsightsCards()),
+            ],
             const SizedBox(height: 16),
-            _buildInsightsCards(),
+            Reveal(
+              index: tieneInsights ? 2 : 1,
+              child: _buildRecommendationsSection(),
+            ),
           ],
-          const SizedBox(height: 16),
-          _buildRecommendationsSection(),
-        ],
+        ),
       ),
     );
   }
@@ -2702,5 +3130,103 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
     // El AdminBottomNavigation ya maneja la navegación automáticamente
     // Esta función se mantiene por compatibilidad pero no es necesaria
     // ya que AdminBottomNavigation usa _handleTap internamente
+  }
+}
+
+/// Burbuja de la matriz BCG: entra con `scale` de 0.9 a 1 y un fade, con un
+/// retardo que depende de su **importancia** (0 = mayor volumen de ventas).
+///
+/// La posición la fija el `Positioned` de fuera y no se anima nunca: animar
+/// `left`/`top` movería la burbuja de su cuadrante y recalcularía el layout en
+/// cada frame, además de solaparse con las vecinas a mitad de vuelo.
+class _BurbujaBcg extends StatefulWidget {
+  const _BurbujaBcg({required this.orden, required this.child});
+
+  /// 0 = la primera en entrar.
+  final int orden;
+
+  final Widget child;
+
+  @override
+  State<_BurbujaBcg> createState() => _BurbujaBcgState();
+}
+
+class _BurbujaBcgState extends State<_BurbujaBcg> {
+  Timer? _temporizador;
+  bool _visible = false;
+  bool _arrancado = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // `MediaQuery` no se puede leer en `initState`; aquí sigue siendo antes del
+    // primer build, así que con movimiento reducido el primer frame ya está en
+    // su estado final.
+    if (_arrancado) return;
+    _arrancado = true;
+
+    if (prefersReducedMotion(context)) {
+      _visible = true;
+      return;
+    }
+
+    // El retardo se acumula por importancia pero con el tope del kit: una
+    // matriz de cuarenta SKU no puede esperar cuarenta escalones.
+    final cascada = MotionTokens.stagger * widget.orden;
+    final retardo = cascada > MotionTokens.staggerCap
+        ? MotionTokens.staggerCap
+        : cascada;
+    _temporizador = Timer(retardo, () {
+      if (mounted) setState(() => _visible = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _temporizador?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (prefersReducedMotion(context)) return widget.child;
+
+    return AnimatedOpacity(
+      opacity: _visible ? 1 : 0,
+      duration: MotionTokens.panel,
+      curve: MotionCurves.enter,
+      child: AnimatedScale(
+        scale: _visible ? 1 : 0.9,
+        duration: MotionTokens.panel,
+        curve: MotionCurves.enter,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Mantiene viva una pestaña ya visitada.
+///
+/// `TabBarView` vive sobre un `PageView`: lo que sale de pantalla se desmonta y
+/// al volver a la pestaña su `RevealGroup` arrancaría de cero. Con el keep-alive
+/// la entrada ocurre una sola vez por pestaña, que es lo que pide el plan.
+class _MantenerPestanaViva extends StatefulWidget {
+  const _MantenerPestanaViva({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_MantenerPestanaViva> createState() => _MantenerPestanaVivaState();
+}
+
+class _MantenerPestanaVivaState extends State<_MantenerPestanaViva>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

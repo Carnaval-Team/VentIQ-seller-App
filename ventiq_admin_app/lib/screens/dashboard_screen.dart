@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../config/app_colors.dart';
+import '../widgets/motion/motion.dart';
 import '../main.dart' show appNavigatorKey;
 import '../widgets_home/home_widget_launcher.dart';
 import '../widgets_home/home_widget_service.dart';
@@ -561,7 +562,26 @@ class _DashboardScreenState extends State<DashboardScreen>
         ),
         body: Stack(
           children: [
-            _isLoading ? _buildLoadingState() : _buildDashboard(),
+            // Misma precondición que el dashboard web: el dashboard solo se
+            // desmonta mientras no haya datos. Si hay datos, un refresco no
+            // borra la pantalla (el `RevealGroup` conserva su controller y la
+            // entrada no se repite al cambiar de período) y arriba se
+            // superpone una barra de 2 px.
+            if (_isLoading && _dashboardData.isEmpty)
+              _buildLoadingState()
+            else
+              _buildDashboard(),
+            if (_isLoading && _dashboardData.isNotEmpty)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: LinearProgressIndicator(
+                  minHeight: 2,
+                  color: AppColors.primary,
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.15),
+                ),
+              ),
             // USD Rate Chip positioned at bottom left
             Positioned(bottom: 16, left: 16, child: _buildUsdRateChip()),
             // Checklist de activación, flotante abajo a la derecha (estilo
@@ -581,38 +601,33 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
+  /// Mientras no hay datos: la forma real de la pantalla en gris, no un
+  /// spinner centrado. Ver `_DashboardSkeleton`.
   Widget _buildLoadingState() {
-    return const Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          CircularProgressIndicator(color: AppColors.primary),
-          SizedBox(height: 16),
-          Text(
-            'Cargando dashboard...',
-            style: TextStyle(fontSize: 16, color: AppColors.textSecondary),
-          ),
-        ],
-      ),
-    );
+    return const _DashboardSkeleton();
   }
 
   Widget _buildDashboard() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-// El checklist de activación ya no va aquí como tarjeta: vive en la
-          // burbuja flotante de abajo a la derecha (`OnboardingBurbuja`, montada
-          // en el build). Tenerlo en los dos sitios era un duplicado.
-          // AlertaPendientesCard (compras) oculto a propósito en el dashboard.
+    // Una sola línea de tiempo para las seis secciones: entran en cascada al
+    // montar y no vuelven a entrar cuando cambia el período, porque el
+    // `RevealGroup` conserva su controller mientras la pantalla siga montada.
+    return RevealGroup(
+      count: 6,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // El checklist de activación ya no va aquí como tarjeta: vive en la
+            // burbuja flotante de abajo a la derecha (`OnboardingBurbuja`,
+            // montada en el build). Tenerlo en los dos sitios era un duplicado.
+            // AlertaPendientesCard (compras) oculto a propósito en el dashboard.
 
-          // Filtro de tiempo
-          _buildTimeFilterSection(),
-          const SizedBox(height: 24),
+            // Filtro de tiempo
+            Reveal(index: 0, child: _buildTimeFilterSection()),
+            const SizedBox(height: 24),
 
-          /* // Widget de consignaciones (si hay)
+            /* // Widget de consignaciones (si hay)
           FutureBuilder<int?>(
             future: _userPreferencesService.getIdTienda(),
             builder: (context, snapshot) {
@@ -628,25 +643,26 @@ class _DashboardScreenState extends State<DashboardScreen>
             },
           ), */
 
-          // KPIs principales
-          _buildKPISection(),
-          const SizedBox(height: 24),
+            // KPIs principales
+            Reveal(index: 1, child: _buildKPISection()),
+            const SizedBox(height: 24),
 
-          // Métricas de ventas
-          _buildSalesSection(),
-          const SizedBox(height: 24),
+            // Métricas de ventas
+            Reveal(index: 2, child: _buildSalesSection()),
+            const SizedBox(height: 24),
 
-          // Distribución por categorías
-          _buildCategorySection(),
-          const SizedBox(height: 24),
+            // Distribución por categorías
+            Reveal(index: 3, child: _buildCategorySection()),
+            const SizedBox(height: 24),
 
-          // Estado del inventario
-          _buildInventorySection(),
-          const SizedBox(height: 24),
+            // Estado del inventario
+            Reveal(index: 4, child: _buildInventorySection()),
+            const SizedBox(height: 24),
 
-          // Accesos rápidos
-          _buildQuickActionsSection(),
-        ],
+            // Accesos rápidos
+            Reveal(index: 5, child: _buildQuickActionsSection()),
+          ],
+        ),
       ),
     );
   }
@@ -725,7 +741,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Widget _buildKPISection() {
-    return Column(
+    // Un `Reveal` por tarjeta sobre el mismo controller: las tres cuentan y
+    // entran a la vez, con 45 ms de desfase.
+    return RevealGroup(
+      count: 3,
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
@@ -740,7 +760,14 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
             ),
             IconButton(
-              icon: const Icon(Icons.refresh, color: AppColors.primary),
+              // Gira solo mientras `_isLoading`; en reposo el icono queda
+              // derecho, sin ticker de fondo.
+              icon: _RotatingIcon(
+                icon: Icons.refresh,
+                spinning: _isLoading,
+                size: 24,
+                color: AppColors.primary,
+              ),
               onPressed: _loadDashboardData,
               tooltip: 'Actualizar datos',
             ),
@@ -750,19 +777,29 @@ class _DashboardScreenState extends State<DashboardScreen>
         Row(
           children: [
             Expanded(
-              child: _buildKPICard(
-                title: 'Ventas Total',
-                value:
-                    '\$${_formatCurrency(_dashboardData['totalSales']?.toDouble() ?? 0.0)} - ${_dashboardData['totalOrders'] ?? 0} órdenes',
-                subtitle:
-                    '${(_dashboardData['salesChange'] ?? 0.0) >= 0 ? '+' : '-'} ${(_dashboardData['salesChange'] ?? 0.0).toStringAsFixed(2)}% ${_getPreviousPeriodLabel()}',
-                icon: Icons.trending_up,
-                color: AppColors.success,
-                onTap:
-                    () => NavigationGuard.navigateWithPermission(
-                      context,
-                      '/sales',
-                    ),
+              child: Reveal(
+                index: 0,
+                child: _buildKPICard(
+                  title: 'Ventas Total',
+                  value:
+                      '\$${_formatCurrency(_dashboardData['totalSales']?.toDouble() ?? 0.0)} - ${_dashboardData['totalOrders'] ?? 0} órdenes',
+                  // El contador reproduce el mismo texto compuesto: importe
+                  // formateado y, detrás, el número de órdenes del período.
+                  numericValue:
+                      _dashboardData['totalSales']?.toDouble() ?? 0.0,
+                  formatValue:
+                      (v) =>
+                          '\$${_formatCurrency(v)} - ${_dashboardData['totalOrders'] ?? 0} órdenes',
+                  subtitle:
+                      '${(_dashboardData['salesChange'] ?? 0.0) >= 0 ? '+' : '-'} ${(_dashboardData['salesChange'] ?? 0.0).toStringAsFixed(2)}% ${_getPreviousPeriodLabel()}',
+                  icon: Icons.trending_up,
+                  color: AppColors.success,
+                  onTap:
+                      () => NavigationGuard.navigateWithPermission(
+                        context,
+                        '/sales',
+                      ),
+                ),
               ),
             ),
           ],
@@ -771,38 +808,50 @@ class _DashboardScreenState extends State<DashboardScreen>
         Row(
           children: [
             Expanded(
-              child: _buildKPICard(
-                title: 'Productos',
-                value: '${_dashboardData['totalProducts'] ?? 0}',
-                subtitle: '${_dashboardData['outOfStock'] ?? 0} sin stock',
-                icon: Icons.inventory,
-                color: AppColors.warning,
-                onTap:
-                    () => NavigationGuard.navigateWithPermission(
-                      context,
-                      '/products',
-                    ),
+              child: Reveal(
+                index: 1,
+                child: _buildKPICard(
+                  title: 'Productos',
+                  value: '${_dashboardData['totalProducts'] ?? 0}',
+                  numericValue:
+                      (_dashboardData['totalProducts'] ?? 0).toDouble(),
+                  formatValue: (v) => '${v.round()}',
+                  subtitle: '${_dashboardData['outOfStock'] ?? 0} sin stock',
+                  icon: Icons.inventory,
+                  color: AppColors.warning,
+                  onTap:
+                      () => NavigationGuard.navigateWithPermission(
+                        context,
+                        '/products',
+                      ),
+                ),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _buildKPICard(
-                title: 'Fondo',
-                value:
-                    '\$${_formatCurrency(_fondoTotalesPorMoneda['CUP'] ?? 0.0)}',
-                subtitle: _fondoSubtitle(),
-                icon: Icons.savings,
-                onTap:
-                    () => NavigationGuard.navigateWithPermission(
-                      context,
-                      '/fondo-inversion',
-                    ),
-                color: AppColors.primary,
+              child: Reveal(
+                index: 2,
+                child: _buildKPICard(
+                  title: 'Fondo',
+                  value:
+                      '\$${_formatCurrency(_fondoTotalesPorMoneda['CUP'] ?? 0.0)}',
+                  numericValue: _fondoTotalesPorMoneda['CUP'] ?? 0.0,
+                  formatValue: (v) => '\$${_formatCurrency(v)}',
+                  subtitle: _fondoSubtitle(),
+                  icon: Icons.savings,
+                  onTap:
+                      () => NavigationGuard.navigateWithPermission(
+                        context,
+                        '/fondo-inversion',
+                      ),
+                  color: AppColors.primary,
+                ),
               ),
             ),
           ],
         ),
       ],
+      ),
     );
   }
 
@@ -813,21 +862,19 @@ class _DashboardScreenState extends State<DashboardScreen>
     required IconData icon,
     required Color color,
     VoidCallback? onTap,
+    // Cifra numérica que el contador anima. Sin ella se pinta `value` tal cual:
+    // el formateo de esta pantalla tiene tramos que no se reconstruyen desde un
+    // `double`, así que cada llamador decide.
+    double? numericValue,
+    // Cómo se pinta cada frame del contador. Debe reproducir exactamente el
+    // texto de `value` en su último frame.
+    String Function(double valor)? formatValue,
   }) {
-    Widget cardContent = Container(
+    Widget cardContent = AnimatedSurface(
+      // En móvil no hay cursor: sin `MouseRegion` y sin hover. El press se
+      // queda en las dos, porque ahí sí hay dedo.
+      hover: false,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -846,14 +893,29 @@ class _DashboardScreenState extends State<DashboardScreen>
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+          if (numericValue != null && formatValue != null)
+            CountUp(
+              value: numericValue,
+              format: formatValue,
+              // Dos decimales en los frames intermedios: contar una cifra de
+              // moneda de unidad en unidad se ve a saltos. El último frame usa
+              // el valor exacto, así que aterriza en `formatValue(x)`.
+              decimals: 2,
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+              ),
+            )
+          else
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+              ),
             ),
-          ),
           const SizedBox(height: 4),
           Text(
             subtitle,
@@ -900,7 +962,9 @@ class _DashboardScreenState extends State<DashboardScreen>
             border: Border.all(color: AppColors.border),
           ),
           child: Center(
-            child: LineChart(
+            child: ChartReveal(
+              animate: false,
+              builder: (context, t) => LineChart(
               LineChartData(
                 gridData: FlGridData(
                   show: true,
@@ -982,7 +1046,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                 clipData: FlClipData.none(),
                 lineBarsData: [
                   LineChartBarData(
-                    spots: _dashboardData['salesData'] ?? [],
+                    // La curva se dibuja de izquierda a derecha multiplicando la
+                    // altura por `t`; los ejes no se mueven porque el máximo
+                    // sale de la serie completa.
+                    spots: _escalaY(
+                      (_dashboardData['salesData'] as List<FlSpot>?) ??
+                          const <FlSpot>[],
+                      t,
+                    ),
                     isCurved: true,
                     gradient: LinearGradient(
                       colors: [
@@ -1007,6 +1078,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
                 ],
               ),
+              // Durante la entrada el dibujo lo lleva `ChartReveal` (la `t` de
+              // arriba) y fl_chart no debe animar por su cuenta: con su
+              // `duration` por defecto arrancaría en el valor final. Terminada
+              // la entrada, sí retargetea suave al cambiar de período.
+              duration:
+                  t >= 1 ? MotionTokens.chartRetarget : Duration.zero,
+              curve: MotionCurves.enter,
+            ),
             ),
           ),
         ),
@@ -1044,13 +1123,22 @@ class _DashboardScreenState extends State<DashboardScreen>
                 flex: 3,
                 child: SizedBox(
                   height: 200,
-                  child: PieChart(
-                    PieChartData(
-                      sections: _buildPieSections(categoryData),
-                      borderData: FlBorderData(show: false),
-                      sectionsSpace: 2,
-                      centerSpaceRadius: 50,
-                      startDegreeOffset: -90,
+                  child: ChartReveal(
+                    animate: false,
+                    builder: (context, t) => PieChart(
+                      PieChartData(
+                        sections: _buildPieSections(categoryData, t),
+                        borderData: FlBorderData(show: false),
+                        sectionsSpace: 2,
+                        centerSpaceRadius: 50,
+                        startDegreeOffset: -90,
+                      ),
+                      // La dona la abre `ChartReveal` multiplicando cada valor
+                      // por `t`; fl_chart no debe animar además. Ojo:
+                      // `PieChart` nombra sus tiempos `swapAnimation*`.
+                      swapAnimationDuration:
+                          t >= 1 ? MotionTokens.chartRetarget : Duration.zero,
+                      swapAnimationCurve: MotionCurves.enter,
                     ),
                   ),
                 ),
@@ -1101,17 +1189,27 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
+  /// Secciones de la dona escaladas por `t`: con `t = 0` no hay anillo y a
+  /// medida que sube se abre hasta los valores reales. Multiplicar el valor
+  /// mantiene la proporción entre categorías durante toda la entrada.
   List<PieChartSectionData> _buildPieSections(
-    List<Map<String, dynamic>> categoryData,
-  ) {
+    List<Map<String, dynamic>> categoryData, [
+    double t = 1,
+  ]) {
     return categoryData.map((item) {
       return PieChartSectionData(
         color: Color(item['color'] ?? 0xFF9E9E9E),
-        value: (item['value'] ?? 0).toDouble(),
+        value: (item['value'] ?? 0).toDouble() * t,
         radius: 60,
         showTitle: false, // No mostrar títulos en el pie
       );
     }).toList();
+  }
+
+  /// Las mismas `FlSpot` con la altura multiplicada por `t`.
+  List<FlSpot> _escalaY(List<FlSpot> spots, double t) {
+    if (t >= 1) return spots;
+    return <FlSpot>[for (final spot in spots) FlSpot(spot.x, spot.y * t)];
   }
 
   Widget _buildInventorySection() {
@@ -1274,19 +1372,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
+      child: AnimatedSurface(
+        // Móvil: sin hover (no hay cursor), con press (sí hay dedo).
+        hover: false,
         child: Row(
           children: [
             Container(
@@ -1649,5 +1737,240 @@ class _DashboardScreenState extends State<DashboardScreen>
     } catch (e) {
       debugPrint('Error checking changelog: $e');
     }
+  }
+}
+
+/// Icono que gira mientras la pantalla carga y se queda quieto en reposo.
+///
+/// Tiene su propio `AnimationController` porque el giro es una línea de tiempo
+/// independiente de la entrada de las tarjetas: si colgara del mismo controller
+/// que el `RevealGroup`, girar el icono reiniciaría la entrada. El giro no
+/// aporta información que no dé ya la barra de progreso; existe para que el
+/// icono diga «estoy trabajando» sin mover nada del layout.
+class _RotatingIcon extends StatefulWidget {
+  const _RotatingIcon({
+    required this.icon,
+    required this.spinning,
+    required this.size,
+    required this.color,
+  });
+
+  final IconData icon;
+  final bool spinning;
+  final double size;
+  final Color color;
+
+  @override
+  State<_RotatingIcon> createState() => _RotatingIconState();
+}
+
+class _RotatingIconState extends State<_RotatingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    // El kit no tiene un token de giro; se reutiliza `MotionTokens.chart`
+    // (700 ms por vuelta) para no escribir una `Duration` a mano, que es justo
+    // lo que vigila `test/motion_contract_test.dart`.
+    _controller = AnimationController(
+      vsync: this,
+      duration: MotionTokens.chart,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // `MediaQuery` no se lee en `initState`; aquí ya está disponible. Si el
+    // sistema pide reducir movimiento, el giro no arranca nunca.
+    if (widget.spinning && !prefersReducedMotion(context)) {
+      if (!_controller.isAnimating && _controller.value == 0) {
+        _controller.repeat();
+      }
+    } else {
+      _detener();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_RotatingIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.spinning != widget.spinning) {
+      if (widget.spinning && !prefersReducedMotion(context)) {
+        _controller.repeat();
+      } else {
+        _detener();
+      }
+    }
+  }
+
+  /// Parar **y** volver a cero: dejarlo donde cayó lo congelaría torcido.
+  void _detener() {
+    if (!_controller.isAnimating && _controller.value == 0) return;
+    _controller.stop();
+    _controller.value = 0;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icono = Icon(widget.icon, size: widget.size, color: widget.color);
+    // Con movimiento reducido el icono se pinta quieto: girar es movimiento
+    // decorativo, y la barra de progreso ya informa de la carga.
+    if (prefersReducedMotion(context)) return icono;
+    return RotationTransition(turns: _controller, child: icono);
+  }
+}
+
+/// Esqueleto del dashboard móvil: la composición real (filtro, KPIs, gráficos,
+/// inventario y accesos) en formas grises.
+///
+/// Nada de cifras de relleno: un cero se lee como un dato medido y el contrato
+/// del repo prohíbe inventar datos, así que aquí solo hay cajas.
+class _DashboardSkeleton extends StatelessWidget {
+  const _DashboardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return SkeletonScope(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: const [
+            // Filtro de tiempo
+            SkeletonPanel(
+              child: Row(
+                children: [
+                  SkeletonBox(width: 24, height: 24, radius: 6),
+                  SizedBox(width: 12),
+                  SkeletonBox(width: 60, height: 14),
+                  SizedBox(width: 16),
+                  Expanded(
+                    child: SkeletonBox(
+                      width: double.infinity,
+                      height: 36,
+                      radius: 8,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: 24),
+            // Fila de título + refrescar
+            SkeletonBox(width: 170, height: 18),
+            SizedBox(height: 12),
+            // KPI a lo ancho y pareja de KPIs
+            SkeletonPanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonBox(width: 90, height: 12),
+                  SizedBox(height: 12),
+                  SkeletonBox(width: 170, height: 22),
+                  SizedBox(height: 10),
+                  SkeletonBox(width: 120, height: 11),
+                ],
+              ),
+            ),
+            SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: SkeletonPanel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkeletonBox(width: 70, height: 12),
+                        SizedBox(height: 12),
+                        SkeletonBox(width: 90, height: 22),
+                        SizedBox(height: 10),
+                        SkeletonBox(width: 80, height: 11),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: SkeletonPanel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkeletonBox(width: 70, height: 12),
+                        SizedBox(height: 12),
+                        SkeletonBox(width: 90, height: 22),
+                        SizedBox(height: 10),
+                        SkeletonBox(width: 80, height: 11),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: 24),
+            // Gráfico de ventas
+            SkeletonBox(width: 200, height: 18),
+            SizedBox(height: 12),
+            SkeletonPanel(
+              child: SkeletonBox(
+                width: double.infinity,
+                height: 190,
+                radius: 8,
+              ),
+            ),
+            SizedBox(height: 24),
+            // Dona + leyenda
+            SkeletonBox(width: 220, height: 18),
+            SizedBox(height: 12),
+            SkeletonPanel(
+              child: Row(
+                children: [
+                  SkeletonBox(width: 150, height: 150, radius: 75),
+                  SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkeletonBox(width: double.infinity, height: 12),
+                        SizedBox(height: 10),
+                        SkeletonBox(width: double.infinity, height: 12),
+                        SizedBox(height: 10),
+                        SkeletonBox(width: double.infinity, height: 12),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: 24),
+            // Accesos rápidos
+            SkeletonBox(width: 150, height: 18),
+            SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: SkeletonBox(height: 64, radius: 12)),
+                SizedBox(width: 12),
+                Expanded(child: SkeletonBox(height: 64, radius: 12)),
+              ],
+            ),
+            SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: SkeletonBox(height: 64, radius: 12)),
+                SizedBox(width: 12),
+                Expanded(child: SkeletonBox(height: 64, radius: 12)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
