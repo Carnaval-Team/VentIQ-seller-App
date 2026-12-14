@@ -25,6 +25,7 @@ import '../models/resumen_tpv_usuario.dart';
 import '../models/sales.dart';
 import '../models/sales_analyst_models.dart';
 import '../services/sales_service.dart';
+import '../services/drawer_menu_service.dart';
 import '../services/moneda_consolidacion_service.dart';
 import '../services/sales_analyst_controller.dart';
 import '../services/subscription_service.dart';
@@ -2742,15 +2743,20 @@ class _SalesScreenState extends State<SalesScreen>
                         label: Text('TPVs y Vendedores'),
                       ),
                     ),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () =>
-                            Navigator.pushNamed(context, '/tpv-prices'),
-                        icon: Icon(Icons.attach_money),
-                        label: Text('Precios TPV'),
+                    // Listas de precios por TPV (D8): solo quien las gestiona
+                    // ve el acceso; el resto no debe aterrizar en una pantalla
+                    // que le va a negar el paso.
+                    if (DrawerMenuService.visible('/price-lists')) ...[
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () =>
+                              Navigator.pushNamed(context, '/price-lists'),
+                          icon: Icon(Icons.price_change_outlined),
+                          label: Text('Listas de precios'),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ],

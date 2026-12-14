@@ -15,6 +15,7 @@ import '../services/user_preferences_service.dart';
 import 'add_product_screen.dart';
 import 'product_detail_screen.dart';
 import 'excel_import_screen.dart';
+import 'price_lists/price_lists_screen.dart';
 import '../models/ai_product_models.dart';
 import '../services/barcode_service.dart';
 import '../widgets/admin_drawer.dart';
@@ -81,6 +82,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
   bool _hasAdvancedPlan = false;
   bool _isLoadingAdvancedPlan = true;
   bool _isAlmacenero = false;
+
+  /// F3: la pestaña «Listas de precios» solo existe para gerente y dueño (D8).
+  bool _canViewPriceLists = false;
   double _usdRate = 0.0;
 
   @override
@@ -108,11 +112,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
       _permissionsService.canPerformAction('product.create'),
       _permissionsService.canPerformAction('product.edit'),
       _permissionsService.canPerformAction('product.delete'),
+      _permissionsService.canPerformAction('price_list.view'),
     ]);
 
     final canCreate = permissions[0] && !_isAlmacenero;
     final canEdit = permissions[1] && !_isAlmacenero;
     final canDelete = permissions[2] && !_isAlmacenero;
+    final canViewPriceLists = permissions[3];
 
     print('  • Crear producto: $canCreate');
     print('  • Editar producto: $canEdit');
@@ -123,6 +129,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       _canCreateProduct = canCreate;
       _canEditProduct = canEdit;
       _canDeleteProduct = canDelete;
+      _canViewPriceLists = canViewPriceLists;
     });
   }
 
@@ -214,8 +221,19 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
+    final productos = Column(
+      children: [
+        _buildSearchAndFilters(),
+        Expanded(
+          child: _isLoading ? _buildLoadingState() : _buildProductsList(),
+        ),
+      ],
+    );
+
+    return DefaultTabController(
+      length: _canViewPriceLists ? 2 : 1,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Column(
           mainAxisSize: MainAxisSize.min,
@@ -258,6 +276,17 @@ class _ProductsScreenState extends State<ProductsScreen> {
         backgroundColor: AppColors.primary,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
+        bottom: _canViewPriceLists
+            ? const TabBar(
+                labelColor: Colors.white,
+                unselectedLabelColor: Colors.white70,
+                indicatorColor: Colors.white,
+                tabs: [
+                  Tab(text: 'Productos'),
+                  Tab(text: 'Listas de precios'),
+                ],
+              )
+            : null,
         actions: [
           IconButton(
             icon: const Icon(Icons.price_change_outlined, color: Colors.white),
@@ -294,26 +323,27 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          _buildSearchAndFilters(),
-          Expanded(
-            child: _isLoading ? _buildLoadingState() : _buildProductsList(),
-          ),
-        ],
-      ),
-      endDrawer: const AdminDrawer(),
+        body: _canViewPriceLists
+            ? TabBarView(
+                children: [
+                  productos,
+                  const PriceListsScreen(embedded: true),
+                ],
+              )
+            : productos,
+        endDrawer: const AdminDrawer(),
       bottomNavigationBar: AdminBottomNavigation(
         currentIndex: 1,
         onTap: _onBottomNavTap,
       ),
-      floatingActionButton: _canCreateProduct
-          ? FloatingActionButton(
-              onPressed: _showAddProductDialog,
-              backgroundColor: AppColors.primary,
-              child: const Icon(Icons.add, color: Colors.white),
-            )
-          : null,
+        floatingActionButton: _canCreateProduct
+            ? FloatingActionButton(
+                onPressed: _showAddProductDialog,
+                backgroundColor: AppColors.primary,
+                child: const Icon(Icons.add, color: Colors.white),
+              )
+            : null,
+      ),
     );
   }
 

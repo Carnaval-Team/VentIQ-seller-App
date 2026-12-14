@@ -436,38 +436,12 @@ class _AdminDrawerState extends State<AdminDrawer> {
                   },
                 ),
 
-                // Listas de precios por TPV (D8): solo gerente y dueño. La
-                // decisión viene precargada; el build no consulta permisos.
-                FutureBuilder<bool>(
-                  future: _cachedCanNavigate(
-                    '/price-lists',
-                    context,
-                    showDialog: false,
-                  ),
-                  builder: (context, snapshot) {
-                    if (snapshot.data != true) {
-                      return const SizedBox.shrink();
-                    }
-                    return Column(
-                      children: [
-                        _buildDrawerItem(
-                          context,
-                          icon: Icons.price_change_outlined,
-                          title: 'Listas de precios',
-                          subtitle: 'Precio USD por producto y TPV asignado',
-                          onTap: () {
-                            Navigator.pop(context);
-                            NavigationGuard.navigateWithPermission(
-                              context,
-                              '/price-lists',
-                            );
-                          },
-                        ),
-                        const Divider(height: 1),
-                      ],
-                    );
-                  },
-                ),
+                // Listas de precios por TPV: NO va en el drawer. Vive como
+                // pestaña dentro de Productos («Productos | Listas de precios»),
+                // que es donde se configura el catálogo. La ruta `/price-lists`
+                // sigue existiendo para los enlaces desde la ficha del TPV y el
+                // detalle del producto, y sigue precargando su visibilidad en
+                // DrawerMenuService como proxy de permiso.
 
                 // Cocinas - solo si la tienda opera en modo restaurante.
                 // Sin mesas no hay comandas, así que la entrada se oculta en

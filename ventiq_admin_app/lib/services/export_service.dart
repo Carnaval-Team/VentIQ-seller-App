@@ -1646,6 +1646,194 @@ class ExportService {
     }
   }
 
+  /// Exporta una lista de precios (o el catálogo como plantilla) a Excel.
+  ///
+  /// Columnas del contrato §6: `id_producto, sku, nombre, precio_usd,
+  /// precio_cup_referencia`. Al importar solo se leen las dos primeras columnas
+  /// útiles (`id_producto` y `precio_usd`); el resto es informativo.
+  Future<void> exportPriceList({
+    required BuildContext context,
+    required String listaNombre,
+    required List<Map<String, dynamic>> filas,
+    bool comoPlantilla = false,
+  }) async {
+    final ahora = DateTime.now();
+    final marca = DateFormat('yyyyMMdd_HHmmss').format(ahora);
+    final nombre = _cleanFileName(listaNombre);
+    final fileName = comoPlantilla
+        ? 'Plantilla_catalogo_precios_$marca.xlsx'
+        : 'Lista_precios_${nombre}_$marca.xlsx';
+    const mimeType =
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    try {
+      final bytes = _generatePriceListExcel(filas: filas);
+
+      if (kIsWeb) {
+        _downloadFileWeb(bytes, fileName, mimeType);
+      } else {
+        await _saveOrShareFile(
+          context,
+          bytes: bytes,
+          fileName: fileName,
+          mimeType: mimeType,
+          subject: comoPlantilla
+              ? 'Plantilla de listas de precios'
+              : 'Lista de precios $listaNombre',
+          text:
+              'Generado el ${DateFormat('dd/MM/yyyy HH:mm').format(ahora)}',
+        );
+      }
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              comoPlantilla
+                  ? 'Plantilla del catálogo generada (${filas.length} productos)'
+                  : 'Lista exportada (${filas.length} productos)',
+            ),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al exportar la lista de precios: $e'),
+            backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Descarga el resultado de una importación con las filas rechazadas y su
+  /// motivo, para corregirlas y reimportar sin perder el resto.
+  Future<void> exportPriceListImportErrors({
+    required BuildContext context,
+    required String listaNombre,
+    required List<Map<String, dynamic>> errores,
+  }) async {
+    final ahora = DateTime.now();
+    final marca = DateFormat('yyyyMMdd_HHmmss').format(ahora);
+    final fileName = 'Errores_importacion_${_cleanFileName(listaNombre)}_$marca.xlsx';
+    const mimeType =
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    try {
+      final bytes = _generatePriceListImportErrorsExcel(errores);
+      if (kIsWeb) {
+        _downloadFileWeb(bytes, fileName, mimeType);
+      } else {
+        await _saveOrShareFile(
+          context,
+          bytes: bytes,
+          fileName: fileName,
+          mimeType: mimeType,
+          subject: 'Errores de importación de la lista $listaNombre',
+          text:
+              'Generado el ${DateFormat('dd/MM/yyyy HH:mm').format(ahora)}',
+        );
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Errores exportados (${errores.length} filas)'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al exportar los errores: $e'),
+            backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Genera la hoja con la cabecera exacta que espera el importador.
+  Uint8List _generatePriceListExcel({
+    required List<Map<String, dynamic>> filas,
+  }) {
+    final book = Excel.createExcel();
+    const hoja = 'Lista de precios';
+    final defaultSheet = book.getDefaultSheet();
+    if (defaultSheet != null) book.rename(defaultSheet, hoja);
+    final sheet = book[hoja];
+    sheet.setColumnWidth(0, 14);
+    sheet.setColumnWidth(1, 20);
+    sheet.setColumnWidth(2, 44);
+    sheet.setColumnWidth(3, 14);
+    sheet.setColumnWidth(4, 24);
+
+    sheet.appendRow([
+      TextCellValue('id_producto'),
+      TextCellValue('sku'),
+      TextCellValue('nombre'),
+      TextCellValue('precio_usd'),
+      TextCellValue('precio_cup_referencia'),
+    ]);
+
+    for (final fila in filas) {
+      final id = fila['id_producto'];
+      final usd = fila['precio_usd'];
+      final cup = fila['precio_cup_referencia'];
+      sheet.appendRow([
+        IntCellValue(id is num ? id.toInt() : int.tryParse('$id') ?? 0),
+        TextCellValue((fila['sku'] ?? '').toString()),
+        TextCellValue((fila['nombre'] ?? '').toString()),
+        if (usd is num) DoubleCellValue(usd.toDouble()) else TextCellValue(''),
+        if (cup is num) DoubleCellValue(cup.toDouble()) else TextCellValue(''),
+      ]);
+    }
+
+    final encoded = book.encode();
+    if (encoded == null) {
+      throw Exception('No se pudo generar el archivo Excel');
+    }
+    return Uint8List.fromList(encoded);
+  }
+
+  Uint8List _generatePriceListImportErrorsExcel(
+    List<Map<String, dynamic>> errores,
+  ) {
+    final book = Excel.createExcel();
+    const hoja = 'Errores';
+    final defaultSheet = book.getDefaultSheet();
+    if (defaultSheet != null) book.rename(defaultSheet, hoja);
+    final sheet = book[hoja];
+    sheet.setColumnWidth(0, 10);
+    sheet.setColumnWidth(1, 16);
+    sheet.setColumnWidth(2, 60);
+    sheet.appendRow([
+      TextCellValue('fila'),
+      TextCellValue('id_producto'),
+      TextCellValue('motivo'),
+    ]);
+    for (final error in errores) {
+      final fila = error['fila'];
+      sheet.appendRow([
+        IntCellValue(fila is num ? fila.toInt() : int.tryParse('$fila') ?? 0),
+        TextCellValue((error['id_producto'] ?? '').toString()),
+        TextCellValue((error['motivo'] ?? '').toString()),
+      ]);
+    }
+    final encoded = book.encode();
+    if (encoded == null) {
+      throw Exception('No se pudo generar el archivo Excel');
+    }
+    return Uint8List.fromList(encoded);
+  }
+
   /// Descarga un archivo en web usando AnchorElement
   void _downloadFileWeb(Uint8List bytes, String fileName, String mimeType) {
     if (kIsWeb) {

@@ -92,34 +92,26 @@ class TpvService {
     }
   }
 
-  /// Actualiza un TPV existente
+  /// Actualiza un TPV existente.
+  ///
+  /// `app_dat_tpv` solo tiene `denominacion` como campo editable por esta vía:
+  /// no existen `descripcion`, `id_vendedor`, `ubicacion`, `es_activo` ni
+  /// `updated_at`. El vendedor se asigna en `app_dat_vendedor` y el servicentro
+  /// tiene su propia pantalla.
   static Future<bool> updateTpv({
     required int id,
-    String? denominacion,
-    String? descripcion,
-    int? idVendedor,
-    String? ubicacion,
-    bool? esActivo,
+    required String denominacion,
   }) async {
     try {
       final userPrefs = UserPreferencesService();
-      final storeId = await userPrefs.getIdTienda(); // ✅
+      final storeId = await userPrefs.getIdTienda();
       if (storeId == null) {
         throw Exception('No se pudo obtener el ID de la tienda del usuario');
       }
 
-      final updateData = <String, dynamic>{};
-      if (denominacion != null) updateData['denominacion'] = denominacion;
-      if (descripcion != null) updateData['descripcion'] = descripcion;
-      if (idVendedor != null) updateData['id_vendedor'] = idVendedor;
-      if (ubicacion != null) updateData['ubicacion'] = ubicacion;
-      if (esActivo != null) updateData['es_activo'] = esActivo;
-
-      updateData['updated_at'] = DateTime.now().toIso8601String();
-
       await _supabase
           .from('app_dat_tpv')
-          .update(updateData)
+          .update({'denominacion': denominacion})
           .eq('id', id)
           .eq('id_tienda', storeId);
 
@@ -131,7 +123,12 @@ class TpvService {
     }
   }
 
-  /// Elimina un TPV (soft delete)
+  /// Elimina un TPV.
+  ///
+  /// `app_dat_tpv` **no** tiene borrado lógico: no existen `es_activo` ni
+  /// `deleted_at`, así que se borra la fila. El bloqueo pasa a ser «tiene una
+  /// lista de precios asignada» (`app_dat_lista_precio_tpv`), que hay que
+  /// desasignar antes desde Listas de precios.
   static Future<bool> deleteTpv(int id) async {
     try {
       final userPrefs = UserPreferencesService();
@@ -140,25 +137,15 @@ class TpvService {
         throw Exception('No se pudo obtener el ID de la tienda del usuario');
       }
 
-      // Verificar si el TPV tiene precios asociados (SIN filtrar por id_tienda)
-      final pricesCount = await _supabase
-          .from('app_dat_precio_tpv')
-          .select('id')
-          .eq('id_tpv', id)
-          .isFilter('deleted_at', null)
-          .count(CountOption.exact);
-
-      if ((pricesCount.count ?? 0) > 0) {
-        print('⚠️ No se puede eliminar TPV con precios asociados');
+      final validacion = await validateTpvDeletion(id);
+      if (validacion['can_delete'] != true) {
+        print('⚠️ No se puede eliminar el TPV $id: ${validacion['reasons']}');
         return false;
       }
 
       await _supabase
           .from('app_dat_tpv')
-          .update({
-            'es_activo': false,
-            'deleted_at': DateTime.now().toIso8601String(),
-          })
+          .delete()
           .eq('id', id)
           .eq('id_tienda', storeId);
 
@@ -204,7 +191,10 @@ class TpvService {
     }
   }
 
-  /// Obtiene estadísticas de un TPV específico
+  /// Obtiene estadísticas de un TPV específico.
+  ///
+  /// En lugar de los precios del módulo viejo de precios por TPV (retirado),
+  /// informa de la lista de precios asignada y de cuántos productos tiene.
   static Future<Map<String, dynamic>> getTpvStatistics(int tpvId) async {
     try {
       final userPrefs = UserPreferencesService();
@@ -213,25 +203,31 @@ class TpvService {
         throw Exception('No se pudo obtener el ID de la tienda del usuario');
       }
 
-      // Contar precios activos del TPV (SIN filtrar por id_tienda)
-      final activePrices = await _supabase
-          .from('app_dat_precio_tpv')
-          .select('id')
-          .eq('id_tpv', tpvId)
-          .eq('es_activo', true)
-          .isFilter('deleted_at', null)
-          .count(CountOption.exact);
+      final asignacion =
+          await _supabase
+              .from('app_dat_lista_precio_tpv')
+              .select('id_lista')
+              .eq('id_tpv', tpvId)
+              .maybeSingle();
 
-      // Contar productos únicos con precios (SIN filtrar por id_tienda)
-      final uniqueProducts = await _supabase
-          .from('app_dat_precio_tpv')
-          .select('id_producto')
-          .eq('id_tpv', tpvId)
-          .eq('es_activo', true)
-          .isFilter('deleted_at', null);
-
-      final productCount =
-          uniqueProducts.map((item) => item['id_producto']).toSet().length;
+      final idLista = asignacion?['id_lista'];
+      var productos = 0;
+      String? nombreLista;
+      if (idLista is num) {
+        final lista =
+            await _supabase
+                .from('app_dat_lista_precio')
+                .select('nombre')
+                .eq('id', idLista.toInt())
+                .maybeSingle();
+        nombreLista = lista?['nombre']?.toString();
+        final items = await _supabase
+            .from('app_dat_lista_precio_producto')
+            .select('id_producto')
+            .eq('id_lista', idLista.toInt())
+            .count(CountOption.exact);
+        productos = items.count ?? 0;
+      }
 
       // Obtener última venta
       final lastSale =
@@ -245,23 +241,23 @@ class TpvService {
 
       return {
         'tpv_id': tpvId,
-        'active_prices': activePrices.count ?? 0,
-        'unique_products': productCount,
+        'tiene_lista': idLista != null,
+        'lista_nombre': nombreLista,
+        'productos_lista': productos,
         'last_sale': lastSale?['created_at'],
         'last_updated': DateTime.now().toIso8601String(),
       };
     } catch (e) {
       print('❌ Error obteniendo estadísticas del TPV: $e');
-      return {
-        'tpv_id': tpvId,
-        'active_prices': 0,
-        'unique_products': 0,
-        'error': e.toString(),
-      };
+      // Un error no puede parecer «sin lista»: se devuelve el motivo.
+      return {'tpv_id': tpvId, 'error': e.toString()};
     }
   }
 
-  /// Valida si se puede eliminar un TPV
+  /// Valida si se puede eliminar un TPV.
+  ///
+  /// El bloqueo es tener una **lista de precios asignada** (el módulo de
+  /// precios por TPV viejo ya no existe) o ventas recientes.
   static Future<Map<String, dynamic>> validateTpvDeletion(int tpvId) async {
     try {
       final userPrefs = UserPreferencesService();
@@ -270,38 +266,39 @@ class TpvService {
         throw Exception('No se pudo obtener el ID de la tienda del usuario');
       }
 
-      // Verificar precios activos (SIN filtrar por id_tienda)
-      final activePrices = await _supabase
-          .from('app_dat_precio_tpv')
-          .select('id')
-          .eq('id_tpv', tpvId)
-          .eq('es_activo', true)
-          .isFilter('deleted_at', null)
-          .count(CountOption.exact);
+      final asignacion =
+          await _supabase
+              .from('app_dat_lista_precio_tpv')
+              .select('id_lista')
+              .eq('id_tpv', tpvId)
+              .maybeSingle();
+      final tieneLista = asignacion != null;
 
       // Verificar ventas recientes (últimos 30 días)
-      final thirtyDaysAgo = DateTime.now().subtract(Duration(days: 30));
-      final recentSales = await _supabase
-          .from('app_dat_operacion_venta')
-          .select('id')
-          .eq('id_tpv', tpvId)
-          .gte('created_at', thirtyDaysAgo.toIso8601String())
-          .count(CountOption.exact);
+      final thirtyDaysAgo = DateTime.now().subtract(const Duration(days: 30));
+      final recentSales =
+          await _supabase
+              .from('app_dat_operacion_venta')
+              .select('id')
+              .eq('id_tpv', tpvId)
+              .gte('created_at', thirtyDaysAgo.toIso8601String())
+              .count(CountOption.exact);
+      final ventasRecientes = recentSales.count ?? 0;
 
-      final canDelete =
-          (activePrices.count ?? 0) == 0 && (recentSales.count ?? 0) == 0;
+      final canDelete = !tieneLista && ventasRecientes == 0;
 
       return {
         'can_delete': canDelete,
-        'active_prices': activePrices.count ?? 0,
-        'recent_sales': recentSales.count ?? 0,
+        'tiene_lista': tieneLista,
+        'recent_sales': ventasRecientes,
         'reasons':
             canDelete
-                ? []
-                : [
-                  if ((activePrices.count ?? 0) > 0)
-                    'Tiene precios activos asociados',
-                  if ((recentSales.count ?? 0) > 0)
+                ? <String>[]
+                : <String>[
+                  if (tieneLista)
+                    'Tiene una lista de precios asignada: desasígnala en '
+                        'Listas de precios antes de eliminarlo',
+                  if (ventasRecientes > 0)
                     'Tiene ventas recientes (últimos 30 días)',
                 ],
       };
@@ -395,13 +392,12 @@ class TpvService {
         throw Exception('No se pudo obtener el ID de la tienda del usuario');
       }
 
-      // Obtener todos los TPVs activos
+      // `app_dat_tpv` no tiene `es_activo`, `deleted_at` ni `descripcion`: se
+      // listan todos los TPV de la tienda.
       final allTpvs = await _supabase
           .from('app_dat_tpv')
-          .select('id, denominacion, descripcion')
-          .eq('id_tienda', storeId)
-          .eq('es_activo', true)
-          .isFilter('deleted_at', null);
+          .select('id, denominacion')
+          .eq('id_tienda', storeId);
 
       // Obtener TPVs que ya tienen vendedor asignado
       final tpvsConVendedor = await _supabase

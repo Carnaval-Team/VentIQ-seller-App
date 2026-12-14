@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../services/user_preferences_service.dart';
 import '../theme/ventiq_home_theme.dart';
 import '../services/auth_service.dart';
 import '../services/settings_integration_service.dart';
 import '../services/auto_sync_service.dart';
-import '../services/update_service.dart';
 import '../services/subscription_guard_service.dart';
 import '../services/connectivity_service.dart';
+import '../services/mandatory_update_gate.dart';
 import '../services/smart_offline_manager.dart';
 import '../services/servicentro_service.dart';
 import '../utils/navigation_helper.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -64,14 +62,14 @@ class _SplashScreenState extends State<SplashScreen> {
             Navigator.of(context).pushReplacementNamed('/subscription-detail');
           } else {
             await ServicentroService.primeCache();
-            final home = await NavigationHelper.homeRoute();
             if (!mounted) return;
-            Navigator.of(context).pushReplacementNamed(home);
-          }
-          if (hasLicense && !fullOfflineReady) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _checkForUpdatesAfterNavigation();
-            });
+            // El guardián decide antes de entrar al home. En full offline no
+            // se consulta al servidor: manda el veredicto cacheado (G3/G4).
+            await MandatoryUpdateGate.instance.entrarAlHome(
+              context,
+              hayRed: fullOfflineReady ? false : null,
+              resolverHome: NavigationHelper.homeRoute,
+            );
           }
         }
       } else {
@@ -165,14 +163,12 @@ class _SplashScreenState extends State<SplashScreen> {
             } catch (_) {
               await ServicentroService.primeCache();
             }
-            final destino = await NavigationHelper.homeRoute();
             if (!mounted) return;
-            Navigator.of(context).pushReplacementNamed(destino);
-          }
-          if (hasLicense) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _checkForUpdatesAfterNavigation();
-            });
+            // Guardián de actualización obligatoria antes del home.
+            await MandatoryUpdateGate.instance.entrarAlHome(
+              context,
+              resolverHome: NavigationHelper.homeRoute,
+            );
           }
         }
       } else {
@@ -236,9 +232,13 @@ class _SplashScreenState extends State<SplashScreen> {
 
       if (mounted) {
         if (hasLicense) {
-          final destino = await NavigationHelper.homeRoute();
-          if (!mounted) return;
-          Navigator.of(context).pushReplacementNamed(destino);
+          // Guardián de actualización obligatoria antes del home. Aquí no hay
+          // red conocida: se decide con la caché del veredicto (G3/G4).
+          await MandatoryUpdateGate.instance.entrarAlHome(
+            context,
+            hayRed: false,
+            resolverHome: NavigationHelper.homeRoute,
+          );
         } else {
           Navigator.of(context).pushReplacementNamed('/subscription-detail');
         }
@@ -296,277 +296,6 @@ class _SplashScreenState extends State<SplashScreen> {
         '❌ Error configurando servicios inteligentes desde SplashScreen: $e',
       );
       // No lanzamos el error para no afectar el flujo de navegación
-    }
-  }
-
-  /// Verificar actualizaciones después de navegar a la vista principal
-  Future<void> _checkForUpdatesAfterNavigation() async {
-    // Esperar más tiempo para que la navegación se complete totalmente
-    await Future.delayed(const Duration(seconds: 3));
-
-    try {
-      print(
-        '🔍 Verificando actualizaciones automáticamente desde SplashScreen...',
-      );
-
-      // Verificar que el contexto sigue siendo válido
-      if (!mounted) {
-        print(
-          '❌ Contexto no válido, cancelando verificación de actualizaciones',
-        );
-        return;
-      }
-
-      final updateInfo = await UpdateService.checkForUpdates();
-
-      if (updateInfo['hay_actualizacion'] == true && mounted) {
-        print('🆕 Actualización disponible detectada desde SplashScreen');
-        // Solo mostrar si hay actualización disponible
-        _showUpdateAvailableDialog(updateInfo);
-      } else {
-        print('✅ No hay actualizaciones disponibles desde SplashScreen');
-      }
-    } catch (e) {
-      print(
-        '❌ Error verificando actualizaciones automáticamente desde SplashScreen: $e',
-      );
-      // No mostrar error al usuario, es una verificación silenciosa
-    }
-  }
-
-  /// Mostrar diálogo cuando hay actualización disponible
-  void _showUpdateAvailableDialog(Map<String, dynamic> updateInfo) {
-    final bool isObligatory = updateInfo['obligatoria'] ?? false;
-    final String newVersion = updateInfo['version_disponible'] ?? 'Desconocida';
-    final String currentVersion =
-        updateInfo['current_version'] ?? 'Desconocida';
-
-    // Verificar que el contexto sea válido antes de mostrar el diálogo
-    if (!mounted) {
-      print('❌ Contexto no válido para mostrar diálogo de actualización');
-      return;
-    }
-
-    print('📱 Mostrando diálogo de actualización desde SplashScreen');
-
-    showDialog(
-      context: context,
-      barrierDismissible: !isObligatory,
-      builder:
-          (context) => AlertDialog(
-            title: Row(
-              children: [
-                Icon(
-                  isObligatory ? Icons.warning : Icons.system_update,
-                  color: isObligatory ? Colors.orange : Colors.blue,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    isObligatory
-                        ? 'Actualización Obligatoria'
-                        : 'Nueva Versión Disponible',
-                    style: const TextStyle(fontSize: 16),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Nueva versión disponible: $newVersion'),
-                Text('Versión actual: $currentVersion'),
-                const SizedBox(height: 16),
-                if (isObligatory)
-                  const Text(
-                    'Esta actualización es obligatoria y debe instalarse para continuar usando la aplicación.',
-                    style: TextStyle(
-                      color: Colors.orange,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  )
-                else
-                  const Text(
-                    'Se recomienda actualizar para obtener las últimas mejoras y correcciones.',
-                  ),
-              ],
-            ),
-            actions: [
-              if (!isObligatory)
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Más tarde'),
-                ),
-              ElevatedButton(
-                onPressed: () => _downloadUpdate(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: isObligatory ? Colors.orange : Colors.blue,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Descargar'),
-              ),
-            ],
-          ),
-    );
-  }
-
-  /// Descargar actualización
-  Future<void> _downloadUpdate() async {
-    try {
-      final Uri url = Uri.parse(UpdateService.downloadUrl);
-
-      print('🔗 Intentando abrir URL: ${url.toString()}');
-
-      // Intentar diferentes modos de lanzamiento
-      bool launched = false;
-
-      // Método 1: Intentar con navegador web
-      try {
-        launched = await launchUrl(url, mode: LaunchMode.externalApplication);
-        print('✅ Método 1 (externalApplication): $launched');
-      } catch (e) {
-        print('❌ Método 1 falló: $e');
-      }
-
-      // Método 2: Si falla, intentar con navegador interno
-      if (!launched) {
-        try {
-          launched = await launchUrl(url, mode: LaunchMode.inAppWebView);
-          print('✅ Método 2 (inAppWebView): $launched');
-        } catch (e) {
-          print('❌ Método 2 falló: $e');
-        }
-      }
-
-      // Método 3: Si falla, intentar modo plataforma
-      if (!launched) {
-        try {
-          launched = await launchUrl(url);
-          print('✅ Método 3 (default): $launched');
-        } catch (e) {
-          print('❌ Método 3 falló: $e');
-        }
-      }
-
-      if (launched) {
-        // Cerrar diálogo
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
-
-        // Mostrar mensaje de confirmación
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('📱 Descarga iniciada - Instala la nueva versión'),
-              backgroundColor: Colors.blue,
-              duration: Duration(seconds: 4),
-            ),
-          );
-        }
-      } else {
-        // Si todos los métodos fallan, mostrar diálogo con URL para copiar
-        _showManualDownloadDialog();
-      }
-    } catch (e) {
-      print('❌ Error general abriendo enlace de descarga: $e');
-      _showManualDownloadDialog();
-    }
-  }
-
-  /// Mostrar diálogo para descarga manual
-  void _showManualDownloadDialog() {
-    showDialog(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.download, color: Colors.blue),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Descarga Manual',
-                    style: TextStyle(fontSize: 16),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'No se pudo abrir automáticamente el enlace de descarga.',
-                ),
-                const SizedBox(height: 16),
-                const Text('Copia este enlace y ábrelo en tu navegador:'),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[100],
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.grey[300]!),
-                  ),
-                  child: SelectableText(
-                    UpdateService.downloadUrl,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).pop(); // Cerrar diálogo manual
-                  Navigator.of(
-                    context,
-                  ).pop(); // Cerrar diálogo de actualización
-                },
-                child: const Text('Cerrar'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  // Intentar copiar al portapapeles
-                  try {
-                    await _copyToClipboard(UpdateService.downloadUrl);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('📋 Enlace copiado al portapapeles'),
-                          backgroundColor: Colors.green,
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    print('❌ Error copiando al portapapeles: $e');
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Copiar Enlace'),
-              ),
-            ],
-          ),
-    );
-  }
-
-  /// Copiar texto al portapapeles
-  Future<void> _copyToClipboard(String text) async {
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-    } catch (e) {
-      print('❌ Error copiando al portapapeles: $e');
-      rethrow;
     }
   }
 

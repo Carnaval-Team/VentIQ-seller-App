@@ -26,6 +26,11 @@ class _Queue extends Fake implements OfflineDatabaseService {
   Future<void> markAdminOpError(String clientUuid, String error) async {
     errors[clientUuid] = error;
   }
+
+  // F6: el sync descarta antes las operaciones de tipos retirados
+  // (`tpv_price_upsert`). Aquí no hay ninguna.
+  @override
+  Future<int> descartarOperacionesRetiradas() async => 0;
 }
 
 void main() {

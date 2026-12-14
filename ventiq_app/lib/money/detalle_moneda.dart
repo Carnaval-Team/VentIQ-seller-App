@@ -55,6 +55,12 @@ class DetalleMoneda {
     required String precio,
     required String tasa,
     required int idMedioPago,
+    // Listas de precios por TPV (F4.2): el snapshot de la línea guarda de
+    // dónde salió el precio. Sin lista quedan fuera y el payload no cambia.
+    String? origenPrecio,
+    int? idLista,
+    double? tasaLista,
+    String? metodoRedondeo,
   }) {
     if (cantidad <= 0) {
       throw DetalleMonedaException('La cantidad tiene que ser mayor que cero');
@@ -63,6 +69,17 @@ class DetalleMoneda {
       throw DetalleMonedaException('Falta la tasa configurada de USD');
     }
     final tasaEfectiva = moneda == 'CUP' ? '1.00' : tasa;
+    final snapshotPrecio = <String, dynamic>{'valor_publicado': precio};
+    if (origenPrecio != null) {
+      snapshotPrecio['origen_precio'] = origenPrecio;
+    }
+    if (idLista != null) snapshotPrecio['id_lista'] = idLista;
+    if (tasaLista != null) {
+      snapshotPrecio['tasa_lista'] = tasaLista.toStringAsFixed(2);
+    }
+    if (metodoRedondeo != null) {
+      snapshotPrecio['metodo_redondeo'] = metodoRedondeo;
+    }
     return ProductCurrencySeleccion(
       idLineaCliente: UuidGenerator.v4(),
       idProducto: '$idProducto',
@@ -72,7 +89,7 @@ class DetalleMoneda {
       idMedioPago: idMedioPago,
       precioUnitarioNativo: precio,
       descuentoManualUnitario: '0.00',
-      snapshotPrecio: {'valor_publicado': precio},
+      snapshotPrecio: snapshotPrecio,
       snapshotTasa: {
         'valor_publicado': tasaEfectiva,
         'evidencia_publicacion': 'tasa-$moneda-$tasaEfectiva',

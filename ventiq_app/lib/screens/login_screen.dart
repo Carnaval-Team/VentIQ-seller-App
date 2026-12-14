@@ -19,6 +19,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
 import '../services/comanda_service.dart';
 import '../services/currency_service.dart';
+import '../services/mandatory_update_gate.dart';
 import '../utils/navigation_helper.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -435,12 +436,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 // Verificar si la suscripción está próxima a vencer
                 await _checkAndShowSubscriptionWarning(idTienda);
 
-                // Destino según rol: gerente/supervisor → gestión, personal de
-                // cocina → KDS, resto → catálogo o mesas. Lo resuelve
+                // Guardián de actualización obligatoria antes del home. El
+                // destino (gestión, KDS, catálogo o mesas) lo resuelve dentro
                 // NavigationHelper para no duplicar el criterio aquí.
-                final destino = await NavigationHelper.homeRoute();
-                if (!mounted) return;
-                Navigator.of(context).pushReplacementNamed(destino);
+                await MandatoryUpdateGate.instance.entrarAlHome(
+                  context,
+                  resolverHome: NavigationHelper.homeRoute,
+                );
               } else {
                 // Sin suscripción activa - ir a detalles de suscripción
                 Navigator.of(
@@ -625,10 +627,14 @@ class _LoginScreenState extends State<LoginScreen> {
         if (hasActiveSubscription) {
           // Mismo criterio que el login online, pero SIN consultar el rol de
           // cocina: aquí no hay red. Se usa el que quedó cacheado del último
-          // login online, que es justo para lo que se cacheó.
-          final destino = await NavigationHelper.homeRoute();
-          if (!mounted) return true;
-          Navigator.of(context).pushReplacementNamed(destino);
+          // login online, que es justo para lo que se cacheó. El guardián no
+          // consulta al servidor (hayRed: false): manda el veredicto cacheado
+          // y, si no lo hay, se entra (G3/G4).
+          await MandatoryUpdateGate.instance.entrarAlHome(
+            context,
+            hayRed: false,
+            resolverHome: NavigationHelper.homeRoute,
+          );
         } else {
           // Sin licencia válida - bloquear app en detalles de suscripción
           Navigator.of(context).pushReplacementNamed('/subscription-detail');

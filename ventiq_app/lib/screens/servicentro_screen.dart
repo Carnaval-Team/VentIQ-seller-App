@@ -1,9 +1,10 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../services/moneda_venta_service.dart';
 import '../services/servicentro_service.dart';
 import '../theme/ventiq_home_theme.dart';
 import '../services/user_preferences_service.dart';
+import '../utils/precio_efectivo.dart';
 import '../utils/navigation_helper.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/bottom_navigation.dart';
@@ -174,6 +175,15 @@ class _ServicentroScreenState extends State<ServicentroScreen> {
                 ),
               ],
             ),
+      );
+      return;
+    }
+    if (item.sinTasaCup) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(mensajeSinTasaCup),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
       return;
     }

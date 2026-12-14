@@ -20,12 +20,21 @@ class HomeRielProducto {
     this.unidadesVendidas,
     this.porcentajeDescuento,
     this.categoria,
+    this.precioGeneral,
+    this.precioListaCup,
+    this.origenPrecio,
+    this.idLista,
   });
 
   final int id;
   final String nombre;
   final String? imagen;
+
+  /// Precio CUP que se muestra: el de la lista del TPV si el producto está en
+  /// ella, el general si no.
   final double? precio;
+
+  /// Oferta de precio fijo (`precio_descuento` de `app_dat_precio_venta`).
   final double? precioOferta;
 
   /// Solo en «más vendidos».
@@ -36,21 +45,43 @@ class HomeRielProducto {
 
   final String? categoria;
 
+  /// Precio general de referencia. En una tarjeta de riel no se pinta el
+  /// general: el detalle es quien muestra los dos (D5).
+  final double? precioGeneral;
+
+  /// `precio_lista_cup` del payload de F2, si vino.
+  final double? precioListaCup;
+
+  /// `'lista'` o `'general'`.
+  final String? origenPrecio;
+
+  final int? idLista;
+
   bool get tieneOferta => precioOferta != null && precio != null;
+
+  bool get vieneDeLista => origenPrecio == 'lista';
 
   static double? _num(dynamic v) => v is num ? v.toDouble() : null;
 
   factory HomeRielProducto.fromJson(Map<String, dynamic> json) {
+    final general = _num(json['precio_venta']);
+    final lista = _num(json['precio_lista_cup']);
+    final origen = json['origen_precio']?.toString();
+    final usaLista = origen == 'lista' && lista != null && lista > 0;
     return HomeRielProducto(
       id: (json['id_producto'] as num?)?.toInt() ?? 0,
       nombre:
           (json['denominacion'] ?? json['nombre'] ?? 'Sin nombre').toString(),
       imagen: json['imagen']?.toString(),
-      precio: _num(json['precio_venta']),
+      precio: usaLista ? lista : general,
       precioOferta: _num(json['precio_descuento']),
       unidadesVendidas: _num(json['unidades_vendidas']),
       porcentajeDescuento: _num(json['porcentaje']),
       categoria: json['categoria_nombre']?.toString(),
+      precioGeneral: general,
+      precioListaCup: lista,
+      origenPrecio: origen,
+      idLista: (json['id_lista'] as num?)?.toInt(),
     );
   }
 
@@ -59,11 +90,14 @@ class HomeRielProducto {
     'id_producto': id,
     'denominacion': nombre,
     'imagen': imagen,
-    'precio_venta': precio,
+    'precio_venta': precioGeneral ?? precio,
     'precio_descuento': precioOferta,
     'unidades_vendidas': unidadesVendidas,
     'porcentaje': porcentajeDescuento,
     'categoria_nombre': categoria,
+    'precio_lista_cup': precioListaCup,
+    'origen_precio': origenPrecio,
+    'id_lista': idLista,
   };
 }
 
@@ -119,6 +153,34 @@ class HomeExtrasService {
   /// Última copia local de «ofertas».
   Future<List<HomeRielProducto>> ofertasDesdeCache(int idTpv) =>
       _leerCache('home_rail_ofertas_$idTpv');
+
+  /// Oferta de precio fijo (`precio_descuento`) de un producto, leída de la
+  /// caché local del riel de ofertas.
+  ///
+  /// `fn_ofertas_tpv` es la única fuente que hoy expone ese importe en el TPV.
+  /// Devuelve null si el riel no está cacheado o el producto no está en él: en
+  /// ese caso no hay oferta que comparar y no se inventa ninguna (D14).
+  static Future<double?> ofertaFijaDe({
+    required int idTpv,
+    required int idProducto,
+  }) async {
+    final ofertas = await ofertasFijasDe(idTpv: idTpv);
+    return ofertas[idProducto];
+  }
+
+  /// Mapa `id_producto → precio_descuento` de la caché del riel de ofertas.
+  /// Una sola lectura para toda una pantalla (checkout, carrito).
+  static Future<Map<int, double>> ofertasFijasDe({required int idTpv}) async {
+    final riel = await leerCacheRiel('home_rail_ofertas_$idTpv');
+    final salida = <int, double>{};
+    for (final producto in riel) {
+      final oferta = producto.precioOferta;
+      if (producto.id > 0 && oferta != null && oferta > 0) {
+        salida[producto.id] = oferta;
+      }
+    }
+    return salida;
+  }
 
   Future<List<HomeRielProducto>> _llamarRpcConCache(
     String rpc,

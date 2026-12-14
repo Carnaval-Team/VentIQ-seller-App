@@ -19,6 +19,7 @@ import '../services/restaurant_service.dart';
 import '../utils/navigation_guard.dart';
 import '../utils/number_formatter.dart';
 import '../utils/platform_utils.dart';
+import '../widgets/price_lists/product_price_lists_block.dart';
 import '../widgets/asignar_lote_dialog.dart';
 import '../widgets/product_costos_adicionales_section.dart';
 import '../widgets/product_image_dialog.dart';
@@ -538,6 +539,13 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
                   _tabScroll(_buildPricingTab()),
                   _tabScroll(_buildInventoryTab()),
                   _tabScroll(_buildPresentationsTab()),
+                  _tabScroll(
+                    // D29: listas de precios donde está el producto, con su USD,
+                    // su CUP y los TPV que las usan.
+                    ProductPriceListsBlock(
+                      idProducto: int.tryParse(_product.id),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -908,6 +916,7 @@ class _ProductDetailWebScreenState extends State<ProductDetailWebScreen> {
           Tab(text: 'Precios'),
           Tab(text: 'Inventario'),
           Tab(text: 'Presentaciones'),
+          Tab(text: 'Listas de precios'),
         ],
       ),
     );

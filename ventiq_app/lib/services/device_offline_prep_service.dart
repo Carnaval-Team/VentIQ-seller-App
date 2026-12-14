@@ -37,6 +37,8 @@ class DeviceOfflinePrepService {
     SyncModule.credentials,
     SyncModule.paymentMethods,
     SyncModule.promotions,
+    // Obligatoria: sin esta caché el TPV bloquea la venta (D11).
+    SyncModule.priceList,
     SyncModule.categories,
     SyncModule.products,
     SyncModule.layouts,

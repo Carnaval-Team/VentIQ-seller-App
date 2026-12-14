@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/product.dart';
+import '../utils/precio_efectivo.dart';
+import 'price_list_cache_service.dart';
 
 /// Resultado de búsqueda por código de barras.
 /// Contiene el producto exacto (si existe), el desglose del código,
@@ -57,7 +59,13 @@ class BarcodeService {
       // Parsear producto exacto
       Product? producto;
       if (encontrado && data['producto'] != null) {
-        producto = _mapProductFromV3(data['producto'] as Map<String, dynamic>);
+        // La lista de precios del TPV se aplica con la caché local (el CUP ya
+        // lo calculó el servidor). Una sola lectura por búsqueda.
+        final listaTpv = await PriceListCacheService().leer();
+        producto = aplicarListaAProducto(
+          _mapProductFromV3(data['producto'] as Map<String, dynamic>),
+          listaTpv,
+        );
       }
 
       // Parsear similares
@@ -90,6 +98,13 @@ class BarcodeService {
     final categoriaData = data['categoria'] as Map<String, dynamic>?;
     final categoriaNombre = categoriaData?['denominacion'] ?? '';
 
+    // F2: precio de la lista del TPV ya resuelto por el servidor.
+    final origenServidor = data['origen_precio']?.toString();
+    final precioListaCup = _numPositivo(data['precio_lista_cup']);
+    final precioListaUsd = _numPositivo(data['precio_lista_usd']);
+    final usaLista = origenServidor == 'lista' && precioListaCup != null;
+    final precioGeneral = (data['precio_venta'] as num?)?.toDouble() ?? 0.0;
+
     // Extraer variantes
     final variantesRaw = data['variantes'] as List<dynamic>? ?? [];
     final variantes = variantesRaw.map((v) {
@@ -110,7 +125,12 @@ class BarcodeService {
       descripcion: data['descripcion'] ?? data['descripcion_corta'] ?? '',
       sku: data['sku'],
       foto: data['imagen'],
-      precio: (data['precio_venta'] as num?)?.toDouble() ?? 0.0,
+      precio: usaLista ? precioListaCup! : precioGeneral,
+      precioUsd: usaLista ? precioListaUsd : null,
+      precioGeneralCup: precioGeneral > 0 ? precioGeneral : null,
+      precioCup: usaLista ? precioListaCup : null,
+      origenPrecio: usaLista ? 'lista' : origenServidor,
+      idLista: usaLista ? _entero(data['id_lista']) : null,
       cantidad: data['stock_disponible'] ?? 0,
       categoria: categoriaNombre,
       variantes: variantes,
@@ -125,5 +145,21 @@ class BarcodeService {
       esServicio: data['es_servicio'] ?? false,
       esPaquete: data['es_paquete'] ?? false,
     );
+  }
+
+  static double? _numPositivo(Object? raw) {
+    if (raw == null) return null;
+    final valor = raw is num ? raw.toDouble() : double.tryParse(raw.toString());
+    if (valor == null || valor <= 0 || valor.isNaN || !valor.isFinite) {
+      return null;
+    }
+    return valor;
+  }
+
+  static int? _entero(Object? raw) {
+    if (raw == null) return null;
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return int.tryParse(raw.toString());
   }
 }

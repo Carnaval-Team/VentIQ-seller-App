@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/mesa_cuenta.dart';
+import '../services/mandatory_update_gate.dart';
 import '../services/mesa_cuenta_service.dart';
 import '../services/sales_mode_service.dart';
 import '../services/servicentro_service.dart';
@@ -38,15 +39,23 @@ class NavigationHelper {
   ///  - Sesión gerente/supervisor → `/admin-home` (sin venta).
   ///  - Si modo restaurante **está activado**, va a `/mesas`.
   ///  - Si no, va a `/categories`.
-  static Future<void> goHome(BuildContext context, {bool removeStack = true}) async {
-    final route = await homeRoute();
-
-    if (!context.mounted) return;
-    if (removeStack) {
-      await Navigator.pushNamedAndRemoveUntil(context, route, (r) => false);
-    } else {
-      await Navigator.pushNamed(context, route);
-    }
+  ///
+  /// Toda vuelta al home pasa por el guardián de actualización obligatoria
+  /// (`MandatoryUpdateGate`): si el dispositivo ya sabe que debe actualizar, no
+  /// se entra y se muestra la pantalla de bloqueo. Aquí se consulta **solo la
+  /// caché** (`hayRed: false`): la comprobación contra el servidor es la de la
+  /// entrada a la app y la de la vuelta a online, y no queremos que cada toque
+  /// del botón Home espere a la red. La cola de sincronización no se toca.
+  static Future<void> goHome(
+    BuildContext context, {
+    bool removeStack = true,
+  }) async {
+    await MandatoryUpdateGate.instance.entrarAlHome(
+      context,
+      removeStack: removeStack,
+      hayRed: false,
+      resolverHome: homeRoute,
+    );
   }
 
   /// Destino del botón de carrito (índice 1 de la barra inferior).

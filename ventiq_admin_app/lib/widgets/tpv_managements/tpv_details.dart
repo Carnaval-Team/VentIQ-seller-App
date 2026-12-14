@@ -15,7 +15,6 @@ class TpvDetailsDialog {
     required VoidCallback onSuccess,
   }) {
     final denominacionController = TextEditingController(text: tpv['denominacion']);
-    final descripcionController = TextEditingController(text: tpv['descripcion']);
 
     showDialog(
       context: context,
@@ -38,16 +37,6 @@ class TpvDetailsDialog {
                 prefixIcon: Icon(Icons.point_of_sale),
               ),
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: descripcionController,
-              decoration: const InputDecoration(
-                labelText: 'Descripción',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.description),
-              ),
-              maxLines: 2,
-            ),
           ],
         ),
         actions: [
@@ -61,8 +50,6 @@ class TpvDetailsDialog {
                 final success = await TpvService.updateTpv(
                   id: tpv['id'] is int ? tpv['id'] : int.parse(tpv['id'].toString()),
                   denominacion: denominacionController.text,
-                  descripcion:
-                      descripcionController.text.isEmpty ? null : descripcionController.text,
                 );
                 Navigator.pop(context);
                 if (success) {
@@ -116,6 +103,16 @@ class TpvDetailsDialog {
 
       Navigator.pop(context); // Cerrar loading
 
+      if (stats['error'] != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No se pudieron cargar las estadísticas: ${stats['error']}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
       showDialog(
         context: context,
         builder: (context) => AlertDialog(
@@ -137,16 +134,20 @@ class TpvDetailsDialog {
             children: [
               _buildStatRow(
                 context,
-                'Precios activos:',
-                '${stats['active_prices']}',
-                Icons.attach_money,
-                AppColors.success,
+                'Lista de precios:',
+                stats['tiene_lista'] == true
+                    ? '${stats['lista_nombre'] ?? 'Sin nombre'}'
+                    : 'Sin lista (precio general)',
+                Icons.price_change_outlined,
+                stats['tiene_lista'] == true
+                    ? AppColors.success
+                    : AppColors.textSecondary,
               ),
               const SizedBox(height: 8),
               _buildStatRow(
                 context,
-                'Productos únicos:',
-                '${stats['unique_products']}',
+                'Productos en la lista:',
+                '${stats['productos_lista'] ?? 0}',
                 Icons.inventory,
                 AppColors.primary,
               ),

@@ -21,6 +21,7 @@ import '../services/permissions_service.dart';
 
 import '../utils/navigation_guard.dart';
 
+import '../widgets/price_lists/product_price_lists_block.dart';
 import '../widgets/isotanques_producto_detalle.dart';
 import '../widgets/marketing_menu_widget.dart';
 
@@ -683,6 +684,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   const SizedBox(height: 20),
 
                   _buildPricingInfo(),
+
+                  const SizedBox(height: 20),
+
+                  // D29: listas de precios donde está el producto, con su USD,
+                  // su CUP y sus TPV (`fn_lista_precio_por_producto`).
+                  ProductPriceListsBlock(idProducto: int.tryParse(_product.id)),
 
                   const SizedBox(height: 20),
 

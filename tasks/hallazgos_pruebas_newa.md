@@ -7,6 +7,92 @@ Reglas:
 - La columna «Main» dice si el defecto existe allí hoy. Si existe, el arreglo viaja con la fase 1 del plan.
 - Un defecto de cliente (app) se anota igual: la versión que se publique tiene que incluirlo.
 
+## Listas de precios por TPV (F0–F5a) — 2026-12-10
+
+Trabajo del plan `tasks/plan_listas_precios_tpv.md`. Todo aplicado **solo en newa**;
+los scripts quedan en `sql_updates/listas_precio_tpv/` para el pase a main.
+
+- **HL1 — `app_dat_operacion_offline_idempotencia` no tiene PK ni índice único.**
+  En newa la tabla no tiene ninguna restricción: `client_uuid` puede repetirse y
+  un `on conflict` fallaría. Arreglo: índice único **parcial** para
+  `tipo ~ '^lista_precio_'` (no toca los tipos existentes) + `pg_advisory_xact_lock`
+  por `client_uuid` dentro de la RPC. Script: `01_tablas_listas_precio.sql` §6.
+  **Main:** comprobar el mismo índice antes del pase; si main tuviera duplicados
+  previos de esos tipos (no debería: los tipos son nuevos), el índice no se crea.
+- **HL2 — `app_dat_variantes` está vacía en newa** (0 filas). Cualquier
+  `app_dat_precio_venta` con `id_variante` no nulo falla por FK. No es un defecto
+  de la función: para probar D3b hubo que insertar una variante dentro de la
+  transacción. **Main:** tiene variantes; sin acción.
+- **HL3 — corregido en el acto: el resolvedor perdía el precio de lista de un
+  producto sin precio general.** `fn_resolver_precio_tpv` partía de
+  `app_v_precio_venta_base_vigente`, así que un producto metido en la lista que no
+  tuviera precio general vigente (que `fn_lista_precio_items_guardar` admite)
+  caía a «sin precio» y el precio de lista no se aplicaba. Ahora se emite con
+  `origen='lista'`, `usd_general=null`, `cup_general=null`. Probado: 2 USD → 800 CUP
+  con tasa 400. Script: `04_rpc_lectura_tpv.sql` (reaplicado en newa). **Main:** la
+  función no existía; nace corregida.
+- **HL4 — la tienda 42 de newa no tiene subcategorías**, así que el catálogo
+  `get_productos_by_categoria_tpv_search_meta_v3/v4` devuelve 0 filas ahí (en v3
+  también). Es dato, no código. Para el catálogo se usó tienda 4 / TPV 3.
+- **HL5 — `app_dat_tpv` no tiene `es_activo` ni `deleted_at`.** El admin escribía
+  esas columnas en `deleteTpv`/`updateTpv` y leía `descripcion`/`updated_at`. Ya
+  corregido en el cliente: el bloqueo de borrado es «tiene lista asignada».
+  **Main:** mismo esquema; viaja con el cliente.
+- **HL6 — pendiente de verificar con la UI real:** `fn_ofertas_tpv` conserva
+  `porcentaje`/`precio_venta`/`precio_descuento` calculados sobre el precio
+  **general** y añade `precio_lista_cup/usd` + `origen_precio`. El TPV debe
+  calcular la promoción y el % de ahorro sobre `precio_lista_*` (D6/D14). Está
+  escrito en el contrato, pero solo se confirma viendo una oferta con lista activa
+  en pantalla.
+- **HL7 — pendiente:** `fn_lista_precio_historial` no acepta filtro por usuario ni
+  por TPV; el admin filtra sobre la página ya cargada y la UI lo dice. Si se
+  quiere paginado real por esos campos hay que añadirlos a la RPC (cambio de F1).
+- **HL8 — pendiente:** la importación de Excel llama a
+  `fn_lista_precio_items_guardar` en lotes de 50, y cada llamada genera su propio
+  `id_lote`; con más de 50 filas hay varios lotes bien agrupados, no uno solo.
+  Aceptado por ahora (el plan pedía «el mismo `id_lote`»).
+
+- **HL9 — corregido: las funciones nuevas nacían ejecutables por `PUBLIC` y `anon`.**
+  Los `REVOKE` de 02/03/04 no cubrían `fn_lista_precio_touch` (trigger, creada en
+  01) ni el helper de F7; y al aplicar 03 por partes en newa, seis RPC quedaron sin
+  revocar. Lo detectó `12_verificar_aplicado.sql`: **8 funciones con `anon`**.
+  Arreglo: `13_endurecer_privilegios.sql`, idempotente, recorre TODAS las
+  `fn_lista_precio_%` y las deja solo con `authenticated` + `service_role`.
+  **Main:** aplicarlo SIEMPRE al final del pase; una función creada después nace
+  abierta otra vez.
+- **HL10 — el arnés de verificación se equivocaba en dos chequeos, no el código.**
+  (a) Las cuatro funciones de F2 que devuelven `jsonb` no exponen
+  `precio_lista_cup` en `pg_get_function_result`, hay que mirar también `prosrc`;
+  (b) `fn_lista_precio_linea_es_lista` recibe el snapshot de la línea
+  (`ep.snapshot_precio`), no un objeto con esa clave anidada. Corregido en
+  `12_verificar_aplicado.sql`, que ahora da **12/12**.
+
+- **HL11 — corregido: una tienda sin fila en `app_dat_configuracion_tienda`
+  dejaba el método de redondeo en NULL.** La tienda 45 no tenía fila de
+  configuración (el `update` afectó 0 filas), así que `fn_lista_precio_metodo`
+  devolvía NULL y el resolvedor caía a `NO_REDONDEAR` **en silencio**: la lista
+  daba 1 048 CUP donde tocaba 1 050. Arreglo: el helper usa una subconsulta
+  escalar con `coalesce(..., 'NO_REDONDEAR')`, de modo que la ausencia de fila
+  devuelve el método por defecto y nunca NULL (script 02, reaplicado en newa).
+  **Main:** viaja con el pase, pero conviene revisar qué tiendas no tienen fila:
+  `select t.id from app_dat_tienda t left join app_dat_configuracion_tienda c
+  on c.id_tienda=t.id where c.id_tienda is null;`
+- **HL12 — preexistente, no del pase: un producto sin subcategoría no aparece en
+  el catálogo del TPV.** `get_productos_by_categoria_tpv_search_meta_v3` (y la
+  v4) devolvían **0 filas** en la tienda 45 con 4 productos cargados: el catálogo
+  cruza `app_dat_productos_subcategorias`, y sin fila ahí el producto es
+  invisible aunque tenga precio y stock. No lo introduce F2 (v3 también daba 0).
+  Para la prueba manual se crearon las subcategorías `P45-SUB-BEB` y
+  `P45-SUB-ALI` y se vincularon los productos. **Main:** si una tienda vende con
+  normalidad, ya las tiene; sirve como comprobación en el piloto.
+
+Evidencia de la fase: arnés SQL §7.1 en newa con `ROLLBACK`
+(`06_verificar_listas_precio.sql`, 19/20 con la expectativa de S14 corregida y
+verificada aparte), 84 pruebas del TPV y 33 del admin, y `analyze_files` sin
+errores en ambas apps. **No se pudo ejecutar `flutter analyze` de consola** (el
+SDK vive fuera del workspace y el sandbox lo bloquea): no hay certificado de
+warnings/infos.
+
 ## Continuidad — edición y cobro de pendientes producto-v1
 
 **Corrección vigente — cobrar al confirmar, no al crear:** el usuario aclaró que una pendiente sin dinero recibido debe acumular productos y cobrar el total al confirmar: **1000 + 200 = 1200**, no solo 200. La propuesta anterior confundía pagos anticipados por el cliente con abonos reales y queda sustituida. No ejecutar `fn_m01_cobrar_saldo_pendiente_v1.sql` para este flujo.
@@ -193,3 +279,4 @@ C1 PDF (2026-11-21): revisado. Ya desglosa `producto-v1` con `TicketV1.totalesNa
 | C16 | 2026-11-20 | Cierre de sesión y pendientes offline (`ventiq_app`). Verificado en código: (1) cierre de sesión **sin conexión** conservaba las colas, pero el **online** (`clearAllCachedDataForOnlineLogout`) hacía `prefs.clear()` + `OfflineDatabaseService().clearAll()` tras solo un aviso, sin intentar subir: perdía ventas, aperturas, cierres, egresos y operaciones de admin sin subir; (2) `ensureOfflineStoreScope` (login con otra tienda) llamaba a `clearAllOfflineDataForced` sin mirar pendientes; (3) `clearOfflinePreferencesForNewVersion` (al abrir una versión nueva) borraba ventas/operaciones/turnos/egresos pendientes; (4) «Almacenamiento» solo listaba turnos y cierres: ventas, egresos, cambios de estado, trabajadores y operaciones de admin no aparecían; (5) la venta online (`_registerSaleInSupabase`) no comprobaba lo offline pendiente y las descargas de turno, egresos, órdenes, trabajadores y productos corrían aunque la subida hubiera fallado (el stock descargado no incluía las ventas sin subir). Arreglo: `getUnsyncedOfflineCounts()` cuenta por categoría (ventas, aperturas, cierres, egresos, cambios de estado, trabajadores, otras operaciones, admin) y ante un error asume que hay pendientes; el cierre de sesión online sube primero (con la sesión activa, diálogo de progreso) y `clearAllCachedDataForOnlineLogout` solo borra si no queda nada, si no cierra la sesión conservando todo (decisión del usuario: conservar, no bloquear); `ensureOfflineStoreScope` lanza `PendientesOtraTiendaException` (el login muestra el motivo y pide entrar con un usuario de la tienda original) en vez de borrar; la actualización de versión no borra con pendientes; «Gestión de Datos» muestra todas las categorías y «Sincronizar ahora»; `AutoSyncService.asegurarSubidaPendientes()` sube y recuenta antes de registrar una venta online (si queda algo, la venta no se hace y se dice qué falta) y `_syncModulesSinLock` sube antes de descargar y omite `turno`, `egresos`, `orders`, `shiftWorkers` y `products` mientras queden datos sin subir (queda en `errors`). `flutter test --no-pub test/pendientes_offline_seguridad_test.dart test/sync_unificado_test.dart test/offline_sale_sync_contract_test.dart test/home/app_compile_test.dart` OK. Solo cliente: no depende de SQL; pasa a main con la publicación del TPV. **Riesgos a probar en dispositivo**: una orden que falle siempre (error permanente) bloquea las ventas online y la descarga de productos hasta resolverla (misma regla que ya tenía el cierre online); dispositivo con pendientes de la tienda A solo permite entrar con un usuario de A hasta sincronizar. Pendiente de prueba real en dispositivo (logout con red, sin red, con una orden con error, venta online con pendientes, versión nueva con pendientes). |
 | C17 | 2026-11-21 | Tiempo real del admin analizaba ventas/utilidad solo en CUP consolidado. Pedido: ganancia por moneda. **Regla**: CUP = neto CUP − (costo_usd × tasa del día); USD = neto USD − costo_usd. **SQL newa** aplicado: `fn_reporte_ventas_producto_por_moneda`; `fn_fdi_crear_liquidacion` (11 params, `monto_inversion`, sin exigir tasa a CUP). Scripts: `sql_updates/fn_reporte_ventas_producto_por_moneda.sql`, `sql_updates/fn_fdi_crear_liquidacion_depositar_inversion.sql`. **Cliente admin**: Tiempo real + Proveedores por moneda; liquidación FDI (inversión → cuenta del fondo / liquidación directa; ganancia → liquidación / fondo de inversión; sin campo tasa); sesión (`ensureValidSession`, `createOrLinkAuthUser`, widgets sin wipe). Tests: `product_sales_por_moneda_test`, `fdi_liquidacion_dialog_test`, `admin_session_persistence_test`, `auth_session_guard_contract_test`. **newa cerrado en código/SQL**. **Pendiente newa (dispositivo)**: smoke Tiempo real CUP+USD, liquidación FDI con destinos mezclados, login que no tire sesión al crear trabajador. **Main**: no aplicar aún — va en el pase cuando newa esté smokeado. |
 | C18 | 2026-11-28 | Admin, Operaciones → detalle de venta: «Detalle del pago» ponía `CUP` fijo a todo monto (un pago de 5 USD salía «CUP 5.00») y el tipo salía «Digital» en los pagos v1 en efectivo (`tipo_pago` NULL). Ahora cada pago muestra medio, tipo (si `tipo_pago` es NULL decide `app_nom_medio_pago.es_efectivo`), moneda, monto nativo con su código y equivalente CUP (`monto_cup_equivalente`) y tasa (`tasa_cambio`, luego `tasa_usd`, luego equivalente/monto). Con más de un pago, resumen por medio + moneda y total equivalente CUP; los nativos de monedas distintas no se suman. Pagos históricos sin moneda ni equivalente = CUP | `ventiq_admin_app/lib/utils/operation_payment_currency.dart`, `screens/inventory_operations_screen.dart` (`_getPaymentDetails`, `_PaymentDetailsSection`) | `flutter test --no-pub test/operation_payment_currency_test.dart test/app_compile_test.dart` OK. Columnas `moneda`, `tasa_usd`, `tasa_cambio`, `monto_cup_equivalente` comprobadas en newa y main. Pendiente: smoke con la op 209 de newa (debe verse Efectivo · CUP 7 125 y Efectivo · USD 5 ≈ CUP 4 750). Total, «Métodos de pago» y productos dependen del servidor: ver H17. **Main**: solo cliente, sin SQL |
+| C19 | 2026-12-10 | Reportes (F7 de listas de precios): `obtener_ipv` devuelve **0 filas** en newa. Causa: el `CROSS JOIN tasa_conversion tc` del bloque final; con `tasas_conversion` vacia (0 filas en newa) el producto cartesiano anula todo el resultado, asi que el IPV se ve vacio aunque haya stock. **No corregido** en `11_reportes_cobrado.sql`: pasarlo a LEFT JOIN cambia la salida y quedaba fuera del alcance de F7. Arreglo propuesto: `LEFT JOIN LATERAL (SELECT tasa, fecha_actualizacion FROM tasas_conversion ... LIMIT 1) tc ON TRUE` (el `COALESCE(tc.tasa, 1)` de las columnas ya esta). Detectado de paso, tampoco tocado: `precio_venta` del IPV se resuelve con `DISTINCT ON (id_producto) ... ORDER BY created_at DESC` **sin filtro de vigencia**; el producto 8 de la tienda 4 muestra 1000 mientras su precio vigente es 5100 | `sql_updates/listas_precio_tpv/11_reportes_cobrado.sql` | Verificado en newa: `tasas_conversion` 0 filas, `obtener_ipv(4)` = 0 filas; insertando una tasa con ROLLBACK devuelve 12 filas. **Existe en main** (cuerpo byte a byte identico, md5 `a0d3feda...`), pero main si tiene filas en `tasas_conversion`: solo muerde donde falte la tasa |

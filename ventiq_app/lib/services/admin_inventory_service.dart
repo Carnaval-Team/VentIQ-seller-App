@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../utils/precio_lista_referencia.dart';
 import '../utils/uuid_generator.dart';
 import 'connectivity_service.dart';
 import 'offline_database_service.dart';
@@ -15,11 +16,18 @@ class AdminOpType {
   static const extraction = 'extraction';
   static const transfer = 'transfer';
   static const saleByAgreement = 'sale_by_agreement';
-  static const tpvPriceUpsert = 'tpv_price_upsert';
   static const tpvCreate = 'tpv_create';
   static const tpvUpdate = 'tpv_update';
   static const vendorAssignTpv = 'vendor_assign_tpv';
   static const vendorUpdateFlags = 'vendor_update_flags';
+
+  // Listas de precios (F6, D12). Todas llaman a las RPC del §3.2 del contrato
+  // con `p_client_uuid` persistido antes de enviar y `p_origen = 'admin_lite'`.
+  static const priceListSave = 'price_list_save';
+  static const priceListItemsSave = 'price_list_items_save';
+  static const priceListAddCategory = 'price_list_add_category';
+  static const priceListAdjustPercent = 'price_list_adjust_percent';
+  static const priceListAssignTpv = 'price_list_assign_tpv';
 }
 
 /// Servicio de gestión de inventario/productos desde Caja (online + cola offline).
@@ -494,7 +502,7 @@ class AdminInventoryService {
     }
     if (_connectivity.isConnected) {
       try {
-        await syncTpvsAndPricesFromServer();
+        await syncTpvsVendorsAndWarehouses();
         final again = await _db.getSection('tpvs');
         if (again is List) {
           return again
@@ -509,65 +517,1150 @@ class AdminInventoryService {
     return [];
   }
 
-  Future<List<Map<String, dynamic>>> listCachedTpvPrices({
-    int? idTpv,
-    String? query,
-  }) async {
-    final section = await _db.getSection('tpv_prices');
-    var list = <Map<String, dynamic>>[];
-    if (section is List) {
-      list =
-          section
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-    }
-    if (list.isEmpty && _connectivity.isConnected) {
-      try {
-        await syncTpvsAndPricesFromServer();
-        final again = await _db.getSection('tpv_prices');
-        if (again is List) {
-          list =
-              again
-                  .whereType<Map>()
-                  .map((e) => Map<String, dynamic>.from(e))
-                  .toList();
-        }
-      } catch (e) {
-        print('⚠️ AdminInventory: sync precios TPV: $e');
-      }
-    }
-    if (idTpv != null) {
-      list =
-          list.where((p) => (p['id_tpv'] as num?)?.toInt() == idTpv).toList();
-    }
-    final q = query?.trim().toLowerCase();
-    if (q != null && q.isNotEmpty) {
-      list =
-          list.where((p) {
-            final name = p['producto_nombre']?.toString().toLowerCase() ?? '';
-            final sku = p['producto_sku']?.toString().toLowerCase() ?? '';
-            final tpv = p['tpv_nombre']?.toString().toLowerCase() ?? '';
-            return name.contains(q) || sku.contains(q) || tpv.contains(q);
-          }).toList();
-    }
-    list.sort((a, b) {
-      final ta = a['tpv_nombre']?.toString() ?? '';
-      final tb = b['tpv_nombre']?.toString() ?? '';
-      final c = ta.compareTo(tb);
-      if (c != 0) return c;
-      return (a['producto_nombre']?.toString() ?? '').compareTo(
-        b['producto_nombre']?.toString() ?? '',
-      );
-    });
-    return list;
+  // ---------------------------------------------------------------------------
+  // Listas de precios (F6, D12) — Admin Lite
+  //
+  // Toda escritura pasa por la cola: `client_uuid` se genera y **se persiste
+  // antes** de llamar a la RPC, y cada reintento reutiliza el mismo. La RPC es
+  // la única vía: si falla no hay escritura directa de respaldo (el módulo
+  // viejo de precios por TPV está retirado). Un SQLSTATE 42501 marca la
+  // operación como rechazada y no reintentable.
+  // ---------------------------------------------------------------------------
+  static const String priceListsSection = 'price_lists';
+  static const String priceListItemsSection = 'price_list_items';
+  static const String priceListTpvsSection = 'price_list_tpvs';
+  static const String priceListMetaSection = 'price_list_meta';
+  static const String priceListIdMapSection = 'price_list_id_map';
+
+  /// Metadatos de la caché de listas (`fn_lista_precio_listar`).
+  Future<Map<String, dynamic>> priceListMeta() async {
+    final raw = await _db.getSection(priceListMetaSection);
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    return const {};
   }
 
-  /// Cache TPVs de la tienda + precios + vendedores + almacenes.
-  Future<Map<String, int>> syncTpvsAndPricesFromServer() async {
+  /// Listas cacheadas (cabeceras), con su conteo y sus TPV.
+  Future<List<Map<String, dynamic>>> listCachedPriceLists() async {
+    return _leerSeccionLista(priceListsSection);
+  }
+
+  /// Ítems cacheados de una lista (`id_producto`, `usd`, nombre, SKU).
+  Future<List<Map<String, dynamic>>> listCachedPriceListItems(
+    int idLista,
+  ) async {
+    final items = await _leerSeccionLista(priceListItemsSection);
+    final lista =
+        items
+            .where((i) => (i['id_lista'] as num?)?.toInt() == idLista)
+            .toList();
+    lista.sort((a, b) {
+      final na = a['nombre']?.toString() ?? '';
+      final nb = b['nombre']?.toString() ?? '';
+      final c = na.compareTo(nb);
+      if (c != 0) return c;
+      return ((a['id_producto'] as num?)?.toInt() ?? 0).compareTo(
+        (b['id_producto'] as num?)?.toInt() ?? 0,
+      );
+    });
+    return lista;
+  }
+
+  /// `id_tpv → id_lista` según la caché local.
+  Future<Map<int, int>> listCachedPriceListTpvAssignments() async {
+    final rows = await _leerSeccionLista(priceListTpvsSection);
+    final map = <int, int>{};
+    for (final r in rows) {
+      final idTpv = (r['id_tpv'] as num?)?.toInt();
+      final idLista = (r['id_lista'] as num?)?.toInt();
+      if (idTpv != null && idLista != null) map[idTpv] = idLista;
+    }
+    return map;
+  }
+
+  /// Recarga listas, ítems y asignaciones desde el servidor.
+  ///
+  /// Conserva las filas locales con `pending_local`: son cambios que todavía no
+  /// subieron y no pueden desaparecer porque el servidor aún no los tiene.
+  /// Devuelve cuántas listas quedaron cacheadas.
+  Future<int> refreshPriceListsFromServer() async {
+    final storeId = await _prefs.getIdTienda();
+    if (storeId == null) throw StateError('Sin tienda para cargar listas');
+
+    final response = await _supabase.rpc(
+      'fn_lista_precio_listar',
+      params: {'p_id_tienda': storeId},
+    );
+    final mapa =
+        response is Map
+            ? Map<String, dynamic>.from(response)
+            : <String, dynamic>{};
+    if (mapa['success'] != true) {
+      throw StateError('fn_lista_precio_listar falló: $response');
+    }
+
+    final tasa = (mapa['tasa'] as num?)?.toDouble();
+    final metodo = mapa['metodo_redondeo']?.toString();
+    final listasRaw = mapa['listas'];
+    final listas = listasRaw is List ? listasRaw : const [];
+
+    final nombres = await _indiceNombresProductos();
+    final headers = <Map<String, dynamic>>[];
+    final items = <Map<String, dynamic>>[];
+    final asignaciones = <Map<String, dynamic>>[];
+    final ahora = DateTime.now().toIso8601String();
+
+    for (final raw in listas) {
+      if (raw is! Map) continue;
+      final lista = Map<String, dynamic>.from(raw);
+      final idLista = (lista['id_lista'] as num?)?.toInt();
+      if (idLista == null) continue;
+      final tpvsLista = lista['tpvs'];
+      final tpvs = <Map<String, dynamic>>[];
+      if (tpvsLista is List) {
+        for (final t in tpvsLista) {
+          if (t is! Map) continue;
+          final idTpv = (t['id_tpv'] as num?)?.toInt();
+          final denominacion = t['denominacion']?.toString();
+          if (idTpv != null) {
+            tpvs.add({'id_tpv': idTpv, 'denominacion': denominacion});
+            asignaciones.add({
+              'id_tpv': idTpv,
+              'id_lista': idLista,
+              'denominacion': denominacion,
+              'pending_local': false,
+            });
+          }
+        }
+      }
+      headers.add({
+        'id_lista': idLista,
+        'nombre': lista['nombre']?.toString() ?? '',
+        'descripcion': lista['descripcion'],
+        'es_activa': lista['es_activa'] == true,
+        'productos': (lista['productos'] as num?)?.toInt() ?? 0,
+        'tpvs': tpvs,
+        'tasa': tasa,
+        'metodo_redondeo': metodo,
+        'pending_local': false,
+        'updated_at': ahora,
+      });
+
+      if (idLista > 0) {
+        final filas = await _supabase
+            .from('app_dat_lista_precio_producto')
+            .select('id_producto, precio_venta_usd')
+            .eq('id_lista', idLista)
+            .order('id_producto');
+        for (final f in (filas as List)) {
+          final map = Map<String, dynamic>.from(f as Map);
+          final idProducto = (map['id_producto'] as num?)?.toInt();
+          if (idProducto == null) continue;
+          items.add({
+            'id_lista': idLista,
+            'id_producto': idProducto,
+            'usd': (map['precio_venta_usd'] as num?)?.toDouble(),
+            'nombre': nombres[idProducto]?['nombre'],
+            'sku': nombres[idProducto]?['sku'],
+            'pending_local': false,
+            'updated_at': ahora,
+          });
+        }
+      }
+    }
+
+    // Lo pendiente de subir gana: sigue en local hasta que la RPC lo confirme.
+    final pendientesListas =
+        (await _leerSeccionLista(priceListsSection))
+            .where((l) => l['pending_local'] == true)
+            .toList();
+    final pendientesItems =
+        (await _leerSeccionLista(priceListItemsSection))
+            .where((i) => i['pending_local'] == true)
+            .toList();
+    final pendientesTpvs =
+        (await _leerSeccionLista(priceListTpvsSection))
+            .where((t) => t['pending_local'] == true)
+            .toList();
+
+    for (final p in pendientesListas) {
+      final id = (p['id_lista'] as num?)?.toInt();
+      headers.removeWhere((h) => (h['id_lista'] as num?)?.toInt() == id);
+      headers.add(p);
+    }
+    for (final p in pendientesItems) {
+      final idLista = (p['id_lista'] as num?)?.toInt();
+      final idProducto = (p['id_producto'] as num?)?.toInt();
+      items.removeWhere(
+        (i) =>
+            (i['id_lista'] as num?)?.toInt() == idLista &&
+            (i['id_producto'] as num?)?.toInt() == idProducto,
+      );
+      items.add(p);
+    }
+    for (final p in pendientesTpvs) {
+      final idTpv = (p['id_tpv'] as num?)?.toInt();
+      asignaciones.removeWhere((a) => (a['id_tpv'] as num?)?.toInt() == idTpv);
+      asignaciones.add(p);
+    }
+
+    await _db.mergeSections({
+      priceListsSection: headers,
+      priceListItemsSection: items,
+      priceListTpvsSection: asignaciones,
+      priceListMetaSection: {
+        'id_tienda': storeId,
+        'tasa': tasa,
+        'metodo_redondeo': metodo,
+        'actualizado': ahora,
+      },
+    });
+    return headers.length;
+  }
+
+  /// Crea o edita la cabecera de una lista (y la activa o desactiva).
+  ///
+  /// [idLista] `null` = crear. Devuelve la respuesta del servidor, o
+  /// `{success: true, pendiente: true}` si quedó en la cola.
+  Future<Map<String, dynamic>> savePriceList({
+    int? idLista,
+    required String nombre,
+    String? descripcion,
+    required bool esActiva,
+  }) async {
+    final name = nombre.trim();
+    if (name.isEmpty) throw Exception('Nombre de lista requerido');
+    if (name.length > 120) {
+      throw Exception('El nombre no puede pasar de 120 caracteres');
+    }
+    final storeId = await _prefs.getIdTienda();
+    if (storeId == null) throw Exception('Sin tienda');
+
+    final clientUuid = UuidGenerator.v4();
+    final localId = idLista ?? -DateTime.now().millisecondsSinceEpoch;
+    final desc = descripcion?.trim();
+    final payload = <String, dynamic>{
+      'id_lista': idLista,
+      'local_id_lista': localId,
+      'id_tienda': storeId,
+      'nombre': name,
+      'descripcion': (desc == null || desc.isEmpty) ? null : desc,
+      'es_activa': esActiva,
+    };
+
+    await _aplicarCabeceraListaLocal(payload);
+    return _encolarYSubirLista(
+      clientUuid: clientUuid,
+      opType: AdminOpType.priceListSave,
+      payload: payload,
+    );
+  }
+
+  /// Lote de altas/cambios/bajas de productos de la lista.
+  ///
+  /// `usd = null` quita el producto (base del «quitar en lote»). El lote es
+  /// atómico en el servidor: si un producto no es de la tienda, la lista no
+  /// cambia.
+  ///
+  /// Conflictos: **el último en llegar gana por producto**. Aquí se sobrescribe
+  /// la fila local con el USD enviado y el servidor aplica el mismo criterio;
+  /// el historial de quién cambió qué lo escribe la RPC (`fn_lista_precio_evento`)
+  /// en la misma transacción. El cliente no fabrica un historial local.
+  Future<Map<String, dynamic>> savePriceListItems({
+    required int idLista,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    if (idLista == 0) throw Exception('Lista inválida');
+    if (items.isEmpty) throw Exception('No hay productos que guardar');
+    final normalizados = <Map<String, dynamic>>[];
+    for (final raw in items) {
+      final idProducto = (raw['id_producto'] as num?)?.toInt();
+      if (idProducto == null || idProducto <= 0) {
+        throw Exception('Producto inválido en el lote');
+      }
+      final usdRaw = raw['usd'];
+      final usd = usdRaw == null ? null : (usdRaw as num).toDouble();
+      if (usd != null && (usd <= 0 || usd.isNaN)) {
+        throw Exception('USD inválido para el producto #$idProducto');
+      }
+      normalizados.add({'id_producto': idProducto, 'usd': usd});
+    }
+
+    final clientUuid = UuidGenerator.v4();
+    final payload = <String, dynamic>{
+      'id_lista': idLista,
+      'items': normalizados,
+    };
+    await _aplicarItemsListaLocal(
+      idLista: idLista,
+      items: normalizados,
+      marcarPendiente: true,
+    );
+    return _encolarYSubirLista(
+      clientUuid: clientUuid,
+      opType: AdminOpType.priceListItemsSave,
+      payload: payload,
+    );
+  }
+
+  /// Agrega por categoría (D27). USD inicial = USD general vigente del producto.
+  ///
+  /// Los productos sin USD general no se agregan; el servidor los devuelve en
+  /// `sin_precio_usd` (S13). Localmente se aplican los que sí lo tienen para
+  /// que la pantalla no espere la respuesta.
+  ///
+  /// Admin Lite agrega la **categoría completa** (no filtra subcategoría): el
+  /// catálogo offline guarda el nombre de la subcategoría, no su id. El admin
+  /// es quien ofrece el filtro fino por subcategoría.
+  Future<Map<String, dynamic>> addPriceListCategory({
+    required int idLista,
+    required int idCategoria,
+    int? idSubcategoria,
+    bool soloNuevos = true,
+  }) async {
+    final candidatos = await _candidatosCategoria(
+      idLista: idLista,
+      idCategoria: idCategoria,
+      idSubcategoria: idSubcategoria,
+      soloNuevos: soloNuevos,
+    );
+
+    final clientUuid = UuidGenerator.v4();
+    final payload = <String, dynamic>{
+      'id_lista': idLista,
+      'id_categoria': idCategoria,
+      'id_subcategoria': idSubcategoria,
+      'solo_nuevos': soloNuevos,
+      'local_items': candidatos['items'],
+    };
+    await _aplicarItemsListaLocal(
+      idLista: idLista,
+      items: (candidatos['items'] as List).cast<Map<String, dynamic>>(),
+      marcarPendiente: true,
+    );
+    final resultado = await _encolarYSubirLista(
+      clientUuid: clientUuid,
+      opType: AdminOpType.priceListAddCategory,
+      payload: payload,
+    );
+    if (resultado['pendiente'] == true) {
+      return {
+        ...resultado,
+        'agregados': (candidatos['items'] as List).length,
+        'sin_precio_usd': candidatos['sin_precio_usd'],
+      };
+    }
+    return resultado;
+  }
+
+  /// Ajuste porcentual masivo (D27) sobre toda la lista o la selección.
+  ///
+  /// Rechaza el lote completo si `porcentaje <= -100` o si algún USD quedaría
+  /// `<= 0` (S15). El servidor lo vuelve a validar.
+  Future<Map<String, dynamic>> adjustPriceListPercent({
+    required int idLista,
+    required double porcentaje,
+    List<int>? idsProducto,
+  }) async {
+    final filtro = idsProducto?.toSet();
+    final items = (await listCachedPriceListItems(idLista))
+        .where(
+          (i) =>
+              filtro == null ||
+              filtro.contains((i['id_producto'] as num?)?.toInt()),
+        )
+        .toList();
+    if (items.isEmpty) throw Exception('La lista no tiene productos');
+    final usds =
+        items
+            .map((i) => (i['usd'] as num?)?.toDouble())
+            .whereType<double>()
+            .toList();
+    if (!ajustePorcentajeValido(porcentaje, usds)) {
+      throw Exception(
+        'El ajuste deja precios en cero o el porcentaje no es aplicable',
+      );
+    }
+
+    final nuevos = <Map<String, dynamic>>[];
+    for (final i in items) {
+      final idProducto = (i['id_producto'] as num?)?.toInt();
+      final usd = (i['usd'] as num?)?.toDouble();
+      if (idProducto == null || usd == null) continue;
+      nuevos.add({
+        'id_producto': idProducto,
+        'usd': ajusteUsdPorcentaje(usd, porcentaje),
+      });
+    }
+    if (nuevos.isEmpty) throw Exception('No hay precios que ajustar');
+
+    final clientUuid = UuidGenerator.v4();
+    final payload = <String, dynamic>{
+      'id_lista': idLista,
+      'porcentaje': porcentaje,
+      'ids_producto': idsProducto,
+      'local_items': nuevos,
+    };
+    await _aplicarItemsListaLocal(
+      idLista: idLista,
+      items: nuevos,
+      marcarPendiente: true,
+    );
+    final resultado = await _encolarYSubirLista(
+      clientUuid: clientUuid,
+      opType: AdminOpType.priceListAdjustPercent,
+      payload: payload,
+    );
+    if (resultado['pendiente'] == true) {
+      return {...resultado, 'afectados': nuevos.length};
+    }
+    return resultado;
+  }
+
+  /// Reemplaza el conjunto de TPV asignados a la lista.
+  ///
+  /// Un TPV con **otra** lista no se puede tomar desde aquí: el servidor lo
+  /// rechaza (S9) y primero hay que desasignarlo desde la otra lista.
+  Future<Map<String, dynamic>> assignPriceListTpvs({
+    required int idLista,
+    required List<int> idsTpv,
+  }) async {
+    final ids = idsTpv.map((e) => e).toSet().toList()..sort();
+    for (final id in ids) {
+      if (id <= 0) throw Exception('TPV pendiente de sync: $id');
+    }
+
+    final actuales = await listCachedPriceListTpvAssignments();
+    if (actuales.isNotEmpty) {
+      final ocupados = await _leerSeccionLista(priceListTpvsSection);
+      for (final id in ids) {
+        final otra = ocupados.firstWhere(
+          (a) =>
+              (a['id_tpv'] as num?)?.toInt() == id &&
+              (a['id_lista'] as num?)?.toInt() != idLista,
+          orElse: () => const {},
+        );
+        if (otra.isNotEmpty) {
+          final nombre = otra['denominacion']?.toString() ?? 'TPV $id';
+          throw Exception(
+            '$nombre ya tiene otra lista asignada; '
+            'desasígnalo desde esa lista primero',
+          );
+        }
+      }
+    }
+
+    final clientUuid = UuidGenerator.v4();
+    final payload = <String, dynamic>{'id_lista': idLista, 'ids_tpv': ids};
+    await _aplicarAsignacionTpvsLocal(idLista: idLista, idsTpv: ids);
+    final resultado = await _encolarYSubirLista(
+      clientUuid: clientUuid,
+      opType: AdminOpType.priceListAssignTpv,
+      payload: payload,
+    );
+    if (resultado['pendiente'] == true) {
+      return {
+        ...resultado,
+        'asignados': ids.length,
+        'desasignados': 0,
+      };
+    }
+    return resultado;
+  }
+
+  // --- Internos de listas de precios ---
+
+  Future<List<Map<String, dynamic>>> _leerSeccionLista(String key) async {
+    final raw = await _db.getSection(key);
+    if (raw is! List) return [];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// `id_producto → {nombre, sku}` desde el catálogo cacheado.
+  Future<Map<int, Map<String, String?>>> _indiceNombresProductos() async {
+    final agrupado = await _db.getProductsGroupedByCategory();
+    final indice = <int, Map<String, String?>>{};
+    for (final lista in agrupado.values) {
+      for (final p in lista) {
+        final id = (p['id'] as num?)?.toInt();
+        if (id == null) continue;
+        indice[id] = {
+          'nombre': p['denominacion']?.toString(),
+          'sku': p['sku']?.toString(),
+        };
+      }
+    }
+    return indice;
+  }
+
+  Future<int?> _idListaServidor(Object? raw) async {
+    final id = (raw as num?)?.toInt();
+    if (id == null) return null;
+    if (id > 0) return id;
+    final map = await _db.getSection(priceListIdMapSection);
+    if (map is Map) {
+      for (final e in map.entries) {
+        if (e.key.toString() == '$id') {
+          return (e.value as num?)?.toInt();
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Id real de una lista creada offline; el mismo si ya es real o si aún no
+  /// subió (en ese caso el editor sigue con el id local).
+  Future<int> resolvePriceListId(int idLista) async {
+    final real = await _idListaServidor(idLista);
+    return real ?? idLista;
+  }
+
+  Future<int> _exigirIdListaServidor(Object? raw) async {
+    final id = await _idListaServidor(raw);
+    if (id == null) {
+      throw StateError(
+        'La cabecera de esta lista todavía no subió; '
+        'se reintentará después de sincronizarla',
+      );
+    }
+    return id;
+  }
+
+  /// Registra el id real de una lista creada offline y reescribe lo que apunte
+  /// al id temporal (secciones locales y operaciones ya encoladas).
+  Future<void> _registrarIdListaReal({
+    required int idTemporal,
+    required int idReal,
+  }) async {
+    if (idTemporal == idReal) return;
+    final raw = await _db.getSection(priceListIdMapSection);
+    final map =
+        raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    map['$idTemporal'] = idReal;
+    await _db.mergeSections({priceListIdMapSection: map});
+
+    final listas = await _leerSeccionLista(priceListsSection);
+    for (var i = 0; i < listas.length; i++) {
+      if ((listas[i]['id_lista'] as num?)?.toInt() != idTemporal) continue;
+      listas[i] = {...listas[i], 'id_lista': idReal};
+    }
+    final items = await _leerSeccionLista(priceListItemsSection);
+    for (var i = 0; i < items.length; i++) {
+      if ((items[i]['id_lista'] as num?)?.toInt() != idTemporal) continue;
+      items[i] = {...items[i], 'id_lista': idReal};
+    }
+    final tpvs = await _leerSeccionLista(priceListTpvsSection);
+    for (var i = 0; i < tpvs.length; i++) {
+      if ((tpvs[i]['id_lista'] as num?)?.toInt() != idTemporal) continue;
+      tpvs[i] = {...tpvs[i], 'id_lista': idReal};
+    }
+    await _db.mergeSections({
+      priceListsSection: listas,
+      priceListItemsSection: items,
+      priceListTpvsSection: tpvs,
+    });
+    await _db.reemplazarIdListaEnOpsPendientes(
+      idTemporal: idTemporal,
+      idReal: idReal,
+    );
+  }
+
+  Future<void> _aplicarCabeceraListaLocal(
+    Map<String, dynamic> payload,
+  ) async {
+    final listas = await _leerSeccionLista(priceListsSection);
+    final localId =
+        (payload['local_id_lista'] as num?)?.toInt() ??
+        (payload['id_lista'] as num?)?.toInt();
+    if (localId == null) return;
+    final fila = <String, dynamic>{
+      'id_lista': localId,
+      'nombre': payload['nombre'],
+      'descripcion': payload['descripcion'],
+      'es_activa': payload['es_activa'] == true,
+      'pending_local': true,
+      'updated_at': DateTime.now().toIso8601String(),
+    };
+    final idx = listas.indexWhere(
+      (l) => (l['id_lista'] as num?)?.toInt() == localId,
+    );
+    if (idx >= 0) {
+      listas[idx] = {
+        ...listas[idx],
+        ...fila,
+        'productos': listas[idx]['productos'] ?? 0,
+        'tpvs': listas[idx]['tpvs'] ?? const [],
+      };
+    } else {
+      listas.add({...fila, 'productos': 0, 'tpvs': const []});
+    }
+    await _db.mergeSections({priceListsSection: listas});
+  }
+
+  Future<void> _aplicarItemsListaLocal({
+    required int idLista,
+    required List<Map<String, dynamic>> items,
+    required bool marcarPendiente,
+  }) async {
+    final actuales = await _leerSeccionLista(priceListItemsSection);
+    final indice = await _indiceNombresProductos();
+    final ahora = DateTime.now().toIso8601String();
+    for (final item in items) {
+      final idProducto = (item['id_producto'] as num?)?.toInt();
+      if (idProducto == null) continue;
+      final usdRaw = item['usd'];
+      final idx = actuales.indexWhere(
+        (i) =>
+            (i['id_lista'] as num?)?.toInt() == idLista &&
+            (i['id_producto'] as num?)?.toInt() == idProducto,
+      );
+      if (usdRaw == null) {
+        if (idx >= 0) actuales.removeAt(idx);
+        continue;
+      }
+      final usd = (usdRaw as num).toDouble();
+      if (usd <= 0) continue;
+      final previo = idx >= 0 && idx < actuales.length ? actuales[idx] : null;
+      final fila = <String, dynamic>{
+        'id_lista': idLista,
+        'id_producto': idProducto,
+        'usd': usd,
+        'nombre': indice[idProducto]?['nombre'] ?? previo?['nombre'],
+        'sku': indice[idProducto]?['sku'] ?? previo?['sku'],
+        'pending_local': marcarPendiente,
+        'updated_at': ahora,
+      };
+      if (idx >= 0) {
+        actuales[idx] = fila;
+      } else {
+        actuales.add(fila);
+      }
+    }
+    await _db.mergeSections({priceListItemsSection: actuales});
+    await _actualizarConteoLista(idLista);
+  }
+
+  Future<void> _actualizarConteoLista(int idLista) async {
+    final listas = await _leerSeccionLista(priceListsSection);
+    final items = await _leerSeccionLista(priceListItemsSection);
+    final conteo =
+        items.where((i) => (i['id_lista'] as num?)?.toInt() == idLista).length;
+    for (var i = 0; i < listas.length; i++) {
+      if ((listas[i]['id_lista'] as num?)?.toInt() != idLista) continue;
+      listas[i] = {...listas[i], 'productos': conteo};
+    }
+    await _db.mergeSections({priceListsSection: listas});
+  }
+
+  Future<void> _aplicarAsignacionTpvsLocal({
+    required int idLista,
+    required List<int> idsTpv,
+  }) async {
+    final actuales = await _leerSeccionLista(priceListTpvsSection);
+    final listas = await _leerSeccionLista(priceListsSection);
+    final tpvsCache = await _leerSeccionLista('tpvs');
+    final seleccionados = idsTpv.toSet();
+    final denominaciones = <int, String?>{};
+    for (final t in tpvsCache) {
+      final id = (t['id'] as num?)?.toInt();
+      if (id != null) denominaciones[id] = t['denominacion']?.toString();
+    }
+    for (final a in actuales) {
+      final id = (a['id_tpv'] as num?)?.toInt();
+      if (id != null) {
+        denominaciones[id] ??= a['denominacion']?.toString();
+      }
+    }
+    // Los TPV de esta lista que ya no vienen se desasignan.
+    actuales.removeWhere(
+      (a) =>
+          (a['id_lista'] as num?)?.toInt() == idLista &&
+          !seleccionados.contains((a['id_tpv'] as num?)?.toInt()),
+    );
+    // Los que ya estaban en esta lista se quedan; los nuevos entran pendientes.
+    final yaEnLista =
+        actuales
+            .where((a) => (a['id_lista'] as num?)?.toInt() == idLista)
+            .map((a) => (a['id_tpv'] as num?)?.toInt())
+            .whereType<int>()
+            .toSet();
+    for (final idTpv in idsTpv) {
+      if (yaEnLista.contains(idTpv)) continue;
+      actuales.add({
+        'id_tpv': idTpv,
+        'id_lista': idLista,
+        'denominacion': denominaciones[idTpv],
+        'pending_local': true,
+      });
+    }
+    await _db.mergeSections({priceListTpvsSection: actuales});
+
+    final tpvsLista =
+        idsTpv
+            .map(
+              (id) => {
+                'id_tpv': id,
+                'denominacion': denominaciones[id],
+              },
+            )
+            .toList();
+    for (var i = 0; i < listas.length; i++) {
+      if ((listas[i]['id_lista'] as num?)?.toInt() != idLista) continue;
+      listas[i] = {...listas[i], 'tpvs': tpvsLista};
+    }
+    await _db.mergeSections({priceListsSection: listas});
+  }
+
+  /// Productos de una categoría que pueden entrar en la lista ahora mismo.
+  Future<Map<String, dynamic>> _candidatosCategoria({
+    required int idLista,
+    required int idCategoria,
+    int? idSubcategoria,
+    required bool soloNuevos,
+  }) async {
+    final productos = await _db.getProductsByCategory('$idCategoria');
+    final actuales = await listCachedPriceListItems(idLista);
+    final presentes =
+        actuales
+            .map((i) => (i['id_producto'] as num?)?.toInt())
+            .whereType<int>()
+            .toSet();
+    final sub = idSubcategoria;
+    final items = <Map<String, dynamic>>[];
+    final sinPrecio = <int>[];
+    for (final p in productos) {
+      final id = (p['id'] as num?)?.toInt();
+      if (id == null) continue;
+      if (sub != null) {
+        final idSub = (p['id_subcategoria'] as num?)?.toInt();
+        if (idSub != null && idSub != sub) continue;
+      }
+      if (soloNuevos && presentes.contains(id)) continue;
+      final usd = (p['precio_venta_usd'] as num?)?.toDouble();
+      if (usd == null || usd <= 0) {
+        sinPrecio.add(id);
+        continue;
+      }
+      items.add({'id_producto': id, 'usd': usd});
+    }
+    return {'items': items, 'sin_precio_usd': sinPrecio};
+  }
+
+  /// Persiste la operación y, si hay red y sesión, la sube reutilizando el
+  /// mismo `client_uuid`. Nunca hay una segunda vía de escritura.
+  Future<Map<String, dynamic>> _encolarYSubirLista({
+    required String clientUuid,
+    required String opType,
+    required Map<String, dynamic> payload,
+  }) async {
+    await _db.enqueueAdminOp(
+      clientUuid: clientUuid,
+      opType: opType,
+      payload: await _stampPayload(payload),
+    );
+
+    if (_connectivity.isConnected && _supabase.auth.currentUser != null) {
+      try {
+        final respuesta = await _subirOpLista(opType, clientUuid, payload);
+        await _db.markAdminOpSynced(clientUuid);
+        await _aplicarRespuestaLista(opType, payload, respuesta);
+        return {...respuesta, 'pendiente': false};
+      } on AdminOpRechazada {
+        rethrow;
+      } catch (e) {
+        debugPrint('⚠️ AdminInventory: lista de precios encolada: $e');
+      }
+    }
+    return {
+      'success': true,
+      'pendiente': true,
+      'idempotent': false,
+      'id_lista': payload['local_id_lista'] ?? payload['id_lista'],
+    };
+  }
+
+  /// Despacha y aplica la política de 42501 (rechazada, no reintentable).
+  Future<Map<String, dynamic>> _subirOpLista(
+    String opType,
+    String clientUuid,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      switch (opType) {
+        case AdminOpType.priceListSave:
+          return await _syncPriceListSave(clientUuid, payload);
+        case AdminOpType.priceListItemsSave:
+          return await _syncPriceListItemsSave(clientUuid, payload);
+        case AdminOpType.priceListAddCategory:
+          return await _syncPriceListAddCategory(clientUuid, payload);
+        case AdminOpType.priceListAdjustPercent:
+          return await _syncPriceListAdjustPercent(clientUuid, payload);
+        case AdminOpType.priceListAssignTpv:
+          return await _syncPriceListAssignTpv(clientUuid, payload);
+      }
+      throw StateError('Operación de lista desconocida: $opType');
+    } catch (e) {
+      final motivo = _motivoRechazoPermanente(e);
+      if (motivo != null) {
+        await _db.descartarAdminOp(
+          clientUuid,
+          motivo: motivo,
+          tipo: 'rechazada',
+        );
+        await _marcarErrorLocalLista(opType, payload, motivo);
+        throw AdminOpRechazada(motivo, opType);
+      }
+      rethrow;
+    }
+  }
+
+  /// Motivo por el que una operación de lista **no se debe reintentar**.
+  ///
+  /// - `42501`: sin permisos de gerente/dueño en la tienda.
+  /// - `22023` / `22P02`: datos rechazados de forma definitiva (producto de otra
+  ///   tienda, lista inexistente, TPV con otra lista...). Reintentar el mismo
+  ///   payload nunca va a funcionar; corregirlo desde la pantalla crea otra
+  ///   operación con un `client_uuid` nuevo.
+  ///
+  /// El resto de errores (red, 5xx, timeouts) se quedan pendientes para el
+  /// siguiente sync.
+  String? _motivoRechazoPermanente(Object e) {
+    String? codigo;
+    var mensaje = '';
+    if (e is PostgrestException) {
+      codigo = e.code;
+      mensaje = e.message;
+    }
+    final texto = mensaje.isNotEmpty ? mensaje : e.toString();
+    if (codigo == '42501' || texto.contains('42501')) {
+      return 'El servidor rechazó la operación (SQLSTATE 42501: sin permisos '
+          'de gerente/dueño en esta tienda). No se reintenta.';
+    }
+    if (codigo == '22023' ||
+        codigo == '22P02' ||
+        texto.contains('22023') ||
+        texto.contains('22P02')) {
+      return 'El servidor rechazó los datos (SQLSTATE ${codigo ?? '22023'}): '
+          '$texto. No se reintenta; corrige la lista y vuelve a guardar.';
+    }
+    return null;
+  }
+
+  /// Aplica lo que devolvió el servidor tras subir una operación de lista.
+  Future<void> _aplicarRespuestaLista(
+    String opType,
+    Map<String, dynamic> payload,
+    Map<String, dynamic> respuesta,
+  ) async {
+    if (opType == AdminOpType.priceListSave) {
+      final localId =
+          (payload['local_id_lista'] as num?)?.toInt() ??
+          (payload['id_lista'] as num?)?.toInt();
+      final realId = (respuesta['id_lista'] as num?)?.toInt();
+      if (localId != null && realId != null) {
+        await _registrarIdListaReal(idTemporal: localId, idReal: realId);
+      }
+    }
+    if (opType == AdminOpType.priceListAddCategory ||
+        opType == AdminOpType.priceListAdjustPercent) {
+      final agregados = respuesta['agregados'] ?? respuesta['afectados'];
+      if (agregados is num) {
+        // El servidor ya contabilizó; refrescar conteos locales.
+        final idLista = await _idListaServidor(payload['id_lista']);
+        if (idLista != null) await _actualizarConteoLista(idLista);
+      }
+    }
+    await _limpiarPendingLocalLista(opType, payload);
+  }
+
+  Future<void> _limpiarPendingLocalLista(
+    String opType,
+    Map<String, dynamic> payload,
+  ) async {
+    Future<void> limpiarEn(String seccion, bool Function(Map<String, dynamic>) filtro) async {
+      final filas = await _leerSeccionLista(seccion);
+      var cambio = false;
+      for (var i = 0; i < filas.length; i++) {
+        if (filas[i]['pending_local'] != true) continue;
+        if (!filtro(filas[i])) continue;
+        filas[i] = {...filas[i], 'pending_local': false, 'error_local': null};
+        cambio = true;
+      }
+      if (cambio) await _db.mergeSections({seccion: filas});
+    }
+
+    final idLista = (payload['id_lista'] as num?)?.toInt();
+
+    switch (opType) {
+      case AdminOpType.priceListSave:
+        final localId =
+            (payload['local_id_lista'] as num?)?.toInt() ?? idLista;
+        // Tras registrar el id real, la fila local ya vive en ese id: se
+        // resuelve desde el id local para no dejarla «pendiente» para siempre.
+        final real = await _idListaServidor(localId);
+        await limpiarEn(
+          priceListsSection,
+          (l) =>
+              (l['id_lista'] as num?)?.toInt() == localId ||
+              (real != null && (l['id_lista'] as num?)?.toInt() == real),
+        );
+        break;
+      case AdminOpType.priceListItemsSave:
+        final ids =
+            (payload['items'] as List? ?? const [])
+                .whereType<Map>()
+                .map((e) => (e['id_producto'] as num?)?.toInt())
+                .whereType<int>()
+                .toSet();
+        final real = await _idListaServidor(idLista);
+        await limpiarEn(
+          priceListItemsSection,
+          (i) =>
+              (real != null && (i['id_lista'] as num?)?.toInt() == real) &&
+              ids.contains((i['id_producto'] as num?)?.toInt()),
+        );
+        break;
+      case AdminOpType.priceListAddCategory:
+      case AdminOpType.priceListAdjustPercent:
+        final ids =
+            (payload['local_items'] as List? ?? const [])
+                .whereType<Map>()
+                .map((e) => (e['id_producto'] as num?)?.toInt())
+                .whereType<int>()
+                .toSet();
+        final real = await _idListaServidor(idLista);
+        await limpiarEn(
+          priceListItemsSection,
+          (i) =>
+              (real != null && (i['id_lista'] as num?)?.toInt() == real) &&
+              ids.contains((i['id_producto'] as num?)?.toInt()),
+        );
+        break;
+      case AdminOpType.priceListAssignTpv:
+        final ids =
+            (payload['ids_tpv'] as List? ?? const [])
+                .map((e) => (e as num?)?.toInt())
+                .whereType<int>()
+                .toSet();
+        final real = await _idListaServidor(idLista);
+        await limpiarEn(
+          priceListTpvsSection,
+          (a) => a['id_tpv'] != null &&
+              ids.contains((a['id_tpv'] as num?)?.toInt()) &&
+              (real == null ||
+                  (a['id_lista'] as num?)?.toInt() == real ||
+                  (a['id_lista'] as num?)?.toInt() == idLista),
+        );
+        break;
+    }
+  }
+
+  /// Marca el resultado local como fallido para que no parezca sincronizado.
+  ///
+  /// Una operación rechazada no se reintenta: las filas optimistas dejan de
+  /// mostrar «pendiente sync» y muestran el motivo. La caché se sobrescribe en
+  /// la siguiente descarga del servidor.
+  Future<void> _marcarErrorLocalLista(
+    String opType,
+    Map<String, dynamic> payload,
+    String motivo,
+  ) async {
+    final idLista = (payload['id_lista'] as num?)?.toInt();
+
+    Future<void> marcarEn(
+      String seccion,
+      bool Function(Map<String, dynamic>) filtro,
+    ) async {
+      final filas = await _leerSeccionLista(seccion);
+      var cambio = false;
+      for (var i = 0; i < filas.length; i++) {
+        if (!filtro(filas[i])) continue;
+        filas[i] = {
+          ...filas[i],
+          'pending_local': false,
+          'error_local': motivo,
+        };
+        cambio = true;
+      }
+      if (cambio) await _db.mergeSections({seccion: filas});
+    }
+
+    final real = await _idListaServidor(idLista) ?? idLista;
+
+    switch (opType) {
+      case AdminOpType.priceListSave:
+        await marcarEn(
+          priceListsSection,
+          (l) => (l['id_lista'] as num?)?.toInt() == real,
+        );
+        break;
+      case AdminOpType.priceListItemsSave:
+      case AdminOpType.priceListAddCategory:
+      case AdminOpType.priceListAdjustPercent:
+        final ids =
+            (payload['items'] ?? payload['local_items'] ?? const [])
+                .whereType<Map>()
+                .map((e) => (e['id_producto'] as num?)?.toInt())
+                .whereType<int>()
+                .toSet();
+        await marcarEn(
+          priceListItemsSection,
+          (i) =>
+              (i['id_lista'] as num?)?.toInt() == real &&
+              ids.contains((i['id_producto'] as num?)?.toInt()),
+        );
+        break;
+      case AdminOpType.priceListAssignTpv:
+        final ids =
+            (payload['ids_tpv'] as List? ?? const [])
+                .map((e) => (e as num?)?.toInt())
+                .whereType<int>()
+                .toSet();
+        await marcarEn(
+          priceListTpvsSection,
+          (a) =>
+              (a['id_lista'] as num?)?.toInt() == real &&
+              ids.contains((a['id_tpv'] as num?)?.toInt()),
+        );
+        break;
+    }
+  }
+
+  /// Sube la cabecera. `p_id_lista = null` crea la lista.
+  Future<Map<String, dynamic>> _syncPriceListSave(
+    String clientUuid,
+    Map<String, dynamic> payload,
+  ) async {
+    final idLista = await _idListaServidor(payload['id_lista']);
+    final response = await _supabase.rpc(
+      'fn_lista_precio_guardar',
+      params: {
+        'p_client_uuid': clientUuid,
+        'p_id_lista': idLista,
+        'p_id_tienda': payload['id_tienda'],
+        'p_nombre': payload['nombre'],
+        'p_descripcion': payload['descripcion'],
+        'p_es_activa': payload['es_activa'],
+        'p_origen': 'admin_lite',
+      },
+    );
+    return _exigirRespuestaLista(response, 'fn_lista_precio_guardar');
+  }
+
+  Future<Map<String, dynamic>> _syncPriceListItemsSave(
+    String clientUuid,
+    Map<String, dynamic> payload,
+  ) async {
+    final idLista = await _exigirIdListaServidor(payload['id_lista']);
+    final items =
+        (payload['items'] as List)
+            .whereType<Map>()
+            .map(
+              (e) => {
+                'id_producto': (e['id_producto'] as num?)?.toInt(),
+                'usd': (e['usd'] as num?)?.toDouble(),
+              },
+            )
+            .where((e) => e['id_producto'] != null)
+            .toList();
+    final response = await _supabase.rpc(
+      'fn_lista_precio_items_guardar',
+      params: {
+        'p_client_uuid': clientUuid,
+        'p_id_lista': idLista,
+        'p_items': items,
+        'p_origen': 'admin_lite',
+      },
+    );
+    return _exigirRespuestaLista(response, 'fn_lista_precio_items_guardar');
+  }
+
+  Future<Map<String, dynamic>> _syncPriceListAddCategory(
+    String clientUuid,
+    Map<String, dynamic> payload,
+  ) async {
+    final idLista = await _exigirIdListaServidor(payload['id_lista']);
+    final response = await _supabase.rpc(
+      'fn_lista_precio_agregar_categoria',
+      params: {
+        'p_client_uuid': clientUuid,
+        'p_id_lista': idLista,
+        'p_id_categoria': payload['id_categoria'],
+        'p_id_subcategoria': payload['id_subcategoria'],
+        'p_solo_nuevos': payload['solo_nuevos'] ?? true,
+        'p_origen': 'admin_lite',
+      },
+    );
+    return _exigirRespuestaLista(response, 'fn_lista_precio_agregar_categoria');
+  }
+
+  Future<Map<String, dynamic>> _syncPriceListAdjustPercent(
+    String clientUuid,
+    Map<String, dynamic> payload,
+  ) async {
+    final idLista = await _exigirIdListaServidor(payload['id_lista']);
+    final idsRaw = payload['ids_producto'];
+    final ids =
+        idsRaw is List
+            ? idsRaw
+                .map((e) => (e as num?)?.toInt())
+                .whereType<int>()
+                .toList()
+            : null;
+    final response = await _supabase.rpc(
+      'fn_lista_precio_ajuste_porcentaje',
+      params: {
+        'p_client_uuid': clientUuid,
+        'p_id_lista': idLista,
+        'p_porcentaje': payload['porcentaje'],
+        'p_ids_producto': ids,
+        'p_origen': 'admin_lite',
+      },
+    );
+    return _exigirRespuestaLista(response, 'fn_lista_precio_ajuste_porcentaje');
+  }
+
+  Future<Map<String, dynamic>> _syncPriceListAssignTpv(
+    String clientUuid,
+    Map<String, dynamic> payload,
+  ) async {
+    final idLista = await _exigirIdListaServidor(payload['id_lista']);
+    final ids =
+        (payload['ids_tpv'] as List)
+            .map((e) => (e as num?)?.toInt())
+            .whereType<int>()
+            .toList();
+    final response = await _supabase.rpc(
+      'fn_lista_precio_asignar_tpv',
+      params: {
+        'p_client_uuid': clientUuid,
+        'p_id_lista': idLista,
+        'p_ids_tpv': ids,
+        'p_origen': 'admin_lite',
+      },
+    );
+    return _exigirRespuestaLista(response, 'fn_lista_precio_asignar_tpv');
+  }
+
+  Map<String, dynamic> _exigirRespuestaLista(dynamic response, String rpc) {
+    if (response is! Map ||
+        response['success'] != true ||
+        response['idempotent'] is! bool) {
+      throw StateError('Respuesta inválida de $rpc: $response');
+    }
+    return Map<String, dynamic>.from(response);
+  }
+
+  /// Cache TPVs de la tienda + vendedores + almacenes.
+  ///
+  /// Ya **no** lee `app_dat_precio_tpv` (módulo retirado, D10/F6): los precios
+  /// por TPV viven en las listas de precios.
+  Future<Map<String, int>> syncTpvsVendorsAndWarehouses() async {
     final storeId = await _prefs.getIdTienda();
     if (storeId == null) {
-      return {'tpvs': 0, 'tpv_prices': 0, 'vendors': 0, 'warehouses': 0};
+      return {'tpvs': 0, 'vendors': 0, 'warehouses': 0};
     }
 
     final almacenesRaw = await _supabase
@@ -601,52 +1694,11 @@ class AdminInventoryService {
         'almacen': idAlmacen != null ? warehouseNames[idAlmacen] : null,
       });
     }
-    final tpvIds =
-        tpvs.map((t) => (t['id'] as num?)?.toInt()).whereType<int>().toList();
     final tpvNames = <int, String>{
       for (final t in tpvs)
         if ((t['id'] as num?) != null)
           (t['id'] as num).toInt(): t['denominacion']?.toString() ?? '',
     };
-
-    var prices = <Map<String, dynamic>>[];
-    if (tpvIds.isNotEmpty) {
-      final today = DateTime.now().toIso8601String().substring(0, 10);
-      final pricesRaw = await _supabase
-          .from('app_dat_precio_tpv')
-          .select(
-            'id, id_producto, id_tpv, precio_venta_cup, fecha_desde, '
-            'fecha_hasta, es_activo, deleted_at, '
-            'app_dat_producto(denominacion, sku)',
-          )
-          .inFilter('id_tpv', tpvIds)
-          .isFilter('deleted_at', null)
-          .eq('es_activo', true);
-
-      for (final row in (pricesRaw as List)) {
-        final map = Map<String, dynamic>.from(row as Map);
-        final prod = map['app_dat_producto'];
-        final idTpv = (map['id_tpv'] as num?)?.toInt();
-        final desde = map['fecha_desde']?.toString() ?? '';
-        final hasta = map['fecha_hasta']?.toString();
-        if (desde.isNotEmpty && desde.compareTo(today) > 0) continue;
-        if (hasta != null && hasta.isNotEmpty && hasta.compareTo(today) < 0) {
-          continue;
-        }
-        prices.add({
-          'id': map['id'],
-          'id_producto': map['id_producto'],
-          'id_tpv': idTpv,
-          'precio_venta_cup': map['precio_venta_cup'],
-          'fecha_desde': map['fecha_desde'],
-          'fecha_hasta': map['fecha_hasta'],
-          'es_activo': map['es_activo'] == true,
-          'producto_nombre': prod is Map ? prod['denominacion'] : null,
-          'producto_sku': prod is Map ? prod['sku'] : null,
-          'tpv_nombre': idTpv != null ? tpvNames[idTpv] : null,
-        });
-      }
-    }
 
     // Vendedores de la tienda
     final trabajadores = await _supabase
@@ -706,13 +1758,11 @@ class AdminInventoryService {
 
     await _db.mergeSections({
       'tpvs': tpvs,
-      'tpv_prices': prices,
       'vendors': vendors,
       'warehouses': warehouses,
     });
     return {
       'tpvs': tpvs.length,
-      'tpv_prices': prices.length,
       'vendors': vendors.length,
       'warehouses': warehouses.length,
     };
@@ -730,7 +1780,7 @@ class AdminInventoryService {
     }
     if (list.isEmpty && _connectivity.isConnected) {
       try {
-        await syncTpvsAndPricesFromServer();
+        await syncTpvsVendorsAndWarehouses();
         final again = await _db.getSection('vendors');
         if (again is List) {
           list =
@@ -817,7 +1867,7 @@ class AdminInventoryService {
     if (_connectivity.isConnected && _supabase.auth.currentUser != null) {
       try {
         await _syncTpvCreate(clientUuid, payload);
-        await syncTpvsAndPricesFromServer();
+        await syncTpvsVendorsAndWarehouses();
         return;
       } catch (e) {
         print('⚠️ AdminInventory: fallo online create TPV, encolando: $e');
@@ -971,93 +2021,6 @@ class AdminInventoryService {
       opType: AdminOpType.vendorUpdateFlags,
       payload: await _stampPayload(payload),
     );
-  }
-
-  /// Alta/edición de precio por TPV (offline-first).
-  Future<void> upsertTpvPrice({
-    required int idProducto,
-    required int idTpv,
-    required double precioVentaCup,
-    int? existingPriceId,
-    String? productoNombre,
-    String? tpvNombre,
-  }) async {
-    if (precioVentaCup < 0) throw Exception('Precio inválido');
-
-    final clientUuid = UuidGenerator.v4();
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final payload = {
-      'id': existingPriceId,
-      'id_producto': idProducto,
-      'id_tpv': idTpv,
-      'precio_venta_cup': precioVentaCup,
-      'fecha_desde': today,
-      'producto_nombre': productoNombre,
-      'tpv_nombre': tpvNombre,
-    };
-
-    await _applyTpvPriceLocally(payload);
-
-    if (_connectivity.isConnected && _supabase.auth.currentUser != null) {
-      try {
-        await _syncTpvPriceUpsert(clientUuid, payload);
-        return;
-      } catch (e) {
-        print('⚠️ AdminInventory: fallo online precio TPV, encolando: $e');
-      }
-    }
-
-    await _db.enqueueAdminOp(
-      clientUuid: clientUuid,
-      opType: AdminOpType.tpvPriceUpsert,
-      payload: await _stampPayload(payload),
-    );
-  }
-
-  Future<void> _applyTpvPriceLocally(Map<String, dynamic> payload) async {
-    final section = await _db.getSection('tpv_prices');
-    final list = <Map<String, dynamic>>[];
-    if (section is List) {
-      list.addAll(
-        section.whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
-      );
-    }
-
-    final productId = (payload['id_producto'] as num).toInt();
-    final tpvId = (payload['id_tpv'] as num).toInt();
-    final existingId = (payload['id'] as num?)?.toInt();
-    final idx = list.indexWhere((p) {
-      final id = (p['id'] as num?)?.toInt();
-      if (existingId != null && id == existingId) return true;
-      return (p['id_producto'] as num?)?.toInt() == productId &&
-          (p['id_tpv'] as num?)?.toInt() == tpvId;
-    });
-
-    final row = {
-      'id':
-          existingId ??
-          (idx >= 0 ? list[idx]['id'] : -DateTime.now().millisecondsSinceEpoch),
-      'id_producto': productId,
-      'id_tpv': tpvId,
-      'precio_venta_cup': payload['precio_venta_cup'],
-      'fecha_desde': payload['fecha_desde'],
-      'fecha_hasta': null,
-      'es_activo': true,
-      'producto_nombre':
-          payload['producto_nombre'] ??
-          (idx >= 0 ? list[idx]['producto_nombre'] : null),
-      'producto_sku': idx >= 0 ? list[idx]['producto_sku'] : null,
-      'tpv_nombre':
-          payload['tpv_nombre'] ?? (idx >= 0 ? list[idx]['tpv_nombre'] : null),
-      'pending_local': true,
-    };
-
-    if (idx >= 0) {
-      list[idx] = row;
-    } else {
-      list.add(row);
-    }
-    await _db.mergeSections({'tpv_prices': list});
   }
 
   /// Extracción de inventario (sale stock). Offline → cola.
@@ -1275,6 +2238,9 @@ class AdminInventoryService {
 
   /// Sube todas las ops admin pendientes. Retorna cuántas se sincronizaron.
   Future<int> syncPendingOps() async {
+    // Primero, las operaciones de tipos ya retirados: se marcan descartadas
+    // (no se borran ni se reintentan) para que la pantalla muestre el motivo.
+    await _db.descartarOperacionesRetiradas();
     final pending = await _db.getPendingAdminOps();
     if (pending.isEmpty) return 0;
 
@@ -1306,8 +2272,13 @@ class AdminInventoryService {
           case AdminOpType.saleByAgreement:
             await _syncSaleByAgreement(uuid, payload);
             break;
-          case AdminOpType.tpvPriceUpsert:
-            await _syncTpvPriceUpsert(uuid, payload);
+          case AdminOpType.priceListSave:
+          case AdminOpType.priceListItemsSave:
+          case AdminOpType.priceListAddCategory:
+          case AdminOpType.priceListAdjustPercent:
+          case AdminOpType.priceListAssignTpv:
+            final respuesta = await _subirOpLista(type, uuid, payload);
+            await _aplicarRespuestaLista(type, payload, respuesta);
             break;
           case AdminOpType.tpvCreate:
             await _syncTpvCreate(uuid, payload);
@@ -1322,10 +2293,22 @@ class AdminInventoryService {
             await _syncVendorUpdateFlags(uuid, payload);
             break;
           default:
+            if (type == OfflineDatabaseService.opTpvPriceRetirada) {
+              // Carrera con la limpieza inicial: se descarta igual.
+              await _db.descartarAdminOp(
+                uuid,
+                motivo: OfflineDatabaseService.motivoTpvPriceRetirada,
+              );
+              print('🗑️ AdminInventory: op retirada descartada ($type)');
+              continue;
+            }
             throw Exception('Tipo de op desconocido: $type');
         }
         await _db.markAdminOpSynced(uuid);
         ok++;
+      } on AdminOpRechazada catch (e) {
+        // Ya quedó descartada y marcada como rechazada: reintentarla no sirve.
+        print('⛔ AdminInventory op rechazada ($type): ${e.motivo}');
       } catch (e) {
         await _db.markAdminOpError(uuid, e.toString());
         print('❌ AdminInventory sync $type ($uuid): $e');
@@ -1876,79 +2859,6 @@ class AdminInventoryService {
     }
   }
 
-  Future<void> _syncTpvPriceUpsert(
-    String clientUuid,
-    Map<String, dynamic> payload,
-  ) async {
-    try {
-      await _supabase.rpc(
-        'fn_admin_caja_precio_tpv_offline',
-        params: {
-          'p_client_uuid': clientUuid,
-          'p_id_producto': payload['id_producto'],
-          'p_id_tpv': payload['id_tpv'],
-          'p_precio_venta_cup': payload['precio_venta_cup'],
-          'p_fecha_desde': payload['fecha_desde'],
-          'p_id_precio': payload['id'],
-        },
-      );
-    } catch (e) {
-      print('⚠️ fn_admin_caja_precio_tpv_offline: $e — fallback');
-      final productId = (payload['id_producto'] as num).toInt();
-      final tpvId = (payload['id_tpv'] as num).toInt();
-      final price = (payload['precio_venta_cup'] as num).toDouble();
-      final fechaDesde =
-          payload['fecha_desde']?.toString() ??
-          DateTime.now().toIso8601String().substring(0, 10);
-      final existingId = (payload['id'] as num?)?.toInt();
-
-      if (existingId != null && existingId > 0) {
-        await _supabase
-            .from('app_dat_precio_tpv')
-            .update({
-              'precio_venta_cup': price,
-              'fecha_desde': fechaDesde,
-              'es_activo': true,
-              'deleted_at': null,
-              'updated_at': DateTime.now().toIso8601String(),
-            })
-            .eq('id', existingId);
-        return;
-      }
-
-      final existing =
-          await _supabase
-              .from('app_dat_precio_tpv')
-              .select('id')
-              .eq('id_producto', productId)
-              .eq('id_tpv', tpvId)
-              .isFilter('deleted_at', null)
-              .eq('es_activo', true)
-              .order('id', ascending: false)
-              .limit(1)
-              .maybeSingle();
-
-      if (existing != null) {
-        await _supabase
-            .from('app_dat_precio_tpv')
-            .update({
-              'precio_venta_cup': price,
-              'fecha_desde': fechaDesde,
-              'updated_at': DateTime.now().toIso8601String(),
-            })
-            .eq('id', existing['id']);
-      } else {
-        await _supabase.from('app_dat_precio_tpv').insert({
-          'id_producto': productId,
-          'id_tpv': tpvId,
-          'precio_venta_cup': price,
-          'fecha_desde': fechaDesde,
-          'es_activo': true,
-        });
-      }
-    }
-  }
-
   Future<void> _syncTpvCreate(
     String clientUuid,
     Map<String, dynamic> payload,
@@ -2034,4 +2944,19 @@ class AdminInventoryService {
       throw StateError('Respuesta de sincronizacion de vendedor invalida');
     }
   }
+}
+
+/// Operación de lista de precios rechazada por el servidor y no reintentable.
+///
+/// Ocurre con SQLSTATE 42501 (sin permisos de gerente/dueño): la operación ya
+/// quedó descartada en la cola con su motivo y el resultado local se marca como
+/// fallido para que la pantalla no lo muestre como sincronizado.
+class AdminOpRechazada implements Exception {
+  const AdminOpRechazada(this.motivo, this.opType);
+
+  final String motivo;
+  final String opType;
+
+  @override
+  String toString() => 'Operación rechazada ($opType): $motivo';
 }

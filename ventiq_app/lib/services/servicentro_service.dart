@@ -1,6 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/price_list_cache.dart';
 import '../models/product.dart';
+import 'price_list_cache_service.dart';
 import 'product_detail_service.dart';
 import 'user_preferences_service.dart';
 
@@ -212,7 +214,7 @@ class ServicentroService {
 
       await _patchOfflineCatalogWithDetails(details);
 
-      return items.map((item) {
+      final devueltos = items.map((item) {
         final detalle = details[item.idProducto];
         if (detalle is! Map) {
           return item;
@@ -226,6 +228,7 @@ class ServicentroService {
           precioVenta: (precio != null && precio > 0) ? precio : item.precioVenta,
         );
       }).toList();
+      return _aplicarLista(devueltos, await _listaPorProducto());
     } catch (e) {
       print('⚠️ Refresh stock servicentro en vivo: $e — usando catálogo local');
       return enrichWithCatalogStock(items);
@@ -295,10 +298,10 @@ class ServicentroService {
         '⚠️ Catálogo de productos vacío: stock servicentro sin alinear '
         '(sincroniza productos primero)',
       );
-      return items;
+      return _aplicarLista(items, await _listaPorProducto());
     }
 
-    return items.map((item) {
+    final conStock = items.map((item) {
       final hit = catalog[item.idProducto];
       if (hit == null) {
         return item.copyWith(stockDisponible: 0, tieneStock: false);
@@ -309,6 +312,42 @@ class ServicentroService {
         precioVenta: (hit.precio != null && hit.precio! > 0)
             ? hit.precio!
             : item.precioVenta,
+      );
+    }).toList();
+    return _aplicarLista(conStock, await _listaPorProducto());
+  }
+
+  /// Lista de precios del TPV indexada por producto. Una sola lectura local.
+  static Future<Map<int, PriceListItem>> _listaPorProducto() async {
+    try {
+      final cache = await PriceListCacheService().leer();
+      if (cache == null || !cache.tieneListaActiva) {
+        return const <int, PriceListItem>{};
+      }
+      return {for (final item in cache.items) item.idProducto: item};
+    } catch (e) {
+      print('⚠️ Lista de precios del servicentro: $e');
+      return const <int, PriceListItem>{};
+    }
+  }
+
+  /// D24: los combustibles usan la lista como cualquier producto. Sin tasa
+  /// USD→CUP vigente (D15) el combustible no se vende en CUP.
+  static List<ServicentroFuelItem> _aplicarLista(
+    List<ServicentroFuelItem> items,
+    Map<int, PriceListItem> lista,
+  ) {
+    if (lista.isEmpty) return items;
+    return items.map((item) {
+      final entrada = lista[item.idProducto];
+      if (entrada == null) return item;
+      if (entrada.cup == null) {
+        return item.copyWith(sinTasaCup: true, origenPrecio: 'lista');
+      }
+      return item.copyWith(
+        precioVenta: entrada.cup!,
+        sinTasaCup: false,
+        origenPrecio: 'lista',
       );
     }).toList();
   }
@@ -550,6 +589,13 @@ class ServicentroFuelItem {
   final double stockDisponible;
   final bool tieneStock;
 
+  /// D15: el combustible está en una lista activa y la tienda no tiene tasa
+  /// USD→CUP vigente, así que no se puede vender en CUP.
+  final bool sinTasaCup;
+
+  /// `'lista'` si el precio mostrado viene de la lista del TPV.
+  final String? origenPrecio;
+
   const ServicentroFuelItem({
     required this.id,
     required this.idProducto,
@@ -562,6 +608,8 @@ class ServicentroFuelItem {
     this.precioVenta = 0,
     this.stockDisponible = 0,
     this.tieneStock = false,
+    this.sinTasaCup = false,
+    this.origenPrecio,
   });
 
   bool get isValid => idProducto > 0 && denominacion.trim().isNotEmpty;
@@ -581,6 +629,8 @@ class ServicentroFuelItem {
     double? precioVenta,
     double? stockDisponible,
     bool? tieneStock,
+    bool? sinTasaCup,
+    String? origenPrecio,
   }) {
     return ServicentroFuelItem(
       id: id ?? this.id,
@@ -594,6 +644,8 @@ class ServicentroFuelItem {
       precioVenta: precioVenta ?? this.precioVenta,
       stockDisponible: stockDisponible ?? this.stockDisponible,
       tieneStock: tieneStock ?? this.tieneStock,
+      sinTasaCup: sinTasaCup ?? this.sinTasaCup,
+      origenPrecio: origenPrecio ?? this.origenPrecio,
     );
   }
 
@@ -608,6 +660,11 @@ class ServicentroFuelItem {
   }
 
   factory ServicentroFuelItem.fromJson(Map<String, dynamic> json) {
+    // F2 puede devolver ya el precio de la lista del TPV en la propia RPC del
+    // servicentro; si viene, manda el servidor (el CUP es suyo).
+    final origen = json['origen_precio']?.toString();
+    final listaCup = (json['precio_lista_cup'] as num?)?.toDouble();
+    final usaLista = origen == 'lista' && listaCup != null && listaCup > 0;
     return ServicentroFuelItem(
       id: (json['id'] as num?)?.toInt() ?? 0,
       idProducto: (json['id_producto'] as num?)?.toInt() ?? 0,
@@ -617,9 +674,13 @@ class ServicentroFuelItem {
       sku: json['sku']?.toString(),
       um: json['um']?.toString(),
       imagen: json['imagen']?.toString(),
-      precioVenta: (json['precio_venta'] as num?)?.toDouble() ?? 0,
+      precioVenta: usaLista
+          ? listaCup
+          : (json['precio_venta'] as num?)?.toDouble() ?? 0,
       stockDisponible: (json['stock_disponible'] as num?)?.toDouble() ?? 0,
       tieneStock: json['tiene_stock'] == true,
+      sinTasaCup: json['sin_tasa_cup'] == true,
+      origenPrecio: origen,
     );
   }
 
@@ -635,6 +696,8 @@ class ServicentroFuelItem {
         'precio_venta': precioVenta,
         'stock_disponible': stockDisponible,
         'tiene_stock': tieneStock,
+        'sin_tasa_cup': sinTasaCup,
+        'origen_precio': origenPrecio,
       };
 
   Product toProduct() {

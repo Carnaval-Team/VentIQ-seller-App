@@ -6,20 +6,18 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:ventiq_admin_app/services/product_service.dart';
-import 'package:ventiq_admin_app/services/tpv_price_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final requests = <http.Request>[];
   var fail = false;
   var emptySave = false;
-  double? tpvPrice;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'https://example.supabase.co',
-      publishableKey: 'test-key',
+      anonKey: 'test-key',
       authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
       httpClient: MockClient((request) async {
         requests.add(request);
@@ -34,12 +32,6 @@ void main() {
               ? []
               : [
                   {'id': 30, 'id_producto': 2, 'precio_venta_cup': 4250},
-                ];
-        } else if (path.endsWith('app_dat_precio_tpv')) {
-          body = tpvPrice == null
-              ? []
-              : [
-                  {'precio_venta_cup': tpvPrice},
                 ];
         } else if (path.endsWith('app_v_precio_venta_base_vigente')) {
           body = [
@@ -63,7 +55,6 @@ void main() {
     requests.clear();
     fail = false;
     emptySave = false;
-    tpvPrice = null;
   });
 
   tearDownAll(() => Supabase.instance.dispose());
@@ -119,23 +110,4 @@ void main() {
       );
     },
   );
-
-  test('precio general del TPV viene de la fuente vigente común', () async {
-    expect(await TpvPriceService.resolvePrice(2, 3), 4250);
-    expect(requests.last.url.path, endsWith('app_v_precio_venta_base_vigente'));
-    expect(
-      requests.any((r) => r.url.path.endsWith('app_dat_precio_venta')),
-      isFalse,
-    );
-  });
-
-  test('mantiene la prioridad del precio específico por TPV', () async {
-    tpvPrice = 4000;
-    expect(await TpvPriceService.resolvePrice(2, 3), 4000);
-    expect(requests, hasLength(1));
-    expect(
-      requests.single.url.queryParameters['fecha_desde'],
-      startsWith('lte.'),
-    );
-  });
 }

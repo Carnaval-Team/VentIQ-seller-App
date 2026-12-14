@@ -9,6 +9,7 @@ import '../services/seller_service.dart';
 import '../services/promotion_service.dart';
 import '../services/admin_access_service.dart';
 import '../services/comanda_service.dart';
+import '../services/mandatory_update_gate.dart';
 import '../utils/navigation_helper.dart';
 
 class LoginWebScreen extends StatefulWidget {
@@ -230,12 +231,13 @@ class _LoginWebScreenState extends State<LoginWebScreen> {
               print('❌ Error cargando configuración de tienda: $e');
             }
 
-            // Login exitoso: gerente/supervisor → gestión, personal de cocina
-            // → KDS, resto → catálogo o mesas. Mismo criterio que la app móvil.
+            // Login exitoso: el guardián de actualización obligatoria decide
+            // antes de entrar (gestión, KDS, catálogo o mesas dentro).
             if (mounted) {
-              final destino = await NavigationHelper.homeRoute();
-              if (!mounted) return;
-              Navigator.of(context).pushReplacementNamed(destino);
+              await MandatoryUpdateGate.instance.entrarAlHome(
+                context,
+                resolverHome: NavigationHelper.homeRoute,
+              );
             }
           } catch (e) {
             // Error: usuario no es vendedor válido

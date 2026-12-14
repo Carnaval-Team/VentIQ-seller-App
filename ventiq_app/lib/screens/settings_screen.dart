@@ -14,11 +14,11 @@ import '../services/auto_sync_service.dart';
 import '../services/store_config_service.dart';
 import '../services/printer_manager.dart';
 import '../utils/navigation_helper.dart';
-import '../services/update_service.dart';
+import '../services/mandatory_update_gate.dart';
 import '../services/subscription_guard_service.dart';
 import '../models/subscription.dart';
 import '../theme/ventiq_home_theme.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'mandatory_update_screen.dart';
 import '../widgets/bottom_navigation.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/sync_status_chip.dart';
@@ -2346,7 +2346,11 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  /// Verificar actualizaciones disponibles
+  /// Verificar actualizaciones disponibles (comprobación manual).
+  ///
+  /// Usa el mismo guardián que la entrada al home: la comprobación manual
+  /// también cachea un veredicto obligatorio y muestra la misma pantalla de
+  /// bloqueo, sin «Más tarde».
   Future<void> _checkForUpdates() async {
     // Mostrar diálogo de carga
     showDialog(
@@ -2366,20 +2370,41 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
 
     try {
-      final updateInfo = await UpdateService.checkForUpdates();
+      final veredicto = await MandatoryUpdateGate.instance.evaluar();
 
-      // Cerrar diálogo de carga
-      if (mounted) {
-        Navigator.of(context).pop();
+      if (!mounted) return;
+      Navigator.of(context).pop(); // Cerrar diálogo de carga
+      if (!mounted) return;
+
+      if (veredicto.bloquea) {
+        // Obligatoria: la misma pantalla sin salida que usa el guardián.
+        await Navigator.of(context).pushNamed(
+          mandatoryUpdateRouteName,
+          arguments: veredicto.aArgumentosRuta(),
+        );
+        return;
       }
 
-      if (updateInfo['hay_actualizacion'] == true) {
-        // Hay actualización disponible
-        _showUpdateAvailableDialog(updateInfo);
-      } else {
-        // No hay actualizaciones
-        _showNoUpdateDialog(updateInfo);
+      if (veredicto.esOpcional) {
+        await mostrarDialogoActualizacionOpcional(
+          context,
+          versionActual: veredicto.versionActual,
+          versionDisponible: veredicto.versionDisponible,
+          urlDescarga: veredicto.urlDescarga,
+        );
+        return;
       }
+
+      if (veredicto.sinVeredicto) {
+        _showUpdateErrorDialog(
+          veredicto.sinRed
+              ? 'Sin conexión con el servidor'
+              : (veredicto.detalleError ?? 'No se pudo consultar la versión'),
+        );
+        return;
+      }
+
+      _showNoUpdateDialog(veredicto.versionActual);
     } catch (e) {
       // Cerrar diálogo de carga
       if (mounted) {
@@ -2391,88 +2416,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  /// Mostrar diálogo cuando hay actualización disponible
-  void _showUpdateAvailableDialog(Map<String, dynamic> updateInfo) {
-    final bool isObligatory = updateInfo['obligatoria'] ?? false;
-    final String newVersion = updateInfo['version_disponible'] ?? 'Desconocida';
-    final String currentVersion =
-        updateInfo['current_version'] ?? 'Desconocida';
-
-    showDialog(
-      context: context,
-      barrierDismissible: !isObligatory,
-      builder:
-          (context) => AlertDialog(
-            title: Row(
-              children: [
-                Icon(
-                  isObligatory ? Icons.warning : Icons.system_update,
-                  color:
-                      isObligatory
-                          ? VentiqHomeTheme.warning
-                          : VentiqHomeTheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    isObligatory
-                        ? 'Actualización Obligatoria'
-                        : 'Actualización Disponible',
-                    style: const TextStyle(fontSize: 16),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Nueva versión disponible: $newVersion'),
-                Text('Versión actual: $currentVersion'),
-                const SizedBox(height: 16),
-                if (isObligatory)
-                  const Text(
-                    'Esta actualización es obligatoria y debe instalarse para continuar usando la aplicación.',
-                    style: TextStyle(
-                      color: VentiqHomeTheme.warning,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  )
-                else
-                  const Text(
-                    'Se recomienda actualizar para obtener las últimas mejoras y correcciones.',
-                  ),
-              ],
-            ),
-            actions: [
-              if (!isObligatory)
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Más tarde'),
-                ),
-              ElevatedButton(
-                onPressed: () => _downloadUpdate(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor:
-                      isObligatory
-                          ? VentiqHomeTheme.warning
-                          : VentiqHomeTheme.primary,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Descargar'),
-              ),
-            ],
-          ),
-    );
-  }
-
   /// Mostrar diálogo cuando no hay actualizaciones
-  void _showNoUpdateDialog(Map<String, dynamic> updateInfo) {
-    final String currentVersion =
-        updateInfo['current_version'] ?? 'Desconocida';
-
+  void _showNoUpdateDialog(String? versionActual) {
     showDialog(
       context: context,
       builder:
@@ -2495,7 +2440,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Versión actual: $currentVersion'),
+                Text('Versión actual: ${versionActual ?? 'Desconocida'}'),
                 const SizedBox(height: 8),
                 const Text(
                   'Tu aplicación está actualizada con la última versión disponible.',
@@ -2553,153 +2498,6 @@ class _SettingsScreenState extends State<SettingsScreen>
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Cerrar'),
-              ),
-            ],
-          ),
-    );
-  }
-
-  /// Descargar actualización
-  Future<void> _downloadUpdate() async {
-    try {
-      final Uri url = Uri.parse(UpdateService.downloadUrl);
-
-      print('🔗 Intentando abrir URL: ${url.toString()}');
-
-      // Intentar diferentes modos de lanzamiento
-      bool launched = false;
-
-      // Método 1: Intentar con navegador web
-      try {
-        launched = await launchUrl(url, mode: LaunchMode.externalApplication);
-        print('✅ Método 1 (externalApplication): $launched');
-      } catch (e) {
-        print('❌ Método 1 falló: $e');
-      }
-
-      // Método 2: Si falla, intentar con navegador interno
-      if (!launched) {
-        try {
-          launched = await launchUrl(url, mode: LaunchMode.inAppWebView);
-          print('✅ Método 2 (inAppWebView): $launched');
-        } catch (e) {
-          print('❌ Método 2 falló: $e');
-        }
-      }
-
-      // Método 3: Si falla, intentar modo plataforma
-      if (!launched) {
-        try {
-          launched = await launchUrl(url);
-          print('✅ Método 3 (default): $launched');
-        } catch (e) {
-          print('❌ Método 3 falló: $e');
-        }
-      }
-
-      if (launched) {
-        // Cerrar diálogo
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
-
-        // Mostrar mensaje de confirmación
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('📱 Descarga iniciada - Instala la nueva versión'),
-            backgroundColor: VentiqHomeTheme.primary,
-            duration: Duration(seconds: 4),
-          ),
-        );
-      } else {
-        // Si todos los métodos fallan, mostrar diálogo con URL para copiar
-        _showManualDownloadDialog();
-      }
-    } catch (e) {
-      print('❌ Error general abriendo enlace de descarga: $e');
-      _showManualDownloadDialog();
-    }
-  }
-
-  /// Mostrar diálogo para descarga manual
-  void _showManualDownloadDialog() {
-    showDialog(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.download, color: VentiqHomeTheme.primary),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Descarga Manual',
-                    style: TextStyle(fontSize: 16),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'No se pudo abrir automáticamente el enlace de descarga.',
-                ),
-                const SizedBox(height: 16),
-                const Text('Copia este enlace y ábrelo en tu navegador:'),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: VentiqHomeTheme.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: VentiqHomeTheme.border),
-                  ),
-                  child: SelectableText(
-                    UpdateService.downloadUrl,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).pop(); // Cerrar diálogo manual
-                  Navigator.of(
-                    context,
-                  ).pop(); // Cerrar diálogo de actualización
-                },
-                child: const Text('Cerrar'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  // Intentar copiar al portapapeles
-                  try {
-                    await Clipboard.setData(
-                      ClipboardData(text: UpdateService.downloadUrl),
-                    );
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('📋 Enlace copiado al portapapeles'),
-                          backgroundColor: VentiqHomeTheme.success,
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    print('❌ Error copiando al portapapeles: $e');
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: VentiqHomeTheme.primary,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Copiar Enlace'),
               ),
             ],
           ),

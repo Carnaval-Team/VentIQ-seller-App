@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/device_offline_prep_service.dart';
+import '../services/mandatory_update_gate.dart';
 import '../services/user_preferences_service.dart';
 import '../theme/ventiq_home_theme.dart';
+import '../utils/navigation_helper.dart';
 
 /// Selector local de usuario cuando el dispositivo está en full offline.
 /// No llama al servidor para login ni para cambiar entre admin/vendedor.
@@ -74,12 +76,19 @@ class _OfflineUserSwitchScreenState extends State<OfflineUserSwitchScreen> {
       _error = null;
     });
     try {
-      final route = await _localSession.activateFromOfflineUser(
+      // Devuelve la ruta del home; el guardián la vuelve a resolver tras
+      // comprobar la actualización obligatoria, así que no se usa aquí.
+      await _localSession.activateFromOfflineUser(
         email: user['email']?.toString() ?? '',
         password: _passwordCtrl.text,
       );
       if (!mounted) return;
-      Navigator.of(context).pushNamedAndRemoveUntil(route, (_) => false);
+      // Sin red: decide la caché del veredicto (G3 bloquea, G4 entra).
+      await MandatoryUpdateGate.instance.entrarAlHome(
+        context,
+        hayRed: false,
+        resolverHome: NavigationHelper.homeRoute,
+      );
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {

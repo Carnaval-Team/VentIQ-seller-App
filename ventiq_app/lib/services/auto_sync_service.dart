@@ -9,6 +9,7 @@ import 'category_service.dart';
 import 'product_service.dart';
 import 'payment_method_service.dart';
 import '../models/payment_method.dart' as pm;
+import '../models/price_list_cache.dart';
 import 'turno_service.dart';
 import 'reauthentication_service.dart';
 import 'store_config_service.dart';
@@ -23,6 +24,7 @@ import 'offline_database_service.dart';
 import 'connectivity_service.dart';
 import 'currency_service.dart';
 import 'product_recipe_cache_service.dart';
+import 'price_list_cache_service.dart';
 import '../utils/price_utils.dart';
 import '../utils/uuid_generator.dart';
 import '../utils/fecha_rpc.dart';
@@ -437,6 +439,7 @@ class AutoSyncService {
       SyncModule.paymentMethods,
       SyncModule.credentials,
       SyncModule.promotions,
+      SyncModule.priceList,
       SyncModule.storeConfig,
       SyncModule.turno,
       SyncModule.egresos,
@@ -480,6 +483,7 @@ class AutoSyncService {
       SyncModule.storeConfig,
       SyncModule.paymentMethods,
       SyncModule.promotions,
+      SyncModule.priceList,
       SyncModule.turno,
       SyncModule.egresos,
       SyncModule.orders,
@@ -553,6 +557,122 @@ class AutoSyncService {
     }
 
     return globalPromotion ?? {};
+  }
+
+  /// Sincronizar la lista de precios del TPV (`fn_lista_precio_tpv`).
+  ///
+  /// La respuesta se guarda tal cual en la sección de offline data que usa
+  /// `PriceListCacheService` (`price_list`): lista, ítems con el **CUP que
+  /// calcula el servidor**, tasa, método, `version` y fecha. El TPV no
+  /// recalcula nada (D2/D21); si no hay lista, el payload viene con
+  /// `id_lista: null` e `items: []` y así queda registrado, para que el bloqueo
+  /// de D11 distinga «no tiene lista» de «no se ha sincronizado».
+  ///
+  /// Con el TPV sin asignar (sin `id_tpv` en sesión) no se toca la caché.
+  Future<Map<String, dynamic>> _syncPriceList() async {
+    final idTpv = await _userPreferencesService.getIdTpv();
+    if (idTpv == null) {
+      print('  ⚠️ Lista de precios: sin TPV en sesión, se conserva la caché');
+      return {};
+    }
+
+    late final dynamic response;
+    try {
+      response = await Supabase.instance.client.rpc(
+        'fn_lista_precio_tpv',
+        params: {'p_id_tpv': idTpv},
+      );
+    } catch (e) {
+      // Cliente nuevo contra un proyecto sin F1 (una web en release apuntando a
+      // main antes del pase). Ese proyecto **no puede tener listas**, así que se
+      // registra «TPV sin lista» y se deja vender a precio general en vez de
+      // bloquear la caja con «Sincroniza la lista de precios».
+      if (_esFuncionDeListasAusente(e)) {
+        print(
+          '⚠️ fn_lista_precio_tpv no existe en este proyecto: el TPV vende a '
+          'precio general hasta que se aplique la migración de listas (F1)',
+        );
+        await PriceListCacheService().guardarCache(
+          PriceListCache(idTpv: idTpv, esActiva: false),
+        );
+        return {};
+      }
+      rethrow;
+    }
+
+    final Map<String, dynamic> payload;
+    if (response is Map) {
+      payload = Map<String, dynamic>.from(response);
+    } else if (response is List && response.length == 1 && response[0] is Map) {
+      payload = Map<String, dynamic>.from(response[0] as Map);
+    } else {
+      throw Exception(
+        'fn_lista_precio_tpv devolvió un formato inesperado (${response.runtimeType})',
+      );
+    }
+
+    if (payload['success'] == false) {
+      throw Exception(
+        'fn_lista_precio_tpv falló para el TPV $idTpv: '
+        '${payload['message'] ?? payload['error'] ?? 'sin detalle'}',
+      );
+    }
+
+    await PriceListCacheService().guardar(payload);
+    final idLista = payload['id_lista'];
+    final items = payload['items'];
+    print(
+      '  🏷️ Lista de precios del TPV $idTpv: '
+      '${idLista == null ? 'sin lista' : 'lista $idLista'} '
+      '(${items is List ? items.length : 0} ítems)',
+    );
+    return payload;
+  }
+
+  /// ¿El error significa «esta función no existe en el proyecto»?
+  ///
+  /// PostgREST devuelve `PGRST202` («Could not find the function ... in the
+  /// schema cache») y PostgreSQL `42883` cuando se llama a una función que no
+  /// está: es el caso de un cliente nuevo contra una base sin las migraciones
+  /// de listas de precios. Cualquier otro error (permisos, red, timeout) NO se
+  /// trata como ausencia.
+  static bool _esFuncionDeListasAusente(Object error) {
+    if (error is PostgrestException) {
+      final codigo = error.code ?? '';
+      if (codigo == 'PGRST202' || codigo == '42883') return true;
+      final mensaje = error.message.toLowerCase();
+      if (mensaje.contains('could not find the function')) return true;
+      if (mensaje.contains('function') && mensaje.contains('does not exist')) {
+        return true;
+      }
+      return false;
+    }
+    final texto = error.toString().toLowerCase();
+    return texto.contains('could not find the function') ||
+        (texto.contains('fn_lista_precio') && texto.contains('does not exist'));
+  }
+
+  /// Fuerza la descarga de la lista del TPV y espera el resultado.
+  /// Lo usa el guard de D11 (`PriceListSaleGuard`) cuando detecta que la caché
+  /// no sirve y hay red: así el vendedor online no tiene que pulsar
+  /// «sincronizar» para poder agregar el primer producto. Pasa por
+  /// [syncModules], que es la vía con el candado exclusivo: si hay una
+  /// sincronización en curso, esta espera en vez de competir con ella.
+  Future<bool> refrescarListaPrecios() async {
+    try {
+      await syncModules(const {SyncModule.priceList});
+    } catch (e) {
+      print('⚠️ refrescarListaPrecios: $e');
+    }
+    try {
+      final idTpv = await _userPreferencesService.getIdTpv();
+      final cache = await PriceListCacheService().leer();
+      // Solo cuenta como refresco si la caché es de este TPV (o no declara TPV).
+      return cache != null && (cache.idTpv == null || cache.idTpv == idTpv);
+    } catch (e) {
+      print('⚠️ refrescarListaPrecios: no se pudo leer la caché: $e');
+      return false;
+    }
   }
 
   /// Sincronizar métodos de pago
@@ -5615,6 +5735,7 @@ class AutoSyncService {
         SyncModule.credentials,
         SyncModule.paymentMethods,
         SyncModule.promotions,
+        SyncModule.priceList,
         SyncModule.categories,
         SyncModule.products,
         SyncModule.layouts,
@@ -5873,6 +5994,12 @@ class AutoSyncService {
         syncedData['promotions'] = await _syncPromotions();
       });
 
+      // Antes de `products`: el catálogo aplica el precio de lista desde esta
+      // caché (`PriceListCacheService`), y el bloqueo de venta de D11 la lee.
+      await run(SyncModule.priceList, 'Lista de precios del TPV', () async {
+        await _syncPriceList();
+      });
+
       await run(SyncModule.categories, 'Categorías', () async {
         syncedData['categories'] = await _syncCategories();
       });
@@ -5894,13 +6021,13 @@ class AutoSyncService {
         }
         try {
           final tpv =
-              await AdminInventoryService().syncTpvsAndPricesFromServer();
+              await AdminInventoryService().syncTpvsVendorsAndWarehouses();
           print(
             '✅ TPV cache admin: ${tpv['tpvs']} TPVs, '
-            '${tpv['tpv_prices']} precios',
+            '${tpv['vendors']} vendedores',
           );
         } catch (e) {
-          print('⚠️ Sync precios TPV admin (no bloqueante): $e');
+          print('⚠️ Sync TPVs/vendedores admin (no bloqueante): $e');
         }
       });
 
@@ -6197,6 +6324,10 @@ enum SyncModule {
   credentials,
   paymentMethods,
   promotions,
+  /// Lista de precios del TPV (`fn_lista_precio_tpv`, D11/D21). Va antes de
+  /// `products`: el merge de productos aplica el precio de lista desde esta
+  /// caché.
+  priceList,
   categories,
   products,
   layouts,
@@ -6232,6 +6363,7 @@ abstract final class SyncModuleCatalog {
     SyncModule.credentials,
     SyncModule.paymentMethods,
     SyncModule.promotions,
+    SyncModule.priceList,
     SyncModule.categories,
     SyncModule.products,
     SyncModule.layouts,
@@ -6247,12 +6379,14 @@ abstract final class SyncModuleCatalog {
 
   /// Obligatorios para vender offline. `defaultCashFund` es opcional (la
   /// tienda puede no tenerlo) y no bloquea la activación del modo offline.
+  /// `priceList` sí es obligatorio: sin su caché el TPV bloquea la venta (D11).
   static const Set<SyncModule> offlineReadinessRequired = {
     SyncModule.license,
     SyncModule.storeConfig,
     SyncModule.credentials,
     SyncModule.paymentMethods,
     SyncModule.promotions,
+    SyncModule.priceList,
     SyncModule.categories,
     SyncModule.products,
     SyncModule.layouts,
@@ -6284,6 +6418,7 @@ extension SyncModuleX on SyncModule {
     SyncModule.credentials => 'Credenciales',
     SyncModule.paymentMethods => 'Métodos de pago',
     SyncModule.promotions => 'Promociones',
+    SyncModule.priceList => 'Lista de precios del TPV',
     SyncModule.categories => 'Categorías',
     SyncModule.products => 'Productos',
     SyncModule.layouts => 'Ubicaciones / layouts',

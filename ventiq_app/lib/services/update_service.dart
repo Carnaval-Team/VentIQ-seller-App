@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -10,7 +11,7 @@ class UpdateService {
     try {
       final String response = await rootBundle.loadString('assets/changelog.json');
       final Map<String, dynamic> data = json.decode(response);
-      
+
       return {
         'app_name': data['app_name'] ?? 'ventiq_app',
         'current_version': data['current_version'] ?? '1.0.0',
@@ -27,61 +28,48 @@ class UpdateService {
     }
   }
 
-  /// Verificar si hay actualizaciones disponibles
-  static Future<Map<String, dynamic>> checkForUpdates() async {
-    try {
-      print('🔍 Verificando actualizaciones disponibles...');
-      
-      // Obtener información de la versión actual
-      final currentInfo = await getCurrentVersionInfo();
-      final String appName = currentInfo['app_name'];
-      final String currentVersion = currentInfo['current_version'];
-      final int currentBuild = currentInfo['build'];
-      
-      print('📱 Versión actual: $currentVersion (build $currentBuild)');
-      
-      // Llamar a la función RPC para verificar actualizaciones
-      final response = await _supabase.rpc('fn_check_update', params: {
-        'p_app_name': appName,
-        'p_version_actual': currentVersion,
-        'p_build_actual': currentBuild,
-      });
-      
-      print('📊 Respuesta del servidor: $response');
-      
-      if (response != null) {
-        final Map<String, dynamic> updateInfo = response as Map<String, dynamic>;
-        
-        // Agregar información de la versión actual
-        updateInfo['current_version'] = currentVersion;
-        updateInfo['current_build'] = currentBuild;
-        updateInfo['app_name'] = appName;
-        
-        if (updateInfo['hay_actualizacion'] == true) {
-          print('🆕 Nueva versión disponible: ${updateInfo['version_disponible']}');
-          print('⚠️ Actualización obligatoria: ${updateInfo['obligatoria']}');
-        } else {
-          print('✅ La aplicación está actualizada');
-        }
-        
-        return updateInfo;
-      } else {
-        return {
-          'success': false,
-          'error': 'No se pudo obtener información de actualizaciones',
-          'hay_actualizacion': false,
-        };
-      }
-    } catch (e) {
-      print('❌ Error verificando actualizaciones: $e');
-      return {
-        'success': false,
-        'error': e.toString(),
-        'hay_actualizacion': false,
-      };
+  /// Consulta `fn_check_update` y **propaga el error** si no se pudo preguntar.
+  ///
+  /// El guardián de actualización obligatoria (`MandatoryUpdateGate`) necesita
+  /// distinguir «sin red / sin veredicto» de «el servidor dice que estás al
+  /// día». Silenciar el fallo (como hacía la variante anterior,
+  /// `checkForUpdates`) hacía ambos casos indistinguibles y dejaba pasar a un
+  /// dispositivo que debía actualizar (U6). Aquí no se inventa ningún
+  /// veredicto: si la RPC falla, se lanza.
+  static Future<Map<String, dynamic>> consultarVersionRemota() async {
+    // Obtener información de la versión actual
+    final currentInfo = await getCurrentVersionInfo();
+    final String appName = currentInfo['app_name'] as String;
+    final String currentVersion = currentInfo['current_version'] as String;
+    final int currentBuild = currentInfo['build'] as int;
+
+    // Llamar a la función RPC para verificar actualizaciones
+    final response = await _supabase.rpc('fn_check_update', params: {
+      'p_app_name': appName,
+      'p_version_actual': currentVersion,
+      'p_build_actual': currentBuild,
+    });
+
+    if (response == null) {
+      throw Exception('fn_check_update devolvió una respuesta vacía');
     }
+
+    final Map<String, dynamic> updateInfo = response is Map
+        ? Map<String, dynamic>.from(response)
+        : (throw Exception('fn_check_update devolvió un tipo inesperado'));
+
+    // Agregar información de la versión actual
+    updateInfo['current_version'] = currentVersion;
+    updateInfo['current_build'] = currentBuild;
+    updateInfo['app_name'] = appName;
+
+    return updateInfo;
   }
 
-  /// URL de descarga de la aplicación
-  static const String downloadUrl = 'https://vsieeihstajlrdvpuooh.supabase.co/storage/v1/object/public/apk/inventtia%20caja.apk';
+  /// URL de descarga de la aplicación.
+  ///
+  /// Es el respaldo cuando la fila publicada no trae `url_descarga` en
+  /// `fn_check_update`.
+  static const String downloadUrl =
+      'https://vsieeihstajlrdvpuooh.supabase.co/storage/v1/object/public/apk/inventtia%20caja.apk';
 }

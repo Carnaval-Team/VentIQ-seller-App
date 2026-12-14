@@ -711,6 +711,19 @@ class ExcelImportService {
   }
 
   /// Decodifica un archivo Excel con máxima tolerancia a errores de formato
+  /// Decodifica un `.xlsx` con la misma tolerancia que la importación de
+  /// productos (formatos `numFmtId` defectuosos incluidos).
+  ///
+  /// Público para reutilizarlo en otras importaciones (listas de precios) sin
+  /// duplicar la lógica de reintento.
+  static Excel decodificarExcelTolerante(Uint8List bytes) =>
+      _decodeExcelWithTolerance(bytes);
+
+  /// Texto de una celda con el mismo lector tolerante de la importación.
+  ///
+  /// Devuelve `null` cuando la celda está vacía.
+  static String? valorCeldaTexto(Data? celda) => _getCellValue(celda);
+
   static Excel _decodeExcelWithTolerance(Uint8List bytes) {
     try {
       // Intento 1: Decodificación normal

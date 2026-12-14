@@ -21,7 +21,7 @@ import 'screens/add_product_web_screen.dart';
 import 'screens/inventory_screen.dart';
 import 'screens/inventory_web_screen.dart';
 import 'screens/sales_screen.dart';
-import 'screens/tpv_prices_screen.dart';
+import 'screens/price_lists/price_lists_screen.dart';
 import 'screens/tpv_management_screen.dart';
 import 'screens/cocinas_management_screen.dart';
 import 'screens/servicentro_management_screen.dart';
@@ -230,7 +230,7 @@ class MyApp extends StatelessWidget {
             ? const InventoryWebScreen()
             : const InventoryScreen(),
         '/sales': (context) => const SalesScreen(),
-        '/tpv-prices': (context) => const TpvPricesScreen(),
+        '/price-lists': (context) => const PriceListsScreen(),
         '/tpv-management': (context) => const TpvManagementScreen(),
         '/cocinas-management': (context) => const CocinasManagementScreen(),
         '/servicentro-management': (context) {

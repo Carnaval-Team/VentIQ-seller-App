@@ -14,12 +14,16 @@ import '../services/promotion_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/price_change_service.dart';
 import '../services/preview_rebalanceo_service.dart';
+import '../services/home_extras_service.dart';
+import '../services/price_list_cache_service.dart';
 import '../utils/price_utils.dart';
+import '../utils/precio_efectivo.dart';
 import '../utils/presentacion_cadena_local.dart';
 import '../utils/desarme_bulto_local.dart';
 import '../utils/promotion_rules.dart';
 import '../theme/ventiq_home_theme.dart';
 import '../widgets/elaborated_product_chip.dart';
+import '../widgets/precio_lista_referencia.dart';
 import '../utils/connection_error_handler.dart';
 import '../widgets/notification_widget.dart';
 import 'package_product_screen.dart';
@@ -94,6 +98,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
   final Map<int, double> _stockPresentacionesSimulado = {};
   bool _monedaPorProducto = false;
   String _monedaLinea = 'CUP';
+
+  /// Oferta de precio fijo del producto (`precio_descuento`, D14), leída de la
+  /// caché local del riel de ofertas. Null si no hay oferta que comparar.
+  double? _ofertaFijaCup;
 
   @override
   void initState() {
@@ -316,18 +324,13 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     _PriceAdjustmentType type,
     double value,
   ) {
-    switch (type) {
-      case _PriceAdjustmentType.increasePercent:
-        return basePrice * (1 + value / 100);
-      case _PriceAdjustmentType.decreasePercent:
-        return basePrice * (1 - value / 100);
-      case _PriceAdjustmentType.increaseFixed:
-        return basePrice + value;
-      case _PriceAdjustmentType.decreaseFixed:
-        return basePrice - value;
-      case _PriceAdjustmentType.setDirect:
-        return value;
-    }
+    // D23: el ajuste parte de la base de la línea (la de lista si existe) y
+    // «Restablecer» vuelve a ella. La fórmula vive en un helper puro.
+    return ajustarPrecioPersonalizado(
+      base: basePrice,
+      tipo: _getPriceChangeType(type),
+      valor: value,
+    );
   }
 
   String _getAdjustmentLabel(_PriceAdjustmentType type) {
@@ -679,6 +682,12 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
                   filasPrecio,
                 );
               }
+              // Y la lista de precios del TPV, con el CUP que calculó el
+              // servidor (D2/D21): el TPV no lo recalcula con su tasa.
+              foundProduct = aplicarListaAProducto(
+                foundProduct,
+                await PriceListCacheService().leer(),
+              );
               print('Detalles del producto cargados desde cache offline');
               print('  - Producto: ${foundProduct.denominacion}');
               print('  - Variantes: ${foundProduct.variantes.length}');
@@ -747,6 +756,41 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     }
   }
 
+  /// Carga la oferta de precio fijo del producto desde la caché local del riel
+  /// de ofertas. Un fallo no bloquea: sin oferta solo hay promoción (D14).
+  Future<void> _cargarOfertaFija() async {
+    try {
+      final idTpv = await _userPreferencesService.getIdTpv();
+      if (idTpv == null) return;
+      final oferta = await HomeExtrasService.ofertaFijaDe(
+        idTpv: idTpv,
+        idProducto: currentProduct.id,
+      );
+      if (!mounted) return;
+      if (oferta != null) setState(() => _ofertaFijaCup = oferta);
+    } catch (e) {
+      debugPrint('⚠️ Oferta de precio fijo del producto: $e');
+    }
+  }
+
+  /// Precio que se cobra por una línea (D14): el mínimo entre el precio con
+  /// promoción y la oferta de precio fijo, siempre sobre la base de la línea
+  /// (de lista si el producto está en la lista del TPV).
+  ({double precio, bool ganoOferta}) _precioCobrado(
+    double basePrice, [
+    ProductVariant? variant,
+  ]) {
+    final linea = resolverPrecioLinea(
+      baseLista: basePrice,
+      baseGeneral:
+          variant?.precioGeneralCup ?? currentProduct.precioGeneralCup,
+      promocion: _getActivePromotion(),
+      ofertaFija: _ofertaFijaCup,
+      origenBase: variant?.origenPrecio ?? currentProduct.origenPrecio,
+    );
+    return (precio: linea.precioUnitario, ganoOferta: linea.ganoOferta);
+  }
+
   void _loadPromotionData() async {
     try {
       final useLocalData = await _userPreferencesService.shouldUseLocalData();
@@ -790,6 +834,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
         _productPromotionData =
             productPromotions?.isNotEmpty == true ? productPromotions : null;
       });
+
+      // D14: la oferta de precio fijo (`precio_descuento`) sale del riel de
+      // ofertas que ya cachea HomeExtrasService. Es una lectura local: no se
+      // añade ninguna consulta por producto.
+      await _cargarOfertaFija();
 
       print('🎯 Promociones cargadas:');
       print(
@@ -1018,6 +1067,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
 
     final basePrice = PromotionRules.resolveBasePrice(
       unitPrice: originalPrice,
+      // Base explícita: si el producto está en una lista de precios del TPV la
+      // base es la de la lista, nunca el `precio_base` de la promoción, que la
+      // RPC calculó contra el precio general (§2 del plan, T5).
       basePrice: originalPrice,
       promotion: activePromotion,
     );
@@ -1025,19 +1077,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     return PromotionRules.calculatePromotionPrices(
       basePrice: basePrice,
       promotion: activePromotion,
+      // Las promociones se cobran con dos decimales: 10 % de 4 USD = 3,60
+      // (T2), no el entero redondeado de la pantalla antigua.
+      redondear: false,
     );
-  }
-
-  /// Método de compatibilidad para el precio con descuento (mantiene funcionalidad existente)
-  double? _calculateDiscountPrice(double originalPrice) {
-    final prices = _calculatePromotionPrices(originalPrice);
-
-    // Si hay promoción activa, retornar el precio de oferta
-    if (prices['precio_oferta'] != originalPrice) {
-      return prices['precio_oferta'];
-    }
-
-    return null;
   }
 
   /// Obtiene información de la promoción activa
@@ -1072,6 +1115,24 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     final prices = _calculatePromotionPrices(basePrice);
     final activePromotion = _getActivePromotion();
 
+    // D15: producto de lista sin tasa USD→CUP vigente: no se vende en CUP.
+    final sinTasaCup = variant?.sinTasaCup ?? product.sinTasaCup;
+    if (sinTasaCup && _monedaLinea == 'CUP') {
+      return Text(
+        mensajeSinTasaCup,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: Colors.orange,
+        ),
+      );
+    }
+
+    // D5: precio de lista (el que se cobra) y general como referencia.
+    final esLista = (variant?.origenPrecio ?? product.origenPrecio) == 'lista';
+    final generalRef = variant?.precioGeneralCup ?? product.precioGeneralCup;
+    final cobrado = _precioCobrado(basePrice, variant);
+
     // Determinar si hay promoción activa
     final hasPromotion =
         prices['precio_oferta'] != basePrice ||
@@ -1079,7 +1140,35 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
 
     final List<Widget> priceContent = [];
 
-    if (hasPromotion && activePromotion != null) {
+    if (esLista) {
+      priceContent.add(
+        PrecioListaReferencia(
+          precioTpv: cobrado.precio,
+          precioGeneral: generalRef,
+          ganoOferta: cobrado.ganoOferta,
+          ahorro: basePrice - cobrado.precio,
+          color: widget.categoryColor,
+          formatImporte: (importe) =>
+              MonedaVentaService.formatearPrecio(importe, conSimbolo: true),
+        ),
+      );
+    } else if (cobrado.ganoOferta) {
+      // Producto general con oferta de precio fijo que ahorra más que la
+      // promoción: se indica cuál se cobra (D14).
+      priceContent.add(
+        PrecioListaReferencia(
+          precioTpv: cobrado.precio,
+          ganoOferta: true,
+          ahorro: basePrice - cobrado.precio,
+          color: widget.categoryColor,
+          etiquetaPrecio: 'Precio',
+          formatImporte: (importe) =>
+              MonedaVentaService.formatearPrecio(importe, conSimbolo: true),
+        ),
+      );
+    }
+
+    if (hasPromotion && activePromotion != null && !cobrado.ganoOferta) {
       final isRecargo = PromotionRules.isRecargoPromotionType(activePromotion);
 
       if (activePromotion['tipo_promocion_nombre'] != null)
@@ -1158,7 +1247,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
             ),
             Text(
               MonedaVentaService.formatearPrecio(
-                PriceUtils.roundDiscountPrice(prices['precio_oferta']!),
+                prices['precio_oferta']!,
                 conSimbolo: true,
               ),
               style: TextStyle(
@@ -1174,7 +1263,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
           ],
         ),
       );
-    } else {
+    } else if (!esLista) {
       priceContent.add(
         Text(
           MonedaVentaService.formatearPrecio(basePrice, conSimbolo: true),
@@ -1187,6 +1276,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
         ),
       );
     }
+
+    // D14 (oferta ganadora) y D5 (general como referencia) los pinta
+    // `PrecioListaReferencia` arriba. Al ticket solo va el precio cobrado.
 
     if (hasCustom && originalBasePrice != basePrice) {
       priceContent.add(const SizedBox(height: 4));
@@ -1255,7 +1347,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
 
       priceWidget = Text(
         MonedaVentaService.formatearPrecio(
-          PriceUtils.roundDiscountPrice(displayPrice),
+          displayPrice,
           conSimbolo: true,
         ),
         style: TextStyle(
@@ -1831,10 +1923,21 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
 
   String _etiquetaPrecio() {
     if (!_monedaPorProducto || _monedaLinea == 'CUP') {
+      if (_sinTasaCupSeleccionado()) return mensajeSinTasaCup;
       return MonedaVentaService.formatearPrecio(totalPrice, conSimbolo: true);
     }
     final texto = _totalConfigurado('USD');
     return texto ?? 'Sin precio';
+  }
+
+  /// D15: la base o alguna de las variantes con cantidad seleccionada está en
+  /// una lista sin tasa USD→CUP.
+  bool _sinTasaCupSeleccionado() {
+    if (currentProduct.sinTasaCup) return true;
+    for (final entry in variantQuantities.entries) {
+      if (entry.value > 0 && entry.key.sinTasaCup) return true;
+    }
+    return false;
   }
 
   String _fmtNumero(double valor) => PriceUtils.formatAmount(valor);
@@ -1901,6 +2004,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     required double precioCup,
   }) async {
     if (!_monedaPorProducto) return null;
+    // D15: en CUP un producto de lista sin tasa no se vende.
+    final sinTasaCup = variant?.sinTasaCup ?? product.sinTasaCup;
+    if (_monedaLinea == 'CUP' && sinTasaCup) {
+      throw DetalleMonedaException(mensajeSinTasaCup);
+    }
     final precio = _monedaLinea == 'CUP'
         ? DetalleMoneda.precioConfigurado(
             moneda: 'CUP',
@@ -1939,6 +2047,12 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
       precio: precio,
       tasa: tasa.toStringAsFixed(2),
       idMedioPago: medio.id,
+      // Snapshot producto-v1: de dónde salió el precio de la línea (F4.2).
+      origenPrecio: variant?.origenPrecio ?? product.origenPrecio,
+      idLista: variant?.idLista ?? product.idLista,
+      tasaLista: variant?.tasaLista ?? product.tasaLista,
+      metodoRedondeo:
+          variant?.metodoRedondeoLista ?? product.metodoRedondeoLista,
     );
   }
 
@@ -2723,8 +2837,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
                       ),
                       Text(
                         isRecargo
-                            ? 'Oferta: ${_fmtUnitario(currentProduct, variant, PriceUtils.roundDiscountPrice(prices['precio_oferta']!))}'
-                            : 'Oferta: ${_fmtUnitario(currentProduct, variant, PriceUtils.roundDiscountPrice(finalPrice))}',
+                            ? 'Oferta: ${_fmtUnitario(currentProduct, variant, prices['precio_oferta']!)}'
+                            : 'Oferta: ${_fmtUnitario(currentProduct, variant, finalPrice)}',
                         style: TextStyle(
                           fontSize: 13,
                           color: locationColor,
@@ -3926,6 +4040,20 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
   void _addToCart() async {
     final orderService = OrderService();
 
+    // D15: un producto de lista sin tasa USD→CUP vigente no se cobra en CUP.
+    // En USD sí se puede vender (el selector de moneda sigue disponible).
+    if (_sinTasaCupSeleccionado() &&
+        (!_monedaPorProducto || _monedaLinea == 'CUP')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(mensajeSinTasaCup),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     // Verificar configuración de tienda antes de agregar productos
     try {
       final storeConfig = await _userPreferencesService.getStoreConfig();
@@ -4049,8 +4177,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
         // Producto sin variantes
         if (selectedQuantity > 0) {
           final basePrice = _getEffectiveBasePrice(currentProduct);
-          final discountPrice = _calculateDiscountPrice(basePrice);
-          final finalPrice = discountPrice ?? basePrice;
+          // D14: se cobra lo que más ahorra entre promoción y oferta fija.
+          final cobrado = _precioCobrado(basePrice);
+          final finalPrice = cobrado.precio;
+          final promotionDataLinea =
+              cobrado.ganoOferta ? null : _getActivePromotion();
 
           // ══════════════════════════════════════════════════════════════════
           // FASE 4 presentaciones: la cantidad va EN LA PRESENTACION ELEGIDA.
@@ -4076,9 +4207,13 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
           final precioPorPresentacion = seleccion == null
               ? finalPrice * conversionFactor
               : double.parse(seleccion.precioUnitarioNativo);
-          final precioBasePorPresentacion = seleccion == null
-              ? basePrice * conversionFactor
-              : precioPorPresentacion;
+          // Si ganó la oferta fija la línea se cobra sin promoción: la base y
+          // el unitario son el precio ganador (D14).
+          final precioBasePorPresentacion = cobrado.ganoOferta
+              ? precioPorPresentacion
+              : (seleccion == null
+                  ? basePrice * conversionFactor
+                  : precioPorPresentacion);
 
           // await: con cocina activa esto PIDE el plato (mueve inventario y
           // dispara comanda) y puede fallar por falta de stock. Sin await la
@@ -4090,7 +4225,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
             inventoryData: _buildInventoryData(currentProduct, null),
             precioUnitario: precioPorPresentacion,
             precioBase: precioBasePorPresentacion,
-            promotionData: _getActivePromotion(),
+            promotionData: promotionDataLinea,
             seleccion: seleccion,
           );
           _acumularDestinoCocina(orderService, destinosCocina);
@@ -4112,8 +4247,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
           if (!currentProduct.variantes.contains(entry.key)) continue;
           if (entry.value > 0) {
             final basePrice = _getEffectiveBasePrice(currentProduct, entry.key);
-            final discountPrice = _calculateDiscountPrice(basePrice);
-            final finalPrice = discountPrice ?? basePrice;
+            // D14: la oferta fija se compara con la promoción sobre la base.
+            final cobrado = _precioCobrado(basePrice, entry.key);
+            final finalPrice = cobrado.precio;
+            final promotionDataLinea =
+                cobrado.ganoOferta ? null : _getActivePromotion();
             // FASE 4: igual que la rama sin variantes — cantidad en la
             // presentación elegida, precio × factor. Ver el comentario largo
             // arriba. Pero aquí el factor es POR VARIANTE: cada una lleva su
@@ -4134,9 +4272,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
             final precioPorPresentacion = seleccion == null
                 ? finalPrice * factorVariante
                 : double.parse(seleccion.precioUnitarioNativo);
-            final precioBasePorPresentacion = seleccion == null
-                ? basePrice * factorVariante
-                : precioPorPresentacion;
+            final precioBasePorPresentacion = cobrado.ganoOferta
+                ? precioPorPresentacion
+                : (seleccion == null
+                    ? basePrice * factorVariante
+                    : precioPorPresentacion);
 
             await orderService.addItemToCurrentOrder(
               producto: currentProduct,
@@ -4146,7 +4286,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
               inventoryData: _buildInventoryData(currentProduct, entry.key),
               precioUnitario: precioPorPresentacion,
               precioBase: precioBasePorPresentacion,
-              promotionData: _getActivePromotion(),
+              promotionData: promotionDataLinea,
               seleccion: seleccion,
             );
             _acumularDestinoCocina(orderService, destinosCocina);

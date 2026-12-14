@@ -20,6 +20,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   bool _loading = true;
   bool _allowed = false;
   bool _inventoryOnly = false;
+  bool _canManagePriceLists = false;
   String? _error;
 
   int _pendingOps = 0;
@@ -61,12 +62,17 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         return;
       }
 
+      // Listas de precios: solo gerente/dueño (el supervisor no edita precios).
+      final role = await admin.resolveRole();
+      final puedeListas = role == CajaAdminRole.gerente;
+
       await _loadDashboard();
       if (!mounted) return;
       setState(() {
         _loading = false;
         _allowed = true;
         _inventoryOnly = only;
+        _canManagePriceLists = puedeListas;
         _error = null;
       });
     } catch (e) {
@@ -253,12 +259,13 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                       subtitle: 'Precios, costo y alta rápida',
                       route: '/admin-products',
                     ),
-                    _tile(
-                      icon: Icons.point_of_sale,
-                      title: 'Precios por TPV',
-                      subtitle: 'Precios diferenciados por punto de venta',
-                      route: '/admin-tpv-prices',
-                    ),
+                    if (_canManagePriceLists)
+                      _tile(
+                        icon: Icons.price_change_outlined,
+                        title: 'Listas de precios',
+                        subtitle: 'USD por lista y asignación a TPV (offline)',
+                        route: '/admin-price-lists',
+                      ),
                     _tile(
                       icon: Icons.storefront_outlined,
                       title: 'TPVs y vendedores',

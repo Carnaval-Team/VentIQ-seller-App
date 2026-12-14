@@ -4,6 +4,10 @@ class Product {
   final String? descripcion;
   final String? sku;
   final String? foto;
+
+  /// Precio CUP con el que se cobra la línea: el de la lista del TPV si el
+  /// producto está en ella, y si no el general. Es 0 cuando la lista no tiene
+  /// tasa USD→CUP (D15): ese producto no se vende en CUP.
   final double precio;
 
   /// USD propio del catálogo. Null si el payload no lo trae; no se rellena con cero.
@@ -11,6 +15,45 @@ class Product {
 
   /// De dónde salió [precioUsd]: tpv, general o no_disponible.
   final String? origenPrecioUsd;
+
+  // ── Listas de precios por TPV (F4.2) ───────────────────────────────────
+  // `precio`/`precioUsd` son los efectivos (los que se cobran). Los generales
+  // se conservan como referencia para el detalle (D5) y para calcular el
+  // ahorro; nunca se cobran cuando hay lista.
+
+  /// Precio general CUP de referencia. Null si el payload no lo trae.
+  final double? precioGeneralCup;
+
+  /// Precio general USD de referencia. Null si el payload no lo trae.
+  final double? precioGeneralUsd;
+
+  /// CUP efectivo resuelto. Null cuando la lista no tiene tasa: es la señal de
+  /// [sinTasaCup].
+  final double? precioCup;
+
+  /// `'lista'` o `'general'`. Null en un producto que nunca pasó por la
+  /// resolución (payloads viejos, pruebas): se comporta como general.
+  final String? origenPrecio;
+
+  /// Lista de precios aplicada, si [origenPrecio] es `'lista'`.
+  final int? idLista;
+
+  /// Tasa USD→CUP con la que el servidor calculó el CUP de la lista.
+  final double? tasaLista;
+
+  /// Método de redondeo aplicado al CUP de la lista (D20).
+  final String? metodoRedondeoLista;
+
+  /// D15: el producto está en una lista activa y no hay tasa USD→CUP vigente,
+  /// así que no se puede vender en CUP. En USD sí.
+  bool get sinTasaCup => origenPrecio == 'lista' && precioCup == null;
+
+  /// CUP que se cobra (0 si no hay). Para pantalla y totales.
+  double get precioCupEfectivo => precioCup ?? precio;
+
+  /// El producto toma su precio de la lista del TPV.
+  bool get precioDeLista => origenPrecio == 'lista';
+
   final num cantidad;
   final bool esRefrigerado;
   final bool esFragil;
@@ -52,7 +95,7 @@ class Product {
   final bool ilimitado;
 
   // ── Presentaciones / inventario (Fase 2 stock mixto) ────────────────────
-  // Viene del payload de `fn_catalogo_stock_mixto_v3` (columnas
+  // Viene desde el payload de `fn_catalogo_stock_mixto_v3` (columnas
   // `stock_texto`, `stock_equivalente_base`, `stock_mixto`).
   // `stockTexto` es el desglose legible ("13 Cajas + 3 Unidades") y
   // `stockEquivalenteBase` el total en unidades base — el verdadero saldo de
@@ -153,6 +196,13 @@ class Product {
     required this.precio,
     this.precioUsd,
     this.origenPrecioUsd,
+    this.precioGeneralCup,
+    this.precioGeneralUsd,
+    this.precioCup,
+    this.origenPrecio,
+    this.idLista,
+    this.tasaLista,
+    this.metodoRedondeoLista,
     required this.cantidad,
     required this.esRefrigerado,
     required this.esFragil,
@@ -188,6 +238,19 @@ class Product {
     double? precioUsd,
     String? origenPrecioUsd,
     bool reemplazarUsd = false,
+    double? precioGeneralCup,
+    bool reemplazarPrecioGeneralCup = false,
+    double? precioGeneralUsd,
+    bool reemplazarPrecioGeneralUsd = false,
+    double? precioCup,
+    bool reemplazarPrecioCup = false,
+    String? origenPrecio,
+    int? idLista,
+    bool reemplazarIdLista = false,
+    double? tasaLista,
+    bool reemplazarTasaLista = false,
+    String? metodoRedondeoLista,
+    bool reemplazarMetodoLista = false,
     List<ProductVariant>? variantes,
     bool? esElaborado,
     bool? esServicio,
@@ -202,6 +265,24 @@ class Product {
       precioUsd: reemplazarUsd ? precioUsd : (precioUsd ?? this.precioUsd),
       origenPrecioUsd:
           reemplazarUsd ? origenPrecioUsd : (origenPrecioUsd ?? this.origenPrecioUsd),
+      precioGeneralCup:
+          reemplazarPrecioGeneralCup
+              ? precioGeneralCup
+              : (precioGeneralCup ?? this.precioGeneralCup),
+      precioGeneralUsd:
+          reemplazarPrecioGeneralUsd
+              ? precioGeneralUsd
+              : (precioGeneralUsd ?? this.precioGeneralUsd),
+      precioCup:
+          reemplazarPrecioCup ? precioCup : (precioCup ?? this.precioCup),
+      origenPrecio: origenPrecio ?? this.origenPrecio,
+      idLista: reemplazarIdLista ? idLista : (idLista ?? this.idLista),
+      tasaLista:
+          reemplazarTasaLista ? tasaLista : (tasaLista ?? this.tasaLista),
+      metodoRedondeoLista:
+          reemplazarMetodoLista
+              ? metodoRedondeoLista
+              : (metodoRedondeoLista ?? this.metodoRedondeoLista),
       cantidad: cantidad,
       esRefrigerado: esRefrigerado,
       esFragil: esFragil,
@@ -231,16 +312,15 @@ class Product {
     );
   }
 
-  static double? _precioOpcional(Object? raw) {
-    if (raw == null) return null;
-    final value = raw is num ? raw.toDouble() : double.tryParse(raw.toString());
-    if (value == null || value <= 0 || value.isNaN || value.isInfinite) {
-      return null;
-    }
-    return value;
-  }
+  static double? _precioOpcional(Object? raw) =>
+      _precioPositivoOpcional(raw);
+
+  static int? _enteroOpcional(Object? raw) => _enteroDesdeJson(raw);
 
   factory Product.fromJson(Map<String, dynamic> json) {
+    // Campos nuevos de F2 (`precio_lista_cup/usd`, `origen_precio`,
+    // `id_lista`): un payload viejo no los trae y todo queda null/false.
+    final origen = json['origen_precio']?.toString();
     return Product(
       id: json['id'],
       denominacion: json['denominacion'],
@@ -250,6 +330,19 @@ class Product {
       precio: json['precio']?.toDouble() ?? 0.0,
       precioUsd: _precioOpcional(json['precio_venta_usd']),
       origenPrecioUsd: json['origen_precio_usd']?.toString(),
+      precioGeneralCup: _precioOpcional(
+        json['precio_general_cup'] ?? json['precio_venta_cup'],
+      ),
+      precioGeneralUsd: _precioOpcional(
+        json['precio_general_usd'] ?? json['precio_venta_usd'],
+      ),
+      precioCup: _precioOpcional(
+        json['precio_cup'] ?? json['precio_lista_cup'],
+      ),
+      origenPrecio: origen,
+      idLista: _enteroOpcional(json['id_lista']),
+      tasaLista: _precioOpcional(json['tasa_lista']),
+      metodoRedondeoLista: json['metodo_redondeo']?.toString(),
       cantidad: json['cantidad'] ?? 0,
       esRefrigerado: json['es_refrigerado'] ?? false,
       esFragil: json['es_fragil'] ?? false,
@@ -300,6 +393,15 @@ class Product {
       'precio': precio,
       'precio_venta_usd': precioUsd,
       'origen_precio_usd': origenPrecioUsd,
+      // Referencia general y origen de la lista (F4.2). Se persisten para que
+      // el carrito/la orden offline conserven de dónde salió el precio.
+      'precio_general_cup': precioGeneralCup,
+      'precio_general_usd': precioGeneralUsd,
+      'precio_cup': precioCup,
+      'origen_precio': origenPrecio,
+      'id_lista': idLista,
+      'tasa_lista': tasaLista,
+      'metodo_redondeo': metodoRedondeoLista,
       'cantidad': cantidad,
       'es_refrigerado': esRefrigerado,
       'es_fragil': esFragil,
@@ -333,9 +435,30 @@ class Product {
   }
 }
 
+/// Número positivo y finito de un JSON, o null. Nunca rellena con 0: un precio
+/// ausente y un precio cero significan cosas distintas.
+double? _precioPositivoOpcional(Object? raw) {
+  if (raw == null) return null;
+  final value = raw is num ? raw.toDouble() : double.tryParse(raw.toString());
+  if (value == null || value <= 0 || value.isNaN || !value.isFinite) {
+    return null;
+  }
+  return value;
+}
+
+int? _enteroDesdeJson(Object? raw) {
+  if (raw == null) return null;
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  return int.tryParse(raw.toString());
+}
+
 class ProductVariant {
   final int id;
   final String nombre;
+
+  /// CUP efectivo de la variante. Si la variante no tiene precio propio
+  /// vigente, hereda la base (y por tanto la lista del TPV).
   final double precio;
   final double? precioUsd;
   final num cantidad;
@@ -344,6 +467,32 @@ class ProductVariant {
   inventoryMetadata; // Store inventory data for this specific variant
   final num reservadoCarnaval;
   final num enOrdenesCarnaval;
+
+  // ── Listas de precios por TPV (F4.2) ───────────────────────────────────
+
+  /// Precio general CUP de referencia de esta variante.
+  final double? precioGeneralCup;
+
+  /// Precio general USD de referencia.
+  final double? precioGeneralUsd;
+
+  /// CUP efectivo resuelto; null si la lista no tiene tasa (D15).
+  final double? precioCup;
+
+  final String? origenPrecio;
+  final int? idLista;
+  final double? tasaLista;
+  final String? metodoRedondeoLista;
+
+  /// La variante tiene fila propia en `app_v_precio_venta_vigente` (D3b):
+  /// conserva el precio general aunque el producto esté en una lista.
+  final bool tienePrecioPropio;
+
+  /// D15: esta variante no se puede vender en CUP.
+  bool get sinTasaCup => origenPrecio == 'lista' && precioCup == null;
+
+  /// CUP que se cobra (0 si no hay).
+  double get precioCupEfectivo => precioCup ?? precio;
 
   /// Stock real descontando reservas de Carnaval
   num get cantidadReal =>
@@ -359,7 +508,60 @@ class ProductVariant {
     this.inventoryMetadata,
     this.reservadoCarnaval = 0,
     this.enOrdenesCarnaval = 0,
+    this.precioGeneralCup,
+    this.precioGeneralUsd,
+    this.precioCup,
+    this.origenPrecio,
+    this.idLista,
+    this.tasaLista,
+    this.metodoRedondeoLista,
+    this.tienePrecioPropio = false,
   });
+
+  ProductVariant copiar({
+    double? precio,
+    double? precioUsd,
+    bool reemplazarUsd = false,
+    Map<String, dynamic>? inventoryMetadata,
+    double? precioGeneralCup,
+    bool reemplazarPrecioGeneralCup = false,
+    double? precioGeneralUsd,
+    bool reemplazarPrecioGeneralUsd = false,
+    double? precioCup,
+    bool reemplazarPrecioCup = false,
+    String? origenPrecio,
+    int? idLista,
+    double? tasaLista,
+    String? metodoRedondeoLista,
+    bool? tienePrecioPropio,
+  }) {
+    return ProductVariant(
+      id: id,
+      nombre: nombre,
+      precio: precio ?? this.precio,
+      precioUsd: reemplazarUsd ? precioUsd : (precioUsd ?? this.precioUsd),
+      cantidad: cantidad,
+      descripcion: descripcion,
+      inventoryMetadata: inventoryMetadata ?? this.inventoryMetadata,
+      reservadoCarnaval: reservadoCarnaval,
+      enOrdenesCarnaval: enOrdenesCarnaval,
+      precioGeneralCup:
+          reemplazarPrecioGeneralCup
+              ? precioGeneralCup
+              : (precioGeneralCup ?? this.precioGeneralCup),
+      precioGeneralUsd:
+          reemplazarPrecioGeneralUsd
+              ? precioGeneralUsd
+              : (precioGeneralUsd ?? this.precioGeneralUsd),
+      precioCup:
+          reemplazarPrecioCup ? precioCup : (precioCup ?? this.precioCup),
+      origenPrecio: origenPrecio ?? this.origenPrecio,
+      idLista: idLista ?? this.idLista,
+      tasaLista: tasaLista ?? this.tasaLista,
+      metodoRedondeoLista: metodoRedondeoLista ?? this.metodoRedondeoLista,
+      tienePrecioPropio: tienePrecioPropio ?? this.tienePrecioPropio,
+    );
+  }
 
   factory ProductVariant.fromJson(Map<String, dynamic> json) {
     return ProductVariant(
@@ -383,6 +585,20 @@ class ProductVariant {
               : null,
       reservadoCarnaval: json['reservado_carnaval'] ?? 0,
       enOrdenesCarnaval: json['en_ordenes_carnaval'] ?? 0,
+      precioGeneralCup: _precioPositivoOpcional(
+        json['precio_general_cup'] ?? json['precio_venta_cup'],
+      ),
+      precioGeneralUsd: _precioPositivoOpcional(
+        json['precio_general_usd'] ?? json['precio_venta_usd'],
+      ),
+      precioCup: _precioPositivoOpcional(
+        json['precio_cup'] ?? json['precio_lista_cup'],
+      ),
+      origenPrecio: json['origen_precio']?.toString(),
+      idLista: _enteroDesdeJson(json['id_lista']),
+      tasaLista: _precioPositivoOpcional(json['tasa_lista']),
+      metodoRedondeoLista: json['metodo_redondeo']?.toString(),
+      tienePrecioPropio: json['tiene_precio_propio'] == true,
     );
   }
 
@@ -398,6 +614,14 @@ class ProductVariant {
       'inventoryMetadata': inventoryMetadata,
       'reservado_carnaval': reservadoCarnaval,
       'en_ordenes_carnaval': enOrdenesCarnaval,
+      'precio_general_cup': precioGeneralCup,
+      'precio_general_usd': precioGeneralUsd,
+      'precio_cup': precioCup,
+      'origen_precio': origenPrecio,
+      'id_lista': idLista,
+      'tasa_lista': tasaLista,
+      'metodo_redondeo': metodoRedondeoLista,
+      'tiene_precio_propio': tienePrecioPropio,
     };
   }
 }
