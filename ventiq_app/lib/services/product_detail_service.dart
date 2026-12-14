@@ -8,6 +8,7 @@ import '../models/product.dart';
 import '../utils/elaborado_recipe_expand.dart';
 import '../utils/precio_efectivo.dart';
 import '../utils/presentacion_cadena_local.dart';
+import '../utils/rpc_disponible.dart';
 import '../utils/ttl_cache.dart';
 import 'price_list_cache_service.dart';
 import 'product_recipe_cache_service.dart';
@@ -147,10 +148,28 @@ class ProductDetailService {
         'session_expired': session?.isExpired,
         'expires_at': session?.expiresAt,
       }));
-      final response = await _supabase.rpc(
-        'get_detalle_producto',
-        params: {'id_producto_param': productId},
-      );
+      // F2: la `_v2` resuelve el precio del TPV en el servidor
+      // (`origen_precio` + `precio_lista_cup/usd`), así que el detalle y la
+      // vista rápida no dependen de que la caché de la lista esté fresca ni de
+      // que el almacenamiento offline funcione (web incluida). Si la base aún
+      // no tiene la v2, se usa la v1 como antes.
+      final idTpv = await _userPrefs.getIdTpv();
+      dynamic response;
+      try {
+        response = await _supabase.rpc(
+          'get_detalle_producto_v2',
+          params: {'id_producto_param': productId, 'p_id_tpv': idTpv},
+        );
+      } catch (e) {
+        if (!_esRpcNoDisponible(e)) rethrow;
+        debugPrint(
+          '⚠️ get_detalle_producto_v2 no disponible ($e). Fallback a la v1.',
+        );
+        response = await _supabase.rpc(
+          'get_detalle_producto',
+          params: {'id_producto_param': productId},
+        );
+      }
 
       if (response == null) {
         throw Exception('No se recibieron datos del producto');
@@ -181,6 +200,13 @@ class ProductDetailService {
       rethrow;
     }
   }
+
+  /// ¿El error significa «esa RPC no existe en este proyecto»?
+  ///
+  /// Delega en el helper común: solo `PGRST202`/`42883` cuentan como ausencia.
+  /// Un 42501 (permisos) o un timeout no deben caer a la versión sin precio de
+  /// lista en silencio.
+  static bool _esRpcNoDisponible(Object error) => esRpcNoDisponible(error);
 
   static String _claveCache(int productId, double? fallbackStock) =>
       '$productId|${fallbackStock?.toStringAsFixed(2) ?? ''}';
@@ -356,36 +382,60 @@ class ProductDetailService {
     final Map<int, dynamic> result = {};
     if (productIds.isEmpty) return result;
 
+    // Igual que el detalle individual: primero la v2 con el TPV (precio de lista
+    // resuelto en el servidor) y, si no existe, la cadena anterior.
+    final idTpv = await _userPrefs.getIdTpv();
+    dynamic response;
     try {
-      final response = await _supabase.rpc(
-        'get_detalles_productos_batch',
-        params: {'ids_param': productIds},
+      response = await _supabase.rpc(
+        'get_detalles_productos_batch_v2',
+        params: {'ids_param': productIds, 'p_id_tpv': idTpv},
       );
-
-      if (response is Map) {
-        response.forEach((key, value) {
-          final id = int.tryParse(key.toString());
-          if (id != null) result[id] = value;
-        });
-        debugPrint(
-          '✅ Batch detalles: ${result.length}/${productIds.length} productos en 1 RPC',
-        );
-        return result;
-      }
     } catch (e) {
       debugPrint(
-        '⚠️ RPC batch get_detalles_productos_batch no disponible ($e). '
-        'Fallback a llamadas individuales.',
+        '⚠️ RPC batch v2 no disponible ($e); se intenta la v1 y, si no, '
+        'llamadas individuales.',
       );
+      try {
+        response = await _supabase.rpc(
+          'get_detalles_productos_batch',
+          params: {'ids_param': productIds},
+        );
+      } catch (e1) {
+        debugPrint(
+          '⚠️ RPC batch v1 tampoco disponible ($e1). '
+          'Fallback a llamadas individuales.',
+        );
+      }
+    }
+
+    if (response is Map) {
+      response.forEach((key, value) {
+        final id = int.tryParse(key.toString());
+        if (id != null) result[id] = value;
+      });
+      debugPrint(
+        '✅ Batch detalles: ${result.length}/${productIds.length} productos en 1 RPC',
+      );
+      return result;
     }
 
     // Fallback: una llamada por producto (comportamiento previo).
     for (final id in productIds) {
       try {
-        final detail = await _supabase.rpc(
-          'get_detalle_producto',
-          params: {'id_producto_param': id},
-        );
+        dynamic detail;
+        try {
+          detail = await _supabase.rpc(
+            'get_detalle_producto_v2',
+            params: {'id_producto_param': id, 'p_id_tpv': idTpv},
+          );
+        } catch (e) {
+          if (!_esRpcNoDisponible(e)) rethrow;
+          detail = await _supabase.rpc(
+            'get_detalle_producto',
+            params: {'id_producto_param': id},
+          );
+        }
         if (detail != null) result[id] = detail;
       } catch (e) {
         debugPrint('⚠️ Error detalle producto $id (fallback): $e');

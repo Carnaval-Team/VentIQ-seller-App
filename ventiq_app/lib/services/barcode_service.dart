@@ -1,7 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/product.dart';
 import '../utils/precio_efectivo.dart';
+import '../utils/rpc_disponible.dart';
 import 'price_list_cache_service.dart';
+import 'user_preferences_service.dart';
 
 /// Resultado de búsqueda por código de barras.
 /// Contiene el producto exacto (si existe), el desglose del código,
@@ -32,10 +34,23 @@ class BarcodeService {
     try {
       print('🔍 Buscando producto con código de barras: $barcode');
 
-      final response = await _supabase.rpc(
-        'buscar_producto_por_codigo_barras_v3',
-        params: {'p_barcode': barcode},
-      );
+      // F2: la v4 resuelve el precio del TPV en el servidor. La v3 sigue como
+      // respaldo para proyectos sin la migración.
+      final int? idTpv = await UserPreferencesService().getIdTpv();
+      dynamic response;
+      try {
+        response = await _supabase.rpc(
+          'buscar_producto_por_codigo_barras_v4',
+          params: {'p_barcode': barcode, 'p_id_tpv': idTpv},
+        );
+      } catch (e) {
+        if (!esRpcNoDisponible(e)) rethrow;
+        print('⚠️ barcode v4 no disponible ($e). Se usa la v3.');
+        response = await _supabase.rpc(
+          'buscar_producto_por_codigo_barras_v3',
+          params: {'p_barcode': barcode},
+        );
+      }
 
       print('📦 Respuesta RPC v3: $response');
 

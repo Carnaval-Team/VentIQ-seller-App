@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/product.dart';
 import '../utils/precio_efectivo.dart';
+import '../utils/rpc_disponible.dart';
 import 'price_list_cache_service.dart';
 import 'user_preferences_service.dart';
 import 'supabase_retry_helper.dart';
@@ -46,17 +47,39 @@ class ProductService {
       );
 
       // Call the RPC function to get products by category
+      // F2: la v4 devuelve `origen_precio`/`precio_lista_cup` del TPV, así que la
+      // tarjeta no depende de la caché. Si el proyecto no tiene la v4, se usa la
+      // v3 (y `aplicarListaAProducto` resuelve con la caché como antes).
       final response = await withNetworkRetry(
-        () => _supabase.rpc(
-          'get_productos_by_categoria_tpv_search_meta_v3',
-          params: {
-            'id_categoria_param': categoryId,
-            'id_tienda_param': idTienda,
-            'id_tpv_param': idTpv,
-            'solo_disponibles_param': false,
-            'text_search': null,
-          },
-        ),
+        () async {
+          try {
+            return await _supabase.rpc(
+              'get_productos_by_categoria_tpv_search_meta_v4',
+              params: {
+                'id_categoria_param': categoryId,
+                'id_tienda_param': idTienda,
+                'id_tpv_param': idTpv,
+                'solo_disponibles_param': false,
+                'text_search': null,
+              },
+            );
+          } catch (e) {
+            if (!esRpcNoDisponible(e)) rethrow;
+            debugPrint(
+              '⚠️ catálogo v4 no disponible ($e). Se usa la v3.',
+            );
+            return await _supabase.rpc(
+              'get_productos_by_categoria_tpv_search_meta_v3',
+              params: {
+                'id_categoria_param': categoryId,
+                'id_tienda_param': idTienda,
+                'id_tpv_param': idTpv,
+                'solo_disponibles_param': false,
+                'text_search': null,
+              },
+            );
+          }
+        },
         description: 'Cargar productos por categoría',
       );
 
@@ -231,16 +254,33 @@ class ProductService {
       );
 
       final response = await withNetworkRetry(
-        () => _supabase.rpc(
-          'get_productos_by_categoria_tpv_search_meta_v3',
-          params: {
-            'id_categoria_param': categoryId,
-            'id_tienda_param': idTienda,
-            'id_tpv_param': idTpv,
-            'solo_disponibles_param': soloDisponibles,
-            'text_search': trimmed,
-          },
-        ),
+        () async {
+          try {
+            return await _supabase.rpc(
+              'get_productos_by_categoria_tpv_search_meta_v4',
+              params: {
+                'id_categoria_param': categoryId,
+                'id_tienda_param': idTienda,
+                'id_tpv_param': idTpv,
+                'solo_disponibles_param': soloDisponibles,
+                'text_search': trimmed,
+              },
+            );
+          } catch (e) {
+            if (!esRpcNoDisponible(e)) rethrow;
+            debugPrint('⚠️ búsqueda v4 no disponible ($e). Se usa la v3.');
+            return await _supabase.rpc(
+              'get_productos_by_categoria_tpv_search_meta_v3',
+              params: {
+                'id_categoria_param': categoryId,
+                'id_tienda_param': idTienda,
+                'id_tpv_param': idTpv,
+                'solo_disponibles_param': soloDisponibles,
+                'text_search': trimmed,
+              },
+            );
+          }
+        },
         description: 'Buscar productos',
       );
 

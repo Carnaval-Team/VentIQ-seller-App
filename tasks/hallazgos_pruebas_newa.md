@@ -86,6 +86,24 @@ los scripts quedan en `sql_updates/listas_precio_tpv/` para el pase a main.
   `P45-SUB-ALI` y se vincularon los productos. **Main:** si una tienda vende con
   normalidad, ya las tiene; sirve como comprobación en el piloto.
 
+- **HL13 — corregido: el detalle y la vista rápida ignoraban el precio de lista
+  del servidor.** El cliente seguía llamando a `get_detalle_producto` y
+  `get_productos_by_categoria_tpv_search_meta_v3` (y `barcode_v3`), versiones
+  **sin** `p_id_tpv`; el precio de lista solo entraba por `aplicarListaAProducto`
+  desde la caché. En la web esa caché no estaba disponible/fresca, así que la
+  ficha y el alta rápida mostraban el general (2550) mientras «Más vendidos»
+  —que sí usa el servidor— mostraba 2125. Arreglo: detalle, batch, catálogo,
+  búsqueda y escáner piden la **v2/v4 con `p_id_tpv`**; la v1/v3 queda solo como
+  respaldo si la RPC **no existe** (`PGRST202`/`42883`), nunca por permisos ni
+  por red (helper `lib/utils/rpc_disponible.dart`). **Main:** al desplegar el
+  cliente nuevo, main debe tener F2 (05) o el cliente cae al respaldo v1 y el
+  precio de lista volverá a depender de la caché.
+- **HL14 — el caché offline y la web:** `PriceListCacheService` no round-trip en
+  web (`offline_sections` por SharedPreferences) y `leer()` devuelve null; por eso
+  no se puede usar la caché como fuente de verdad del precio. Con HL13 el precio
+  ya viene del servidor; la caché queda para el modo offline real (móvil), donde
+  SQLite sí persiste.
+
 Evidencia de la fase: arnés SQL §7.1 en newa con `ROLLBACK`
 (`06_verificar_listas_precio.sql`, 19/20 con la expectativa de S14 corregida y
 verificada aparte), 84 pruebas del TPV y 33 del admin, y `analyze_files` sin
