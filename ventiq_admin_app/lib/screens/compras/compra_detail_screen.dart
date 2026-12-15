@@ -938,8 +938,10 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     }
   }
 
-  /// Un vínculo necesita aterrizaje si todavía no tiene filas de costo, el
-  /// cargo es mayor que cero y su origen capitaliza (wallet o externo).
+  /// Un vínculo necesita aterrizaje si todavía no tiene filas de costo y hay
+  /// algo que repartir: el cargo declarado (cuando su origen capitaliza) o
+  /// ajustes globales pendientes. Antes solo miraba el cargo, así que un
+  /// flete sin cargo de importadora no se podía aterrizar desde aquí.
   bool _puedeAterrizar(Map<String, dynamic> vinculo) {
     final filas = num.tryParse('${vinculo['filas_costo']}') ?? 0;
     final cargo = num.tryParse('${vinculo['monto_importadora']}') ?? 0;
@@ -947,9 +949,14 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     final estado = num.tryParse('${vinculo['estado_operacion']}');
     // Una recepción cancelada (3) o devuelta (4) no se vuelve a aterrizar.
     if (estado != null && (estado == 3 || estado == 4)) return false;
-    return filas == 0 &&
-        cargo > 0 &&
-        (origen == 'wallet_importadora' || origen == 'externo');
+    if (filas > 0) return false;
+    final porAsignar =
+        num.tryParse('${_costoResumen?['ajustes_por_asignar']}') ?? 0;
+    if (porAsignar > 0.005) return true;
+    // Sin cargo no hay nada que capitalizar por el vínculo; el origen solo
+    // decide cuando de verdad hay un cargo (ver 18).
+    if (cargo <= 0) return false;
+    return origen == 'wallet_importadora' || origen == 'externo';
   }
 
   // ==========================================================================
