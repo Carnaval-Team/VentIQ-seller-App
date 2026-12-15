@@ -1099,7 +1099,8 @@ class _InventoryExtractionBySaleScreenState
       child: Scaffold(
       appBar: AppBar(
         title: const Text('Venta por Acuerdo'),
-        backgroundColor: AppColors.success,
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () async {

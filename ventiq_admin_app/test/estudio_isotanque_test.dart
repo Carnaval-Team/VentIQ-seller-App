@@ -76,6 +76,14 @@ void main() {
 
       expect(estudio.tramos.single.recaudado, 0);
       expect(estudio.existenciasBase, 970);
+      expect(estudio.tramos.single.unidadesMermadas, 30);
+      final flujo = flujoCantidadDe(
+        estudio.tramos.single,
+        existencias: estudio.existenciasBase,
+      );
+      expect(flujo.merma, 30);
+      expect(flujo.vendido, 0);
+      expect(flujo.falta, 970);
     });
 
     test('una merma cancelada no baja lo disponible', () {

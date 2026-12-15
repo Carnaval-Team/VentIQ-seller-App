@@ -593,7 +593,8 @@ title: Text(
           ),
         ),
         centerTitle: true,
-        backgroundColor: color,
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [

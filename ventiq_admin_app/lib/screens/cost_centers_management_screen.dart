@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
@@ -44,7 +45,7 @@ class _CostCentersManagementScreenState extends State<CostCentersManagementScree
         leading: const AdminBackButton(color: Colors.white),
         actions: const [EndDrawerButton()],
         title: const Text('Centros de Costo'),
-        backgroundColor: Colors.purple[800],
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
       endDrawer: const AdminDrawer(),

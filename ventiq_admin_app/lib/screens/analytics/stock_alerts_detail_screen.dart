@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../config/app_colors.dart';
 import '../../models/analytics/inventory_metrics.dart';
 import '../../services/analytics_service.dart';
 import '../../widgets/analytics/metric_card.dart';
@@ -91,7 +92,7 @@ class _StockAlertsDetailScreenState extends State<StockAlertsDetailScreen>
       appBar: AppBar(
         leading: const AdminBackButton(color: Colors.white),
         title: const Text('Alertas de Stock'),
-        backgroundColor: Colors.orange,
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         bottom:
             _isLoading

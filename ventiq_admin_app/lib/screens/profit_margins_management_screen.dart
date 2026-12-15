@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/profit_gate.dart';
 import '../widgets/admin_navigation_chrome.dart';
@@ -81,7 +82,7 @@ class _ProfitMarginsManagementScreenState extends State<ProfitMarginsManagementS
         leading: const AdminBackButton(color: Colors.white),
         actions: const [EndDrawerButton()],
         title: const Text('Márgenes Comerciales'),
-        backgroundColor: Colors.red[800],
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
       endDrawer: const AdminDrawer(),

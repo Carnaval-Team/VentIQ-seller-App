@@ -1099,14 +1099,12 @@ class _StoreRegistrationScreenState extends State<StoreRegistrationScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        foregroundColor: AppColors.textPrimary,
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        shape: const Border(
-          bottom: BorderSide(color: AppColors.border, width: 1),
-        ),
+        iconTheme: const IconThemeData(color: Colors.white),
         titleSpacing: 16,
         title: Row(
           children: [
@@ -1114,7 +1112,7 @@ class _StoreRegistrationScreenState extends State<StoreRegistrationScreen> {
               width: 30,
               height: 30,
               decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
+                color: Colors.white.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Icon(
@@ -1131,7 +1129,7 @@ class _StoreRegistrationScreenState extends State<StoreRegistrationScreen> {
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
+                  color: Colors.white,
                 ),
               ),
             ),
@@ -1140,7 +1138,7 @@ class _StoreRegistrationScreenState extends State<StoreRegistrationScreen> {
         actions: [
           _botonTutorial(),
           IconButton(
-            icon: const Icon(Icons.close),
+            icon: const Icon(Icons.close, color: Colors.white),
             tooltip: 'Salir',
             onPressed: _isLoading
                 ? null

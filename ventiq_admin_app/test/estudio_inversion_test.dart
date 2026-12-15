@@ -40,6 +40,45 @@ void main() {
       expect(estudio.resumenDelListado?.costoUnitarioUsd, 0.3);
     });
 
+    test('flujo de cantidad: merma explícita al inicio, luego vendido y falta', () {
+      final estudio = estudiarInversion(
+        recepciones: [cerveza(unidades: 1000, total: 400)],
+        ventas: [cobroCup(unidades: 200)],
+        ajustes: [
+          AjusteStock(fecha: venta, deltaUnidadesBase: -50),
+        ],
+      );
+
+      final tramo = estudio.tramos.single;
+      expect(tramo.unidadesMermadas, 50);
+      expect(tramo.unidadesVendidas, 200);
+      expect(estudio.existenciasBase, 750);
+
+      final flujo = flujoCantidadDe(
+        tramo,
+        existencias: estudio.existenciasDe(tramo),
+      );
+      expect(flujo.merma, 50);
+      expect(flujo.vendido, 200);
+      expect(flujo.falta, 750);
+      expect(flujo.recibidas, 1000);
+    });
+
+    test('flujo de cantidad sin merma explícita usa el residual', () {
+      final estudio = estudiarInversion(
+        recepciones: [cerveza(unidades: 1000, total: 400)],
+        ventas: [cobroCup(unidades: 300)],
+      );
+
+      final flujo = flujoCantidadDe(
+        estudio.tramos.single,
+        existencias: estudio.existenciasBase,
+      );
+      expect(flujo.merma, 0);
+      expect(flujo.vendido, 300);
+      expect(flujo.falta, 700);
+    });
+
     test('una venta en USD no se vuelve a dividir por la tasa', () {
       final estudio = estudiarInversion(
         recepciones: [cerveza()],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../config/app_colors.dart';
 import '../../models/analytics/inventory_metrics.dart';
 import '../../services/analytics_service.dart';
 import '../../widgets/admin_navigation_chrome.dart';
@@ -165,7 +166,7 @@ class _RotationDetailScreenState extends State<RotationDetailScreen> {
         leading: const AdminBackButton(color: Colors.white),
         actions: const [EndDrawerButton()],
         title: const Text('Rotación de Inventario - Análisis Detallado'),
-        backgroundColor: Colors.purple,
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
       endDrawer: const AdminDrawer(),

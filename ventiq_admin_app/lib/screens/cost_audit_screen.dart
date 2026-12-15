@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
@@ -132,7 +133,7 @@ class _CostAuditScreenState extends State<CostAuditScreen> {
       appBar: AppBar(
         leading: const AdminBackButton(color: Colors.white),
         title: const Text('Auditoría de Costos'),
-        backgroundColor: Colors.purple[700],
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
           const EndDrawerButton(),

@@ -1007,9 +1007,7 @@ class _AsignarProductosConsignacionScreenState
                 ? 'Crear Devolución'
                 : 'Asignar Productos en Consignación',
           ),
-          backgroundColor: widget.isDevolucion
-              ? Colors.deepOrange
-              : AppColors.primary,
+          backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
