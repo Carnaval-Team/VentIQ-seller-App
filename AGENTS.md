@@ -109,6 +109,14 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - Completar una recepción por cualquier otra vía (`fn_registrar_cambio_estado_operacion*`, insert directo a `app_dat_estado_operacion`) contabiliza o no inventario pero nunca el costo — prohibido para recepciones manuales.
 - `precio_promedio` alimenta `app_dat_precio_costo` vía el trigger `trg_registrar_precio_costo`; un precio NULL/0 deja al producto sin costo de referencia (caso medido: 24 productos en tienda 196, p. ej. op 192359).
 
+## Costo aterrizado en la recepción
+
+- El aterrizado **no** se guarda en `app_dat_recepcion_productos.precio_unitario` (esa columna es el costo de factura): va en `costo_real` = factura + Σ adicionales / cantidad. `precio_promedio` sigue siendo del completar (`_v2`). Poner el aterrizado en `precio_unitario` duplica el adicional, porque `_v2` suma factura + filas de costo.
+- `costo_real` se escribe al crear la recepción con costos (`fn_fdi_recepcion_con_costos`), al repartir el aterrizaje (`fn_fdi_compra_repartir_aterrizaje`) y dentro del vínculo compra↔recepción (`fn_fdi_compra_vincular_recepcion`), que aterriza en la misma llamada y devuelve el resultado en `aterrizaje`. El cliente ya no hace la segunda RPC: solo la usa si el servidor no trae el campo.
+- `fn_fdi_compra_repartir_aterrizaje` no puede borrar filas que no escribió: si no hay cargo ni ajustes capitalizables sale con `sin_cargo` **sin** `DELETE`, y el `DELETE` se acota a `id_ajuste` o al tipo Importadora del vínculo. Medido: reaterrizar la compra 113 devolvía el costo de 2,20 a 2,00.
+- Migración: `ventiq_admin_app/lib/sql/compra/18_costo_real_en_recepcion.sql` (+ `_rollback.sql`), aplicada solo en newa. No asumir que está en main.
+- Verificación desde `ventiq_admin_app`: `flutter test --no-pub test/aterrizaje_recepcion_test.dart test/costo_real_recepcion_sql_contract_test.dart test/app_compile_test.dart`.
+
 ## Multitienda (superadmin)
 
 - La relación principal↔secundaria vive en `app_dat_tienda.id_tienda_principal` (migración `ventiq_superadmin/SQL/tienda_multitienda.sql`, debe aplicarse antes de usar el tab). Se gestiona en el tab Multitienda de Pago a Inventtia vía `TiendaGrupoService`; no hay cadenas (una secundaria no puede ser principal).
@@ -180,4 +188,3 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - Comprobación fiable antes de escribir: `select (select count(*) from app_dat_tienda)`. Hoy newa tiene ~14 tiendas y producción ~154; si la cifra no encaja con el entorno que crees estar usando, para y confirma con el usuario.
 - Producción es **solo lectura** por MCP: los cambios se entregan como archivo SQL y se aplican en el pase newa → main (`tasks/plan_sync_newa_main.md`), nunca ejecutándolos por el MCP de producción.
 - Las pruebas Dart de contrato SQL solo inspeccionan el texto del archivo; la ejecución real se valida en newa, con ROLLBACK cuando toca datos.
-

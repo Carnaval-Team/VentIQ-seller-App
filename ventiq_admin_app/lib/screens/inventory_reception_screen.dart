@@ -25,6 +25,7 @@ import '../services/compras_costos_calculo.dart';
 import '../services/currency_service.dart';
 import '../services/financial_service.dart';
 import '../utils/recepcion_combustible.dart';
+import '../utils/aterrizaje_recepcion.dart';
 import 'compras/compras_widgets.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
@@ -888,34 +889,59 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   /// (`fn_fdi_compra_repartir_aterrizaje`). **No lanza**: la recepción y el
   /// vínculo ya existen y no se deshacen; si el reparto falla, se dice tal cual
   /// y se corrige desde la compra.
+  ///
+  /// Solo se usa con un servidor que todavía no aterriza dentro del vínculo;
+  /// con la migración 18 el resultado viaja en `vinculo['aterrizaje']`.
   Future<String> _aterrizarCargo(Map<String, dynamic> vinculo) async {
     final idLink = (vinculo['id_compra_recepcion'] as num?)?.toInt();
     if (idLink == null) {
-      return ' · el vínculo no devolvió id para aterrizar el cargo.';
+      return interpretarAterrizaje({
+        'status': 'error',
+        'message': 'el vínculo no devolvió id para aterrizar el cargo',
+      }).texto;
     }
     try {
       final r = await CompraService().repartirAterrizaje(idLink);
-      final status = r['status']?.toString() ?? '?';
-      switch (status) {
-        case 'ok':
-          final suma = _numeroDe('${r['cargo_suma'] ?? r['suma_monto_usd']}');
-          final ajustes = _numeroDe('${r['ajustes_aplicados']}');
-          final extra = ajustes > 0
-              ? ' · ajustes aplicados: ${_textoNumero(ajustes)} USD'
-              : '';
-          return ' · cargo aterrizado: ${_textoNumero(suma)} USD$extra';
-        case 'sin_cargo':
-          return ' · sin cargo de importadora ni ajustes que aterrizar.';
-        case 'omitido':
-          return ' · el cargo lo paga ${r['origen_pago']}; no se toca el costo.';
-        default:
-          return ' · el cargo quedó sin aterrizar (estado: $status).';
-      }
+      return interpretarAterrizaje(r).texto;
     } catch (e) {
-      return ' · la recepción quedó vinculada, pero el cargo NO se aterrizó: '
-          '${_mensajeError(e)}. Corríjalo desde la compra (el detalle muestra '
-          'el desvío).';
+      return interpretarAterrizaje({
+        'status': 'error',
+        'message': _mensajeError(e),
+      }).texto;
     }
+  }
+
+  /// El aterrizaje falló: la recepción y el vínculo ya existen y no se
+  /// deshacen, así que se avisa en un diálogo (no en un snackbar que pasa) y se
+  /// dice por dónde se corrige.
+  Future<void> _mostrarAterrizajeFallido(String detalle) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+            SizedBox(width: 8),
+            Expanded(child: Text('Recepción vinculada, costo sin aterrizar')),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Text(
+            '$detalle\n\n'
+            'El inventario y el vínculo con la compra quedaron registrados. '
+            'El costo adicional no llegó al producto: corrígelo desde el detalle '
+            'de la compra, panel «Costo aterrizado» → «Aterrizar cargo».',
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// El vínculo falló pero la recepción ya existe: se dice tal cual y se
@@ -1577,15 +1603,26 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                 );
                 return;
               }
-              // El cargo de importadora se aterriza AHORA: el reparto escribe
-              // las filas del costo en la recepción, y `_v2` las capitaliza al
-              // completar la operación. Sin este paso el cargo queda declarado
-              // en el vínculo pero nunca llega al inventario.
-              final aterrizaje = await _aterrizarCargo(vinculo);
+              // El servidor aterriza el cargo DENTRO del vínculo (migración 18):
+              // la línea ya sale con su costo real y no depende de una segunda
+              // RPC que podía fallar después de completar. Contra un servidor sin
+              // esa migración se pide aparte, como antes.
+              final aterrizajeVinculo = vinculo['aterrizaje'];
+              final resultadoAterrizaje = aterrizajeVinculo is Map
+                  ? interpretarAterrizaje(
+                      Map<String, dynamic>.from(aterrizajeVinculo),
+                    )
+                  : null;
+              final textoAterrizaje = resultadoAterrizaje == null
+                  ? await _aterrizarCargo(vinculo)
+                  : resultadoAterrizaje.texto;
               final pagador = await _registrarPagadorCostosExtra(vinculo);
               mensajeCompra =
                   'vinculada a la compra #${compra.numeroCompra} '
-                  '(estado: ${vinculo['estado'] ?? '?'})$aterrizaje$pagador';
+                  '(estado: ${vinculo['estado'] ?? '?'})$textoAterrizaje$pagador';
+              if (resultadoAterrizaje != null && resultadoAterrizaje.esError) {
+                await _mostrarAterrizajeFallido(resultadoAterrizaje.texto);
+              }
             } catch (e) {
               await _mostrarVinculoFallido(idOperacion, _mensajeError(e));
               return;

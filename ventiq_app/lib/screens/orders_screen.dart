@@ -2320,11 +2320,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                     visibleItems
                                         .map(
                                           (item) => Container(
-                                            margin: const EdgeInsets.only(bottom: 8),
-                                            padding: const EdgeInsets.all(12),
+                                            margin: const EdgeInsets.only(bottom: 10),
+                                            padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
                                             decoration: BoxDecoration(
                                               color: VentiqHomeTheme.card,
-                                              borderRadius: BorderRadius.circular(14),
+                                              borderRadius: BorderRadius.circular(16),
                                               border: Border.all(color: VentiqHomeTheme.border),
                                               boxShadow: VentiqHomeTheme.shadowCard,
                                             ),
