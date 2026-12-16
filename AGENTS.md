@@ -116,6 +116,9 @@ Las pruebas de contrato SQL inspeccionan el archivo de migración; no sustituyen
 - `fn_fdi_compra_repartir_aterrizaje` no puede borrar filas que no escribió: si no hay cargo ni ajustes capitalizables sale con `sin_cargo` **sin** `DELETE`, y el `DELETE` se acota a `id_ajuste` o al tipo Importadora del vínculo. Medido: reaterrizar la compra 113 devolvía el costo de 2,20 a 2,00.
 - Migración: `ventiq_admin_app/lib/sql/compra/18_costo_real_en_recepcion.sql` (+ `_rollback.sql`), aplicada solo en newa. No asumir que está en main.
 - Verificación desde `ventiq_admin_app`: `flutter test --no-pub test/aterrizaje_recepcion_test.dart test/costo_real_recepcion_sql_contract_test.dart test/app_compile_test.dart`.
+- El detalle de la operación de recepción **explica** su costo final: `detalles.items[].costos` con `{denominacion, monto_usd, monto_unitario}` (importe TOTAL de la línea y su unitario, sin filas revertidas) y `detalles.compra` con `{id_compra, numero_compra}`. Lo pinta `InventoryOperationsScreen` («Compra: #N» y «Incluye: Importadora 5,000.00 USD (0.20/u)»). Migración: `lib/sql/compra/19_recepcion_detalle_costos.sql` (+ `_rollback.sql`).
+- Los scripts 18 y 19 normalizan CRLF→LF antes de anclar: **main guarda los cuerpos con CRLF** y sin normalizar las anclas fallan (fue el error real al intentar aplicarlos en main). También son idempotentes: si el parche ya está, salen sin tocar nada.
+- Verificación del detalle desde `ventiq_admin_app`: `flutter test --no-pub test/recepcion_detalle_costos_test.dart test/recepcion_detalle_costos_sql_contract_test.dart test/app_compile_test.dart`.
 
 ## Multitienda (superadmin)
 

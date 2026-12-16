@@ -16,6 +16,7 @@ import '../utils/ticket_text_utils.dart';
 import '../utils/operation_client_utils.dart';
 import '../utils/operation_invoice_data.dart';
 import '../utils/operation_payment_currency.dart';
+import '../utils/recepcion_detalle_costos.dart';
 import '../utils/stock_mixto_formatter.dart';
 
 class InventoryOperationsScreen extends StatefulWidget {
@@ -1872,6 +1873,9 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                       'Items:',
                       '${_calculateTotalItems(operation)}',
                     ),
+                    // Recepción que viene de una compra: sin el número, el
+                    // costo final no se puede cuadrar con ninguna factura.
+                    _buildCompraDetalleRow(operation['detalles']),
                     ..._buildOperationMetaSection(operation),
                     if (_isVentaOperation(operation) && operation['id'] != null)
                       _buildOperationPhotoDetail(
@@ -2338,6 +2342,14 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
         }).toList(),
       ],
     );
+  }
+
+  /// «Compra: #113» cuando la recepción viene de una compra (`detalles.compra`,
+  /// migración 19). Sin vínculo no pinta nada.
+  Widget _buildCompraDetalleRow(dynamic detalles) {
+    final numero = numeroCompraDesde(detalles);
+    if (numero == null) return const SizedBox.shrink();
+    return _buildModalDetailRow('Compra:', '#$numero');
   }
 
   Widget _buildModalDetailRow(String label, String value) {
@@ -2816,6 +2828,9 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
             children: sortedItems.asMap().entries.map((entry) {
               int index = entry.key;
               Map<String, dynamic> item = entry.value;
+              // Desglose que explica el costo final (migración 19). Vacío si
+              // la recepción no llevó costos adicionales.
+              final costosLinea = costosAdicionalesDesde(item['costos']);
 
               return Container(
                 padding: const EdgeInsets.all(12),
@@ -2913,6 +2928,17 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                                 color: Colors.teal[700],
                               ),
                             ),
+                            // De dónde sale la diferencia factura → costo final.
+                            if (costosLinea.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Incluye: ${textoCostosAdicionales(costosLinea)}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.teal[600],
+                                ),
+                              ),
+                            ],
                           ],
                         ],
                       ),
