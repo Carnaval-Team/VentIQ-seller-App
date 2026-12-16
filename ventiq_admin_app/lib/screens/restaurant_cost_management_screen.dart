@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import '../config/app_colors.dart';
 import '../services/restaurant_service.dart';
 import '../models/restaurant_models.dart';
 import '../widgets/profit_gate.dart';
@@ -99,7 +100,7 @@ class _RestaurantCostManagementScreenState extends State<RestaurantCostManagemen
         leading: const AdminBackButton(color: Colors.white),
         actions: const [EndDrawerButton()],
         title: const Text('Gestión de Costos de Producción'),
-        backgroundColor: Colors.orange[800],
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         bottom: TabBar(
           controller: _tabController,

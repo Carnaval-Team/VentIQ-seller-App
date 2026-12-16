@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/app_colors.dart';
 import '../services/currency_display_service.dart';
 import '../widgets/currency_converter_widget.dart';
 import '../widgets/admin_navigation_chrome.dart';
@@ -79,7 +80,7 @@ class _ExchangeRatesScreenState extends State<ExchangeRatesScreen> {
       appBar: AppBar(
         leading: const AdminBackButton(color: Colors.white),
         title: const Text('Tasas de Cambio'),
-        backgroundColor: Colors.blue,
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
           const EndDrawerButton(),

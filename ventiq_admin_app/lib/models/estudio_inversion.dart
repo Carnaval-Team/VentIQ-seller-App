@@ -273,19 +273,34 @@ class TramoInversion {
   final List<RecepcionInversion> recepciones;
   final List<VentaInversion> ventas;
 
+  /// Mermas y salidas no-venta del tramo (delta negativo en [AjusteStock]).
+  final List<AjusteStock> mermas;
+
   const TramoInversion({
     required this.inicio,
     required this.fin,
     required this.recepciones,
     required this.ventas,
+    this.mermas = const [],
   });
 
   bool get enCurso => fin == null;
 
   double get meta => recepciones.fold<double>(0, (suma, r) => suma + r.totalUsd);
 
+  double get unidadesRecibidas => recepciones.fold<double>(
+    0,
+    (suma, r) => suma + (r.cuentaParaStock ? r.unidadesBase : 0),
+  );
+
   double get unidadesVendidas =>
       ventas.fold<double>(0, (suma, v) => suma + v.unidadesBase);
+
+  /// Unidades mermadas (valor positivo).
+  double get unidadesMermadas => mermas.fold<double>(0, (suma, a) {
+    final perdida = -a.deltaUnidadesBase;
+    return suma + (perdida > 0 ? perdida : 0);
+  });
 
   bool get incompleto => ventas.any((venta) => venta.equivalenteUsd == null);
 
@@ -300,6 +315,67 @@ class TramoInversion {
     if (incompleto || meta <= 0) return null;
     return recaudado / meta;
   }
+}
+
+/// Flujo de cantidades de un tramo: merma → vendido → lo que falta.
+///
+/// [falta] es lo que aún queda por vender (existencia del tramo abierto, o el
+/// residual de recibidas − merma − vendido).
+class FlujoCantidad {
+  final double recibidas;
+  final double merma;
+  final double vendido;
+  final double falta;
+
+  const FlujoCantidad({
+    required this.recibidas,
+    required this.merma,
+    required this.vendido,
+    required this.falta,
+  });
+
+  double get total => merma + vendido + falta;
+
+  bool get vacio => total <= 0.000001;
+
+  double get fraccionMerma => vacio ? 0 : merma / total;
+  double get fraccionVendido => vacio ? 0 : vendido / total;
+  double get fraccionFalta => vacio ? 0 : falta / total;
+}
+
+/// Arma el flujo de un tramo.
+///
+/// Si hay mermas explícitas (isotanque), se usan. Si no, la merma es el
+/// residual `recibidas − vendido − existencias`.
+FlujoCantidad flujoCantidadDe(
+  TramoInversion tramo, {
+  required double existencias,
+}) {
+  final recibidas = tramo.unidadesRecibidas;
+  final vendido = tramo.unidadesVendidas < 0 ? 0.0 : tramo.unidadesVendidas;
+  final queda = existencias > 0 ? existencias : 0.0;
+  final mermaExplicit = tramo.unidadesMermadas;
+
+  if (mermaExplicit > 0) {
+    final falta =
+        queda > 0
+            ? queda
+            : (recibidas - mermaExplicit - vendido).clamp(0.0, double.infinity);
+    return FlujoCantidad(
+      recibidas: recibidas,
+      merma: mermaExplicit,
+      vendido: vendido,
+      falta: falta,
+    );
+  }
+
+  final merma = (recibidas - vendido - queda).clamp(0.0, double.infinity);
+  return FlujoCantidad(
+    recibidas: recibidas,
+    merma: merma,
+    vendido: vendido,
+    falta: queda,
+  );
 }
 
 /// Stock que queda valorado al precio de venta vigente, sumado a lo recaudado.
@@ -546,6 +622,7 @@ EstudioInversion estudiarInversion({
   final tramos = _partirRecepciones(conStock, serie);
   final sinTramo = <VentaInversion>[];
   final ventasPorTramo = {for (final tramo in tramos) tramo: <VentaInversion>[]};
+  final mermasPorTramo = {for (final tramo in tramos) tramo: <AjusteStock>[]};
 
   final ventasOrdenadas = ventas.toList()
     ..sort((a, b) => a.fecha.compareTo(b.fecha));
@@ -556,6 +633,15 @@ EstudioInversion estudiarInversion({
     } else {
       ventasPorTramo[destino]!.add(venta);
     }
+  }
+
+  final mermasOrdenadas = ajustes
+      .where((ajuste) => ajuste.deltaUnidadesBase < 0)
+      .toList()
+    ..sort((a, b) => a.fecha.compareTo(b.fecha));
+  for (final merma in mermasOrdenadas) {
+    final destino = _tramoDeVenta(tramos, merma.fecha);
+    if (destino != null) mermasPorTramo[destino]!.add(merma);
   }
 
   final saldo = serie.isEmpty ? 0.0 : serie.last.unidadesBase;
@@ -570,6 +656,7 @@ EstudioInversion estudiarInversion({
           fin: tramo.fin,
           recepciones: tramo.recepciones,
           ventas: ventasPorTramo[tramo]!,
+          mermas: mermasPorTramo[tramo]!,
         ),
     ],
   );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
@@ -49,7 +50,7 @@ class _ExpenseCategoriesManagementScreenState extends State<ExpenseCategoriesMan
         leading: const AdminBackButton(color: Colors.white),
           actions: const [EndDrawerButton()],
         title: const Text('Categorías de Gastos'),
-          backgroundColor: Colors.green[800],
+          backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
           bottom: const TabBar(
             labelColor: Colors.white,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../config/app_colors.dart';
 import '../services/financial_dashboard_service.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/profit_gate.dart';
@@ -114,7 +115,7 @@ class _FinancialDashboardScreenState extends State<FinancialDashboardScreen> {
           'Dashboard Financiero',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.blue[700],
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [

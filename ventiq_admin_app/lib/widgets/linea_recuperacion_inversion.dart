@@ -165,6 +165,125 @@ class _Linea extends StatelessWidget {
   }
 }
 
+/// Barra de flujo de cantidades: merma (inicio) → vendido → lo que falta.
+class BarraFlujoCantidad extends StatelessWidget {
+  final FlujoCantidad flujo;
+
+  const BarraFlujoCantidad({super.key, required this.flujo});
+
+  static const Color _merma = Color(0xFFC62828);
+  static const Color _vendido = Color(0xFF194B8C);
+  static const Color _falta = Color(0xFF90A4AE);
+
+  @override
+  Widget build(BuildContext context) {
+    if (flujo.vacio) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Flujo de cantidad',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 14,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(7),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final ancho = constraints.maxWidth;
+                final wMerma = ancho * flujo.fraccionMerma;
+                final wVendido = ancho * flujo.fraccionVendido;
+                final wFalta = ancho * flujo.fraccionFalta;
+                return Stack(
+                  children: [
+                    const DecoratedBox(
+                      decoration: BoxDecoration(color: AppColors.surfaceVariant),
+                      child: SizedBox.expand(),
+                    ),
+                    Row(
+                      children: [
+                        if (wMerma > 0)
+                          SizedBox(
+                            width: wMerma,
+                            child: const ColoredBox(
+                              color: _merma,
+                              child: SizedBox.expand(),
+                            ),
+                          ),
+                        if (wVendido > 0)
+                          SizedBox(
+                            width: wVendido,
+                            child: const ColoredBox(
+                              color: _vendido,
+                              child: SizedBox.expand(),
+                            ),
+                          ),
+                        if (wFalta > 0)
+                          SizedBox(
+                            width: wFalta,
+                            child: const ColoredBox(
+                              color: _falta,
+                              child: SizedBox.expand(),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            _dato('Merma', _cantidad(flujo.merma), _merma),
+            _dato('Vendido', _cantidad(flujo.vendido), _vendido),
+            _dato('Falta', _cantidad(flujo.falta), _falta),
+          ],
+        ),
+      ],
+    );
+  }
+
+  String _cantidad(double valor) {
+    if (valor == 0) return '0';
+    if (valor == valor.roundToDouble()) return valor.toInt().toString();
+    return valor.toStringAsFixed(2);
+  }
+
+  Widget _dato(String etiqueta, String valor, Color color) {
+    return Text.rich(
+      TextSpan(
+        text: '$etiqueta ',
+        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        children: [
+          TextSpan(
+            text: '$valor u.',
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// La misma línea del estudio: lo recaudado, el saldo de la inversión y el
 /// total a precio de venta.
 class BarraRecuperacion extends StatelessWidget {

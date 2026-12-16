@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_colors.dart';
 import '../services/wifi_printer_service.dart';
 import '../utils/navigation_guard.dart';
 
@@ -223,7 +224,8 @@ class _WiFiPrintersScreenState extends State<WiFiPrintersScreen> {
     return Scaffold(
       backgroundColor: Colors.grey[50],
       appBar: AppBar(
-        backgroundColor: const Color(0xFF4A90E2),
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         elevation: 0,
         title: const Text(
           'Impresoras WiFi',

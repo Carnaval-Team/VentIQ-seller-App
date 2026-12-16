@@ -16,6 +16,7 @@ import '../theme/ventiq_home_theme.dart';
 import '../utils/platform_utils.dart';
 import '../utils/price_utils.dart';
 import '../utils/venta_ingredient_consumo.dart';
+import '../utils/venta_total_productos.dart';
 import '../money/ticket_v1.dart';
 import '../services/product_recipe_cache_service.dart';
 import '../widgets/egresos_list_screen.dart';
@@ -37,6 +38,8 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
       UserPreferencesService();
   List<OrderItem> _productosVendidos = [];
   List<Order> _ordenesVendidas = [];
+  /// Resumen detallado (ventas del turno + movimientos inventario del período).
+  List<ProductoVentaAgrupado> _productosResumen = [];
   double _totalVentas = 0.0; // consolidado en moneda base (order.total)
   double _totalProductos = 0.0;
   double _totalEgresado = 0.0; // Cambio: era _totalCosto
@@ -112,7 +115,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
       Map<String, double> efectivoPorDivisa,
       Map<String, double> digitalPorDivisa,
       double total,
-      int productos,
+      num productos,
       Map<String, double> porMedio,
     })
   >
@@ -121,7 +124,9 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
     final efectivoPorDivisa = <String, double>{};
     final digitalPorDivisa = <String, double>{};
     double total = 0.0;
-    int productos = 0;
+    // FASE 3 presentaciones: `num`, no `int`. `cantidad.toInt()` truncaba
+    // cada línea (0,5 → 0) y el total del turno quedaba corto.
+    num productos = 0;
     final porMedio = <String, double>{};
 
     for (final order in orders) {
@@ -133,10 +138,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
 
       if (!isCompletedOrOffline) continue;
 
-      productos += order.items.fold<int>(
-        0,
-        (sum, item) => sum + item.cantidad.toInt(),
-      );
+      productos += sumCantidadProductosVendidos(order.items);
 
       final pagos = order.pagos ?? const [];
       double clasificadoCup = 0.0;
@@ -215,7 +217,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
       Map<String, double> efectivoPorDivisa,
       Map<String, double> digitalPorDivisa,
       double total,
-      int productos,
+      num productos,
       Map<String, double> porMedio,
     })
     breakdown,
@@ -491,9 +493,15 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
             ordenesVendidas,
           );
 
+          final productosResumen = await _cargarProductosResumenTurno(
+            turnoAbierto: turnoAbierto,
+            fallbackItems: productosVendidos,
+          );
+
           setState(() {
             _productosVendidos = productosVendidos;
             _ordenesVendidas = ordenesVendidas;
+            _productosResumen = productosResumen;
             _applyPaymentBreakdown(breakdown);
             _totalEgresado = _totalEgresos;
             _isLoading = false;
@@ -505,6 +513,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
           print('Órdenes cargadas: ${orders.length}');
           print('Órdenes completadas: ${ordenesVendidas.length}');
           print('Productos vendidos: ${productosVendidos.length}');
+          print('Filas resumen inventario: ${productosResumen.length}');
           print(
             'Ventas por divisa: $_ventasPorDivisa | '
             'efectivo: $_efectivoPorDivisa | digital: $_digitalPorDivisa',
@@ -544,11 +553,49 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
       setState(() {
         _productosVendidos = productosVendidos;
         _ordenesVendidas = ordenesVendidas;
+        _productosResumen = agruparProductosVentaTotal(productosVendidos);
         _applyPaymentBreakdown(breakdown);
         _totalEgresado = _totalEgresos;
         _isLoading = false;
       });
     }
+  }
+
+  /// Ventas del turno (RPC) + movimientos del almacén (reporte inventario).
+  Future<List<ProductoVentaAgrupado>> _cargarProductosResumenTurno({
+    required Map<String, dynamic> turnoAbierto,
+    required List<OrderItem> fallbackItems,
+  }) async {
+    final idTurnoRaw =
+        turnoAbierto['id'] ?? turnoAbierto['server_id_turno'];
+    final idTurno =
+        idTurnoRaw is num
+            ? idTurnoRaw.toInt()
+            : int.tryParse(idTurnoRaw?.toString() ?? '');
+    if (idTurno == null) {
+      return agruparProductosVentaTotal(fallbackItems);
+    }
+
+    final idTienda = await _userPreferencesService.getIdTienda();
+    if (idTienda == null) {
+      return agruparProductosVentaTotal(fallbackItems);
+    }
+
+    final idAlmacen = await _userPreferencesService.getIdAlmacen();
+    final fechaAperturaRaw = turnoAbierto['fecha_apertura'];
+    final fechaDesde =
+        fechaAperturaRaw != null
+            ? DateTime.tryParse(fechaAperturaRaw.toString())
+            : null;
+
+    return cargarResumenProductosTurno(
+      idTurno: idTurno,
+      idTienda: idTienda,
+      fechaDesde: fechaDesde ?? DateTime.now(),
+      idAlmacen: idAlmacen,
+      fechaHasta: DateTime.now(),
+      fallbackItems: fallbackItems,
+    );
   }
 
   Future<void> _loadExpenses() async {
@@ -1449,236 +1496,47 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
   }
 
   Widget _buildDetailedProductsTable() {
-    // Agrupar productos por nombre para mostrar cantidades totales
-    final productosAgrupados = <String, Map<String, dynamic>>{};
-
-    for (final item in _productosVendidos) {
-      print('🔍 Procesando item: ${item.nombre}');
-      print('🔍 Ingredientes: ${item.ingredientes?.length ?? 0}');
-
-      // Si el producto tiene ingredientes, mostrar los ingredientes en lugar del producto
-      if (item.ingredientes != null && item.ingredientes!.isNotEmpty) {
-        print('🍽️ Producto elaborado detectado: ${item.nombre}');
-
-        // Procesar cada ingrediente
-        for (final ingrediente in item.ingredientes!) {
-          final nombreIngrediente =
-              ingrediente['nombre_ingrediente'] as String? ?? 'Ingrediente';
-          final cantidadVendida =
-              (ingrediente['cantidad_vendida'] as num?)?.toDouble() ?? 0.0;
-          final cantidadFinal =
-              (ingrediente['cantidad_final'] as num?)?.toDouble() ?? 0.0;
-          // Calcular cantidad inicial como: final + vendido
-          final cantidadInicial = cantidadFinal + cantidadVendida;
-          final unidadMedida =
-              ingrediente['unidad_medida'] as String? ?? 'unidades';
-          final precioUnitario =
-              (ingrediente['precio_unitario'] as num?)?.toDouble() ?? 0.0;
-          final importe = (ingrediente['importe'] as num?)?.toDouble() ?? 0.0;
-
-          final keyIngrediente = '$nombreIngrediente ($unidadMedida)';
-
-          print('📦 Procesando ingrediente: $keyIngrediente');
-          print('   - Cantidad vendida: $cantidadVendida');
-          print('   - Cantidad final: $cantidadFinal');
-          print(
-            '   - Cantidad inicial (calculada): $cantidadInicial = $cantidadFinal + $cantidadVendida',
-          );
-          print('   - Precio unitario: $precioUnitario');
-          print('   - Importe: $importe');
-
-          if (productosAgrupados.containsKey(keyIngrediente)) {
-            // Sumar cantidades vendidas e importes de ingredientes duplicados
-            productosAgrupados[keyIngrediente]!['cantidad'] += cantidadVendida;
-            productosAgrupados[keyIngrediente]!['subtotal'] += importe;
-            // Recalcular cantidad inicial como: final + total vendido para ingredientes
-            if (productosAgrupados[keyIngrediente]!['cantidadFinal'] != null) {
-              productosAgrupados[keyIngrediente]!['cantidadInicial'] =
-                  productosAgrupados[keyIngrediente]!['cantidadFinal'] +
-                  productosAgrupados[keyIngrediente]!['cantidad'];
-            }
-            if (productosAgrupados[keyIngrediente]!['cantidadFinal'] == null) {
-              productosAgrupados[keyIngrediente]!['cantidadFinal'] =
-                  cantidadFinal;
-              // Recalcular inicial después de asignar final
-              productosAgrupados[keyIngrediente]!['cantidadInicial'] =
-                  cantidadFinal +
-                  productosAgrupados[keyIngrediente]!['cantidad'];
-            }
-          } else {
-            // Crear entrada para el ingrediente
-            productosAgrupados[keyIngrediente] = {
-              'item': OrderItem(
-                id:
-                    'ING-${ingrediente['id_ingrediente']}-${DateTime.now().millisecondsSinceEpoch}',
-                producto:
-                    item.producto, // Usar el producto padre para referencia
-                cantidad: cantidadVendida.toDouble(),
-                precioUnitario:
-                    precioUnitario, // Precio unitario del ingrediente
-                ubicacionAlmacen: item.ubicacionAlmacen,
-              ),
-              'nombre': nombreIngrediente,
-              'unidadMedida': unidadMedida,
-              'cantidad': cantidadVendida,
-              'subtotal': importe, // Importe del ingrediente
-              'cantidadInicial': cantidadInicial,
-              'cantidadFinal': cantidadFinal,
-              'entradasProducto':
-                  (ingrediente['entradas_producto'] as num?)?.toDouble() ?? 0.0,
-              'esIngrediente': true,
-            };
-          }
-        }
-      } else {
-        // Producto (elaborado o normal)
-        final key = item.nombre;
-        final esElaborado = item.producto.esElaborado;
-
-        if (esElaborado) {
-          print('🍽️ Producto elaborado: $key');
-        } else {
-          print('📦 Producto normal: $key');
-        }
-
-        if (productosAgrupados.containsKey(key)) {
-          productosAgrupados[key]!['cantidad'] += item.cantidad;
-          productosAgrupados[key]!['subtotal'] += item.subtotal;
-
-          // Solo calcular cantidades iniciales y finales para productos NO elaborados
-          if (!esElaborado) {
-            // Recalcular cantidad inicial como: final + total vendido
-            if (productosAgrupados[key]!['cantidadFinal'] != null) {
-              productosAgrupados[key]!['cantidadInicial'] =
-                  productosAgrupados[key]!['cantidadFinal'] +
-                  productosAgrupados[key]!['cantidad'];
-            }
-            if (productosAgrupados[key]!['cantidadFinal'] == null &&
-                item.cantidadFinal != null) {
-              productosAgrupados[key]!['cantidadFinal'] = item.cantidadFinal;
-              // Recalcular inicial después de asignar final
-              productosAgrupados[key]!['cantidadInicial'] =
-                  (item.cantidadFinal ?? 0.0) +
-                  productosAgrupados[key]!['cantidad'];
-            }
-          }
-        } else {
-          if (esElaborado) {
-            // Para productos elaborados: cantidades inicial y final = null (se mostrarán como "-")
-            productosAgrupados[key] = {
-              'item': item,
-              'nombre': item.nombre,
-              'cantidad': item.cantidad,
-              'subtotal': item.subtotal,
-              'cantidadInicial': null, // Se mostrará como "-"
-              'cantidadFinal': null, // Se mostrará como "-"
-              'entradasProducto': item.entradasProducto ?? 0.0,
-              'esIngrediente': false,
-              'esElaborado': true,
-            };
-          } else {
-            // Calcular cantidad inicial como: final + vendido para productos normales
-            final cantidadInicialCalculada =
-                (item.cantidadFinal ?? 0.0) + item.cantidad;
-
-            productosAgrupados[key] = {
-              'item': item,
-              'nombre': item.nombre,
-              'cantidad': item.cantidad,
-              'subtotal': item.subtotal,
-              'cantidadInicial': cantidadInicialCalculada,
-              'cantidadFinal': item.cantidadFinal,
-              'entradasProducto': item.entradasProducto ?? 0.0,
-              'esIngrediente': false,
-              'esElaborado': false,
-            };
-          }
-        }
-      }
-    }
-
-    final productosFinales = productosAgrupados.values.toList();
+    final productosFinales =
+        _productosResumen.isNotEmpty
+            ? _productosResumen
+            : agruparProductosVentaTotal(_productosVendidos);
     print('📋 Total items en resumen: ${productosFinales.length}');
+
+    const headerStyle = TextStyle(
+      fontSize: 10,
+      fontWeight: FontWeight.w800,
+      color: VentiqHomeTheme.textSecondary,
+    );
+
+    Widget headerCell(String label, {int flex = 1, TextAlign align = TextAlign.center}) {
+      return Expanded(
+        flex: flex,
+        child: Text(
+          label,
+          style: headerStyle,
+          textAlign: align,
+        ),
+      );
+    }
 
     return Column(
       children: [
-        // Header de la tabla detallada
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           color: VentiqHomeTheme.surface,
-          child: const Row(
+          child: Row(
             children: [
-              Expanded(
-                flex: 3,
-                child: Text(
-                  'Producto',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: VentiqHomeTheme.textSecondary,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  'Inicial',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: VentiqHomeTheme.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  'Entra.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: VentiqHomeTheme.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  'Vend.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: VentiqHomeTheme.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  'Final',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: VentiqHomeTheme.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  'Total',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: VentiqHomeTheme.textSecondary,
-                  ),
-                  textAlign: TextAlign.right,
-                ),
-              ),
+              headerCell('Producto', flex: 3, align: TextAlign.left),
+              headerCell('Inicial'),
+              headerCell('Entra.'),
+              headerCell('Disp.'),
+              headerCell('Extrac.'),
+              headerCell('Vend.'),
+              headerCell('Final'),
+              headerCell('Total', align: TextAlign.right),
             ],
           ),
         ),
-
-        // Lista de productos detallada
         ...productosFinales.map(
           (producto) => _buildDetailedProductItem(producto),
         ),
@@ -1686,178 +1544,80 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
     );
   }
 
-  Widget _buildDetailedProductItem(Map<String, dynamic> producto) {
-    final item = producto['item'] as OrderItem;
-    final cantidad = producto['cantidad'] as num;
-    final subtotal = producto['subtotal'] as double;
-    final cantidadInicial = producto['cantidadInicial'] as double?;
-    final cantidadFinal = producto['cantidadFinal'] as double?;
-    final entradasProducto = producto['entradasProducto'] as double? ?? 0.0;
-    final esIngrediente = producto['esIngrediente'] as bool? ?? false;
-    final esElaborado = producto['esElaborado'] as bool? ?? false;
-    final nombre = producto['nombre'] as String? ?? item.nombre;
-    final unidadMedida = producto['unidadMedida'] as String?;
+  Widget _buildDetailedProductItem(ProductoVentaAgrupado producto) {
+    final esElaborado = producto.esElaborado;
+    final precioUnitario = producto.precioUnitario ?? 0;
+    final precioTexto =
+        MonedaVentaService.formatearPrecio(
+          precioUnitario,
+          decimales: 0,
+          conSimbolo: true,
+        );
 
-    // Para ingredientes, usar las cantidades reales del ingrediente
-    final cantidadMostrar =
-        esIngrediente ? cantidad.toDouble() : cantidad.toDouble();
-
-    // Para productos elaborados, mostrar "-" en cantidades inicial, entradas y final
-    final cantidadInicialTexto =
-        (esElaborado && cantidadInicial == null)
-            ? "-"
-            : (cantidadInicial ?? 0.0).toStringAsFixed(esIngrediente ? 1 : 0);
-    final entradasTexto =
-        esElaborado
-            ? "-"
-            : entradasProducto.toStringAsFixed(esIngrediente ? 1 : 0);
-    final cantidadFinalTexto =
-        (esElaborado && cantidadFinal == null)
-            ? "-"
-            : (cantidadFinal ?? 0.0).toStringAsFixed(esIngrediente ? 1 : 0);
+    Widget qtyCell(String texto, Color color) {
+      return Expanded(
+        child: Text(
+          texto,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: VentiqHomeTheme.border)),
-        // Fondo diferente para ingredientes
-        color:
-            esIngrediente
-                ? VentiqHomeTheme.warning.withOpacity(0.06)
-                : VentiqHomeTheme.card,
+        color: VentiqHomeTheme.card,
       ),
       child: Row(
         children: [
-          // Nombre del producto/ingrediente
           Expanded(
             flex: 3,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    // Ícono para ingredientes
-                    if (esIngrediente) ...[
-                      const Icon(
-                        Icons.restaurant,
-                        size: 14,
-                        color: VentiqHomeTheme.warning,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Expanded(
-                      child: Text(
-                        nombre,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color:
-                              esIngrediente
-                                  ? VentiqHomeTheme.warning
-                                  : VentiqHomeTheme.textPrimary,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+                Text(
+                  producto.nombre,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: VentiqHomeTheme.textPrimary,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                if (esIngrediente) ...[
-                  Text(
-                    'Ingrediente${unidadMedida != null ? ' ($unidadMedida)' : ''}',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: VentiqHomeTheme.warning,
-                      fontStyle: FontStyle.italic,
-                    ),
+                Text(
+                  '$precioTexto c/u${esElaborado ? ' · elaborado' : ''}',
+                  style: const TextStyle(
+                    fontSize: 9,
+                    color: VentiqHomeTheme.textSecondary,
                   ),
-                  Text(
-                    '${MonedaVentaService.formatearPrecio(item.precioUnitario, conSimbolo: true)} c/u',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: VentiqHomeTheme.warning,
-                    ),
-                  ),
-                ] else ...[
-                  Text(
-                    '${MonedaVentaService.formatearPrecio(item.precioUnitario, decimales: 0, conSimbolo: true)} c/u',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: VentiqHomeTheme.textSecondary,
-                    ),
-                  ),
-                ],
+                ),
               ],
             ),
           ),
-
-          // Cantidad Inicial
-          Expanded(
-            child: Text(
-              cantidadInicialTexto,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: VentiqHomeTheme.primary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ),
-
-          // Entradas del Producto
-          Expanded(
-            child: Text(
-              entradasTexto,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: VentiqHomeTheme.accent,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ),
-
-          // Cantidad Vendida
-          Expanded(
-            child: Text(
-              cantidadMostrar.toStringAsFixed(esIngrediente ? 1 : 0),
-              style: const TextStyle(
-                fontSize: 12,
-                color: VentiqHomeTheme.warning,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ),
-
-          // Cantidad Final
-          Expanded(
-            child: Text(
-              cantidadFinalTexto,
-              style: const TextStyle(
-                fontSize: 12,
-                color: VentiqHomeTheme.success,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ),
-
-          // Total (ahora incluye ingredientes)
+          qtyCell(producto.cantidadInicialTexto, VentiqHomeTheme.primary),
+          qtyCell(producto.entradasTexto, VentiqHomeTheme.accent),
+          qtyCell(producto.disponibleTexto, VentiqHomeTheme.primary),
+          qtyCell(producto.extraccionesTexto, VentiqHomeTheme.danger),
+          qtyCell(producto.cantidadVendidaTexto, VentiqHomeTheme.warning),
+          qtyCell(producto.cantidadFinalTexto, VentiqHomeTheme.success),
           Expanded(
             child: Text(
               MonedaVentaService.formatearPrecio(
-                subtotal,
-                decimales: esIngrediente ? 2 : 0,
+                producto.montoTotal,
+                decimales: 0,
                 conSimbolo: true,
               ),
-              style: TextStyle(
-                fontSize: 12,
+              style: const TextStyle(
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color:
-                    esIngrediente
-                        ? VentiqHomeTheme.warning
-                        : VentiqHomeTheme.primary,
+                color: VentiqHomeTheme.primary,
               ),
               textAlign: TextAlign.right,
             ),
@@ -2462,6 +2222,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
         setState(() {
           _productosVendidos = productosVendidos;
           _ordenesVendidas = ordenesVendidas;
+          _productosResumen = agruparProductosVentaTotal(productosVendidos);
           _applyPaymentBreakdown(breakdown);
           _totalEgresado = _totalEgresos;
           _isLoading = false;
@@ -2527,6 +2288,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
       setState(() {
         _productosVendidos = productosVendidos;
         _ordenesVendidas = ordenesVendidas;
+        _productosResumen = agruparProductosVentaTotal(productosVendidos);
         _applyPaymentBreakdown(breakdown);
         _totalEgresado = _totalEgresos;
         _isLoading = false;
@@ -2549,6 +2311,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
         _totalProductos = 0.0;
         _productosVendidos = [];
         _ordenesVendidas = [];
+        _productosResumen = [];
         _totalEgresado = 0.0;
         _ventasPorDivisa = {};
         _efectivoPorDivisa = {};

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../config/app_colors.dart';
 import '../services/restaurant_service.dart';
 import '../models/restaurant_models.dart';
 import '../widgets/admin_navigation_chrome.dart';
@@ -104,7 +105,7 @@ class _UnitsManagementScreenState extends State<UnitsManagementScreen>
         leading: const AdminBackButton(color: Colors.white),
         actions: const [EndDrawerButton()],
         title: const Text('Gestión de Unidades de Medida'),
-        backgroundColor: Colors.orange[800],
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         bottom: TabBar(
           controller: _tabController,

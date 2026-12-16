@@ -49,6 +49,59 @@ class ExportService {
   static double disponibleInventario(num? inicial, num? entradas) =>
       (inicial ?? 0).toDouble() + (entradas ?? 0).toDouble();
 
+  static double _num(dynamic value) =>
+      (value as num?)?.toDouble() ??
+      double.tryParse(value?.toString() ?? '') ??
+      0;
+
+  /// Fila TOTAL del IPV con precios: valor de inventario a costo y a venta
+  /// (`precio × cantidad_final`) en USD y CUP.
+  static ({
+    double costoUsd,
+    double costoCup,
+    double ventaUsd,
+    double ventaCup,
+  })
+  totalesIpvPrecios(Iterable<Map<String, dynamic>> filas) {
+    var costoUsd = 0.0;
+    var costoCup = 0.0;
+    var ventaUsd = 0.0;
+    var ventaCup = 0.0;
+    for (final f in filas) {
+      final qty = _num(f['cantidad_final']);
+      costoUsd += _num(f['precio_costo_usd']) * qty;
+      costoCup += _num(f['precio_costo_cup']) * qty;
+      ventaUsd += _num(f['precio_venta_usd_calc']) * qty;
+      ventaCup += _num(f['precio_venta_cup_actual']) * qty;
+    }
+    return (
+      costoUsd: costoUsd,
+      costoCup: costoCup,
+      ventaUsd: ventaUsd,
+      ventaCup: ventaCup,
+    );
+  }
+
+  /// Índices de las columnas de precio en la fila TOTAL del IPV.
+  /// Excel usa «P.Venta …»; PDF acorta a «P.Vta …».
+  static ({int? costoUsd, int? costoCup, int? ventaUsd, int? ventaCup})
+  indicesColumnasPrecioIpv(List<String> headers) {
+    int? i(String a, [String? b]) {
+      final x = headers.indexOf(a);
+      if (x >= 0) return x;
+      if (b == null) return null;
+      final y = headers.indexOf(b);
+      return y >= 0 ? y : null;
+    }
+
+    return (
+      costoUsd: i('Costo USD'),
+      costoCup: i('Costo CUP'),
+      ventaUsd: i('P.Venta USD', 'P.Vta USD'),
+      ventaCup: i('P.Venta CUP', 'P.Vta CUP'),
+    );
+  }
+
   Future<void> exportCommercialOfferPdf({
     required BuildContext context,
     required String storeName,
@@ -2551,6 +2604,7 @@ class ExportService {
     // Datos de los productos
     double sumValorTotalUsd = 0;
     double sumValorTotalCup = 0;
+    final filasIpvPrecios = <Map<String, dynamic>>[];
     for (final product in products) {
       final rowData = <String>[product.nombreProducto];
 
@@ -2610,27 +2664,24 @@ class ExportService {
         ]);
       }
 
-      if (includePrecioVenta && !includePrecios) {
-        final raw = rawData?.firstWhere(
-          (r) => r['id_producto'] == product.idProducto &&
+      Map<String, dynamic> raw = const {};
+      if (rawData != null) {
+        raw = rawData.firstWhere(
+          (r) =>
+              r['id_producto'] == product.idProducto &&
               (r['id_presentacion'] ?? 0) == (product.idPresentacion ?? 0) &&
               (r['id_ubicacion'] ?? 0) == product.idUbicacion,
           orElse: () => {},
         );
+      }
+
+      if (includePrecioVenta && !includePrecios) {
         rowData.addAll([
           for (final key in ['precio_venta_usd_calc', 'precio_venta_cup_actual'])
-            (raw?[key] as num?)?.toStringAsFixed(2) ?? '—',
+            (raw[key] as num?)?.toStringAsFixed(2) ?? '—',
         ]);
       }
-      if (includePrecios && rawData != null) {
-        final raw = rawData.firstWhere(
-          (r) =>
-              r['id_producto'] == product.idProducto &&
-              (r['id_presentacion'] ?? 0) ==
-                  (product.idPresentacion ?? 0) &&
-              (r['id_ubicacion'] ?? 0) == product.idUbicacion,
-          orElse: () => {},
-        );
+      if (includePrecios) {
         final _fmt2 = (dynamic v) =>
             (v as num?)?.toDouble().toStringAsFixed(2) ?? '0.00';
         final _fmt1 = (dynamic v) =>
@@ -2644,13 +2695,15 @@ class ExportService {
           _fmt2(raw['ganancia_cup']),
           '${_fmt1(raw['ganancia_pct'])}%',
         ]);
+        if (includeDisponible) {
+          filasIpvPrecios.add({
+            ...raw,
+            'cantidad_final': product.cantidadFinal,
+          });
+        }
       }
 
       if (includeValorInventarioCosto && rawData != null) {
-        final raw = rawData.firstWhere(
-          (r) => r['id_producto'] == product.idProducto,
-          orElse: () => {},
-        );
         final costoUsd =
             (raw['precio_costo_usd'] as num?)?.toDouble() ??
             double.tryParse(raw['precio_costo_usd']?.toString() ?? '') ??
@@ -2691,6 +2744,33 @@ class ExportService {
       totalsRow[0] = 'TOTAL';
       totalsRow[headers.length - 3] = sumValorTotalUsd.toStringAsFixed(2);
       totalsRow[headers.length - 1] = sumValorTotalCup.toStringAsFixed(2);
+
+      for (int i = 0; i < totalsRow.length; i++) {
+        final cell = sheet.cell(
+          CellIndex.indexByColumnRow(columnIndex: i, rowIndex: currentRow),
+        );
+        cell.value = TextCellValue(totalsRow[i]);
+        if (totalsRow[i].isNotEmpty) {
+          cell.cellStyle = CellStyle(
+            bold: true,
+            backgroundColorHex: ExcelColor.grey50,
+          );
+        }
+      }
+      currentRow++;
+    } else if (includeDisponible && includePrecios) {
+      final t = totalesIpvPrecios(filasIpvPrecios);
+      final idx = indicesColumnasPrecioIpv(headers);
+      final totalsRow = List<String>.filled(headers.length, '');
+      totalsRow[0] = 'TOTAL';
+      void put(int? i, double v) {
+        if (i != null) totalsRow[i] = v.toStringAsFixed(2);
+      }
+
+      put(idx.costoUsd, t.costoUsd);
+      put(idx.costoCup, t.costoCup);
+      put(idx.ventaUsd, t.ventaUsd);
+      put(idx.ventaCup, t.ventaCup);
 
       for (int i = 0; i < totalsRow.length; i++) {
         final cell = sheet.cell(
@@ -2863,6 +2943,9 @@ class ExportService {
         sumValorTotalCup += _inventoryValorTotalCostoCup(producto);
       }
     }
+    final totalesIpv = includeDisponible && includePrecios
+        ? totalesIpvPrecios(productos)
+        : null;
 
     final productRows = productos.map((producto) {
       final rowData = <String>[
@@ -2994,6 +3077,32 @@ class ExportService {
       totalsRow[0] = 'TOTAL';
       totalsRow[headers.length - 3] = sumValorTotalUsd.toStringAsFixed(2);
       totalsRow[headers.length - 1] = sumValorTotalCup.toStringAsFixed(2);
+
+      tableChildren.add(
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: PdfColors.grey100),
+          children: totalsRow
+              .map(
+                (data) => _buildTableCell(
+                  data,
+                  font: data.isNotEmpty ? boldFont : regularFont,
+                ),
+              )
+              .toList(),
+        ),
+      );
+    } else if (totalesIpv != null) {
+      final idx = indicesColumnasPrecioIpv(headers);
+      final totalsRow = List<String>.filled(headers.length, '');
+      totalsRow[0] = 'TOTAL';
+      void put(int? i, double v) {
+        if (i != null) totalsRow[i] = v.toStringAsFixed(2);
+      }
+
+      put(idx.costoUsd, totalesIpv.costoUsd);
+      put(idx.costoCup, totalesIpv.costoCup);
+      put(idx.ventaUsd, totalesIpv.ventaUsd);
+      put(idx.ventaCup, totalesIpv.ventaCup);
 
       tableChildren.add(
         pw.TableRow(

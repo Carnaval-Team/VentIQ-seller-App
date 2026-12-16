@@ -1079,15 +1079,16 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
         title: const Text(
           'Extracción de Productos',
           style: TextStyle(
-            color: AppColors.background,
+            color: Colors.white,
             fontWeight: FontWeight.w600,
             fontSize: 20,
           ),
         ),
         centerTitle: true,
-        backgroundColor: AppColors.warning,
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         elevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.background),
+        iconTheme: const IconThemeData(color: Colors.white),
       ),
       endDrawer: const AdminDrawer(),
       body: _isLoading

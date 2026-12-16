@@ -1,4 +1,5 @@
 import '../models/order.dart';
+import 'venta_total_productos.dart';
 
 /// Línea de consumo (gasto) de un ingrediente en el turno.
 class IngredientConsumoLine {
@@ -52,8 +53,11 @@ Future<VentaPrintBreakdown> buildVentaPrintBreakdown(
   final pendingIds = <int>{};
 
   for (final item in items) {
+    // Misma clave visible que el resumen en pantalla: producto · presentación.
+    // Sumar solo por nombre mezclaba Bultos con Unidades.
+    final etiqueta = etiquetaProductoVentaItem(item);
     productosPorNombre.update(
-      item.nombre,
+      etiqueta,
       (qty) => qty + item.cantidad,
       ifAbsent: () => item.cantidad,
     );

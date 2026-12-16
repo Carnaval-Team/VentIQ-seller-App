@@ -364,6 +364,10 @@ class _Resumen extends StatelessWidget {
               style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
             const SizedBox(height: 12),
+            BarraFlujoCantidad(
+              flujo: flujoCantidadDe(tramo, existencias: existencias),
+            ),
+            const SizedBox(height: 16),
             BarraRecuperacion(
               marca: marcaDeTramo(
                 tramo,

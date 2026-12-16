@@ -509,21 +509,20 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
       appBar: AppBar(
         leading: const AdminBackButton(color: Colors.white),
-        title: Text(
+        title: const Text(
           'Detalles del Producto',
-
           style: TextStyle(
-            color: Colors.grey[800],
-
+            color: Colors.white,
             fontWeight: FontWeight.w600,
           ),
         ),
-
-        backgroundColor: Colors.white,
-
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         elevation: 0,
-
-        iconTheme: IconThemeData(color: Colors.grey[800]),
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: const IconThemeData(color: Colors.white),
+        actionsIconTheme: const IconThemeData(color: Colors.white),
 
         actions: [
           const EndDrawerButton(),

@@ -96,7 +96,7 @@ class _CostAssignmentsManagementScreenState extends State<CostAssignmentsManagem
           ),
         ),
         centerTitle: true,
-        backgroundColor: AppColors.warning,
+        backgroundColor: AppColors.primary,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [

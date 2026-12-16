@@ -47,6 +47,49 @@ void main() {
       expect(ExportService.disponibleInventario(null, null), 0);
     });
 
+    test('IPV TOTAL: valor inventario a costo y a venta', () {
+      final t = ExportService.totalesIpvPrecios([
+        {
+          'cantidad_final': 2,
+          'precio_costo_usd': 10,
+          'precio_costo_cup': 100,
+          'precio_venta_usd_calc': 15,
+          'precio_venta_cup_actual': 150,
+        },
+        {
+          'cantidad_final': 3,
+          'precio_costo_usd': 4,
+          'precio_costo_cup': 40,
+          'precio_venta_usd_calc': 5,
+          'precio_venta_cup_actual': 50,
+        },
+      ]);
+      expect(t.costoUsd, 32); // 2*10 + 3*4
+      expect(t.costoCup, 320);
+      expect(t.ventaUsd, 45); // 2*15 + 3*5
+      expect(t.ventaCup, 450);
+
+      final excel = ExportService.indicesColumnasPrecioIpv([
+        'Nombre',
+        'Costo USD',
+        'Costo CUP',
+        'P.Venta USD',
+        'P.Venta CUP',
+      ]);
+      expect(excel.costoUsd, 1);
+      expect(excel.ventaCup, 4);
+
+      final pdf = ExportService.indicesColumnasPrecioIpv([
+        'Nombre',
+        'Costo USD',
+        'Costo CUP',
+        'P.Vta USD',
+        'P.Vta CUP',
+      ]);
+      expect(pdf.ventaUsd, 3);
+      expect(pdf.ventaCup, 4);
+    });
+
     test('IPV cableado: menú, Disponible y precios marcados por defecto', () {
       final screen = File(
         'lib/screens/inventory_stock_screen.dart',
@@ -68,6 +111,8 @@ void main() {
         hasLength(2),
         reason: 'Excel y PDF',
       );
+      expect(service, contains('totalesIpvPrecios'));
+      expect(service, contains('includeDisponible && includePrecios'));
     });
 
     test('el diálogo usa la regla de exportación, no canViewGanancias', () {
