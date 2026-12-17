@@ -418,7 +418,7 @@ TotalesCompra calcularTotalesCompra(
 /// Etiquetas únicas para los 4 totales: se usan en las 3 pantallas para que
 /// "financiado" y "aterrizado" no se confundan nunca.
 const String etiquetaMercancia = 'Mercancía';
-const String etiquetaAjustes = 'Ajustes';
+const String etiquetaAjustes = 'Costos adicionales';
 const String etiquetaFinanciado = 'Financiado (lo paga el fondo)';
 const String etiquetaAterrizado = 'Aterrizado';
 

@@ -1,5 +1,10 @@
 # Plan: cobertura de mermas con ganancia en la devolución de capital (combustibles)
 
+> **Estado 2026-12-17:** las liquidaciones **ya no** cubren mermas. Solo manejan
+> ventas; las mermas se muestran y gestionan en el detalle del isotanque.
+> Queda este documento como diseño histórico. El desenganche está en
+> `lib/sql/devolucion_capital/10_liquidacion_sin_merma.sql`.
+
 **Estado:** SQL en newa (cálculo + escritura + preview/crear); UI de desglose pendiente  
 **Relacionado con:**
 - `docs/planes/devolucion-capital-inversores/PLAN.md`

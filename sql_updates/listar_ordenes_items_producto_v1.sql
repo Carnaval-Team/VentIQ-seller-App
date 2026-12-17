@@ -1,0 +1,27 @@
+-- listar_ordenes: exponer campos producto-v1 en detalles.items
+-- (moneda_venta, medio_pago_seleccionado, precio/importe nativos).
+--
+-- Contexto: la misma gasolina vendida en CUP y USD son dos filas de
+-- app_dat_extraccion_productos; sin moneda_venta el Admin no las distingue.
+--
+-- Estado:
+-- - El cliente Admin ya enriquece items vía SELECT a extraccion_productos
+--   cuando listar_ordenes no manda moneda_venta (SalesService).
+-- - Este script documenta el fragmento a inyectar en el jsonb_agg de items
+--   al promover el cuerpo de listar_ordenes. No asumir instalación en main.
+--
+-- Fragmento a añadir dentro del jsonb_build_object de cada item:
+--   'version_monetaria', ep.version_monetaria,
+--   'id_linea_cliente', ep.id_linea_cliente,
+--   'moneda_venta', ep.moneda_venta,
+--   'id_medio_pago_seleccionado', ep.id_medio_pago_seleccionado,
+--   'medio_pago_seleccionado', mp_sel.denominacion,
+--   'precio_unitario_nativo', ep.precio_unitario_nativo,
+--   'importe_neto_nativo', ep.importe_neto_nativo,
+--   'tasa_cambio_cup', ep.tasa_cambio_cup
+--
+-- JOIN adicional:
+--   LEFT JOIN app_nom_medio_pago mp_sel
+--     ON ep.id_medio_pago_seleccionado = mp_sel.id
+--
+-- Preferir jsonb_agg(... ORDER BY ep.id) para orden estable.

@@ -366,6 +366,184 @@ String mensajeResultadoLiquidacionCombustible(
 }
 
 // ===========================================================================
+// Resumen «va a salir para cada uno»
+// ===========================================================================
+
+/// Parte de capital (o ganancia) en una moneda, con el % sobre el total de
+/// esa moneda en esta liquidación.
+class ParteMonedaSalidaCombustible {
+  final String moneda;
+  final double monto;
+  final double pct;
+
+  const ParteMonedaSalidaCombustible({
+    required this.moneda,
+    required this.monto,
+    required this.pct,
+  });
+}
+
+/// Lo que esta liquidación del isotanque declara para un inversor.
+class SalidaInversorCombustible {
+  final int idInversor;
+  final String nombre;
+  final List<ParteMonedaSalidaCombustible> capital;
+  final double gananciaCup;
+  final double gananciaPct;
+
+  const SalidaInversorCombustible({
+    required this.idInversor,
+    required this.nombre,
+    this.capital = const [],
+    this.gananciaCup = 0,
+    this.gananciaPct = 0,
+  });
+
+  bool get tieneCapital => capital.any((p) => p.monto > 0.009);
+
+  bool get tieneGanancia => gananciaCup > 0.009;
+}
+
+/// Agrupa el capital del preview y, si se retira ganancia, la parte de cada
+/// inversor. Los % de capital son sobre lo atribuido a este tanque (no el
+/// pool global); los de ganancia usan `fdi_dat_inversor.porcentaje` o partes
+/// iguales.
+List<SalidaInversorCombustible> resumenSalidaInversoresCombustible({
+  required List<CapitalADevolver> capital,
+  required List<Map<String, dynamic>> inversores,
+  double gananciaRetiradaCup = 0,
+  bool repartirIgual = false,
+}) {
+  final porInversorMoneda = <int, Map<String, double>>{};
+  final nombres = <int, String>{};
+  for (final fila in capital) {
+    if (fila.monto <= 0) continue;
+    final moneda =
+        fila.moneda.trim().isEmpty ? monedaLiquidacionCombustible : fila.moneda;
+    final mapa = porInversorMoneda.putIfAbsent(
+      fila.idInversor,
+      () => <String, double>{},
+    );
+    mapa[moneda] = (mapa[moneda] ?? 0) + fila.monto;
+    if (!nombres.containsKey(fila.idInversor) ||
+        (nombres[fila.idInversor] ?? '').isEmpty) {
+      nombres[fila.idInversor] = fila.nombre;
+    }
+  }
+
+  final totalesMoneda = <String, double>{};
+  for (final monedas in porInversorMoneda.values) {
+    for (final entry in monedas.entries) {
+      totalesMoneda[entry.key] = (totalesMoneda[entry.key] ?? 0) + entry.value;
+    }
+  }
+
+  final idsCapital = porInversorMoneda.keys.toList()..sort();
+  final idsGanancia = gananciaRetiradaCup > 0.009
+      ? [
+          for (final inv in inversores) (inv['id'] as num).toInt(),
+        ]
+      : const <int>[];
+  final idsGananciaOrden = [...idsGanancia]..sort();
+
+  final gananciaCup = gananciaRetiradaCup > 0 ? _r2(gananciaRetiradaCup) : 0.0;
+  final pesosGanancia = <int, double>{};
+  if (gananciaCup > 0.009 && idsGananciaOrden.isNotEmpty) {
+    if (repartirIgual) {
+      for (final id in idsGananciaOrden) {
+        pesosGanancia[id] = 1;
+      }
+    } else {
+      for (final inv in inversores) {
+        final id = (inv['id'] as num).toInt();
+        pesosGanancia[id] = (inv['porcentaje'] as num?)?.toDouble() ?? 0;
+      }
+      if (pesosGanancia.values.every((p) => p <= 0)) {
+        for (final id in idsGananciaOrden) {
+          pesosGanancia[id] = 1;
+        }
+      }
+    }
+  }
+  final sumaPesos =
+      pesosGanancia.values.fold<double>(0, (s, v) => s + v);
+  final montosGanancia = <int, double>{};
+  if (sumaPesos > 0 && gananciaCup > 0.009) {
+    var resto = gananciaCup;
+    for (var i = 0; i < idsGananciaOrden.length; i++) {
+      final id = idsGananciaOrden[i];
+      if (i == idsGananciaOrden.length - 1) {
+        montosGanancia[id] = resto;
+      } else {
+        final peso = pesosGanancia[id] ?? 0;
+        final parte = _r2(gananciaCup * peso / sumaPesos);
+        montosGanancia[id] = parte;
+        resto = _r2(resto - parte);
+      }
+    }
+  }
+
+  final ids = <int>{...idsCapital, ...idsGananciaOrden}.toList()..sort();
+  final out = <SalidaInversorCombustible>[];
+  for (final id in ids) {
+    final monedas = porInversorMoneda[id] ?? const <String, double>{};
+    final partes = <ParteMonedaSalidaCombustible>[];
+    final monedasOrden = monedas.keys.toList()..sort();
+    for (final moneda in monedasOrden) {
+      final monto = _r2(monedas[moneda]!);
+      if (monto <= 0.009) continue;
+      final total = totalesMoneda[moneda] ?? 0;
+      final pct = total > 0 ? (monto * 100 / total) : 0.0;
+      partes.add(
+        ParteMonedaSalidaCombustible(
+          moneda: moneda,
+          monto: monto,
+          pct: pct,
+        ),
+      );
+    }
+    final gMonto = montosGanancia[id] ?? 0;
+    final gPct = sumaPesos > 0
+        ? ((pesosGanancia[id] ?? 0) * 100 / sumaPesos)
+        : 0.0;
+    if (partes.isEmpty && gMonto <= 0.009) continue;
+    out.add(
+      SalidaInversorCombustible(
+        idInversor: id,
+        nombre: _nombreSalida(id, nombres[id], inversores),
+        capital: partes,
+        gananciaCup: gMonto,
+        gananciaPct: gPct,
+      ),
+    );
+  }
+  return List.unmodifiable(out);
+}
+
+String _nombreSalida(
+  int id,
+  String? deCapital,
+  List<Map<String, dynamic>> inversores,
+) {
+  final desdeCapital = (deCapital ?? '').trim();
+  if (desdeCapital.isNotEmpty) return desdeCapital;
+  for (final inv in inversores) {
+    if ((inv['id'] as num?)?.toInt() == id) {
+      final n = inv['nombre']?.toString().trim() ?? '';
+      if (n.isNotEmpty) return n;
+    }
+  }
+  return 'Inversor $id';
+}
+
+String formatearPctSalidaCombustible(double pct) {
+  if ((pct - pct.roundToDouble()).abs() < 0.001) {
+    return '${pct.round()}%';
+  }
+  return '${pct.toStringAsFixed(2)}%';
+}
+
+// ===========================================================================
 // Internos
 // ===========================================================================
 

@@ -329,10 +329,16 @@ de negocio pendiente: en newa, tienda 4, la media cobrada de «Agua Pura» es
 
 ### Funciones sin cambio
 `fn_reporte_ventas_con_proveedor5` (y su base `_v4`),
-`fn_reporte_ventas_con_proveedor_por_turno_v2`,
-`fn_reporte_cronologico_producto` y `fn_reporte_ventas_producto_por_moneda` ya
-calculan ingreso y ganancia desde `importe`/`importe_neto_*`; el precio general
-solo aparece como último recurso cuando la línea no trae precio.
+`fn_reporte_ventas_con_proveedor_por_turno_v2` y
+`fn_reporte_cronologico_producto` ya calculan ingreso y ganancia desde
+`importe`/`importe_neto_*`; el precio general solo aparece como último recurso
+cuando la línea no trae precio.
+`fn_reporte_ventas_producto_por_moneda` (Tiempo real) además **no promedia**
+precios distintos: agrupa por producto × moneda × precio cobrado ×
+lista/general (`fn_lista_precio_linea_es_lista(snapshot_precio)`) × costo USD,
+igual que `por_turno_v2` separa por precio/costo. Devuelve `es_precio_lista`
+para etiquetar la fila en Admin. Sin listas / sin snapshot la salida sigue
+siendo una fila por producto×moneda (origen = general).
 `fn_reporte_ventas_con_proveedor_precios_actuales` no se toca (D17) y
 `fn_vista_precios_productos3` / `get_margenes_comerciales_by_tienda` siguen a
 precio general por diseño (catálogo).

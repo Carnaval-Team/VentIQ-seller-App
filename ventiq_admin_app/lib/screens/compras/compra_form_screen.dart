@@ -50,7 +50,6 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
   final _claveMoneda = GlobalKey();
   final _claveTasa = GlobalKey();
   final _claveModoLiquidacion = GlobalKey();
-  final _clavePoliticaPago = GlobalKey();
   final _claveLineas = GlobalKey();
   final _claveAjustes = GlobalKey();
   final _clavePreviewCosto = GlobalKey();
@@ -80,6 +79,8 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
   DateTime? _fechaFactura;
   String _moneda = 'USD';
   String _modoLiquidacion = CompraModoLiquidacion.fondo.codigo;
+
+  /// Por defecto «al pagar»; en el alta no se pregunta.
   String _politicaPago = CompraPoliticaPago.alPagar.codigo;
 
   /// Tasa USD→CUP configurada para la tienda. Es el valor por defecto de una
@@ -98,9 +99,12 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
   List<FdiFuenteRecepcion> _fuentesReserva = const [];
   late final String _claveReserva = _service.newIdempotencyKey();
 
-  /// En modo inversores, al crear se abre el panel de aportes (activado por
-  /// defecto). Así no hay que ir al detalle para repartir el total.
-  bool _aportesAlCrear = true;
+  /// Alta en dos pasos: 0 = datos + productos; 1 = origen del dinero.
+  int _pasoCreacion = 0;
+
+  /// Tras crear en modo inversores, el paso 2 muestra aportes in situ.
+  int? _idCompraCreada;
+  String? _estadoCompraCreada;
 
   final List<_LineaForm> _lineasForm = [];
   final List<_AjusteForm> _ajustesForm = [];
@@ -469,20 +473,20 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       errores.add('Escribe el número de factura del proveedor.');
     }
     if (_lineasForm.isEmpty) {
-      errores.add('Añade al menos una línea con un producto.');
+      errores.add('Añade al menos un producto a la compra.');
     }
     for (var i = 0; i < _lineasForm.length; i++) {
       final l = _lineasForm[i];
       final cantidad = l.cantidadParse;
       if (cantidad == null || !(cantidad > 0)) {
         errores.add(
-          'Línea ${i + 1} (${l.nombre}): la cantidad debe ser mayor que 0.',
+          'Producto ${i + 1} (${l.nombre}): la cantidad debe ser mayor que 0.',
         );
       }
       final costo = l.costoParse;
       if (costo == null || costo < 0) {
         errores.add(
-          'Línea ${i + 1} (${l.nombre}): el costo unitario debe ser un número mayor o igual que 0.',
+          'Producto ${i + 1} (${l.nombre}): el costo unitario debe ser un número mayor o igual que 0.',
         );
       }
       // Un combustible sin isotanque no deja guardar: el campo queda en error
@@ -504,10 +508,15 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       final valor = a.valorParse;
       if (valor == null || valor < 0) {
         errores.add(
-          'Ajuste ${i + 1}: el valor debe ser un número mayor o igual que 0.',
+          'Costo adicional ${i + 1}: el valor debe ser un número mayor o igual que 0.',
         );
       }
     }
+    return errores;
+  }
+
+  List<String> _validarFinanciacion() {
+    final errores = <String>[];
     if (_reservarAlCrear && _modoLiquidacion != 'inversores') {
       final error = FdiFuenteRecepcion.validar(
         _fuentesReserva,
@@ -519,10 +528,20 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
     return errores;
   }
 
+  Future<void> _irPasoOrigenDinero() async {
+    final errores = _validar();
+    if (errores.isNotEmpty) {
+      setState(() {});
+      await _mostrarErrores(errores);
+      return;
+    }
+    setState(() => _pasoCreacion = 1);
+  }
+
   Future<void> _guardar() async {
     if (_guardando) return;
 
-    final errores = _validar();
+    final errores = [..._validar(), ..._validarFinanciacion()];
     if (errores.isNotEmpty) {
       // Refresca el errorText del isotanque antes de abrir el resumen.
       setState(() {});
@@ -672,15 +691,6 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
         }
       }
 
-      if (!creditoCubrio &&
-          _modoLiquidacion == 'inversores' &&
-          _aportesAlCrear &&
-          idCompra != null &&
-          mounted) {
-        await _abrirAportes(idCompra);
-        if (!mounted) return;
-      }
-
       if (avisoReserva != null && mounted) {
         await showDialog<void>(
           context: context,
@@ -704,6 +714,20 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
         );
       }
       if (!mounted) return;
+
+      // Modo inversores: el paso 2 continúa con el registro de aportes.
+      if (!creditoCubrio &&
+          _modoLiquidacion == 'inversores' &&
+          idCompra != null) {
+        setState(() {
+          _idCompraCreada = idCompra;
+          _estadoCompraCreada = 'creada';
+          _pasoCreacion = 1;
+        });
+        _snack(avisoReserva ?? _mensajeGuardado('Compra creada', r));
+        return;
+      }
+
       _snack(avisoReserva ?? _mensajeGuardado('Compra creada', r));
       Navigator.pop(context, true);
     } catch (e) {
@@ -833,63 +857,55 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             'bloqueada; el botón de editar permite cambiarla y queda congelada '
             'en esta compra.',
       ),
-      if (!_esEdicion) ...[
+      if (!_esEdicion && _pasoCreacion == 1)
         PasoTutorialCompra(
           clave: _claveModoLiquidacion,
-          titulo: 'Modo de liquidación',
+          titulo: 'Origen del dinero',
           icono: Icons.account_balance_outlined,
           texto:
               '¿Quién pone el dinero? «Fondo» lo paga la empresa con sus '
               'cuentas. «Inversores» lo cubren los aportes de inversores y el '
               'fondo no se toca. Es excluyente: uno u otro.',
         ),
+      if (_pasoCreacion == 0 || _esEdicion) ...[
         PasoTutorialCompra(
-          clave: _clavePoliticaPago,
-          titulo: 'Política de pago',
-          icono: Icons.schedule_outlined,
+          clave: _claveLineas,
+          titulo: 'Productos en la compra',
+          icono: Icons.list_alt,
           texto:
-              'Cuándo se le paga al proveedor: de una vez al hacer la compra, o '
-              'cuando llegue la mercancía. No cambia los importes, cambia el '
-              'momento en que sale el dinero.',
+              'Qué compraste y a cómo. En cada producto pones la cantidad y el '
+              'costo de UNA unidad; el costo de la línea lo calcula el sistema '
+              '(cantidad × costo unitario) y no se edita.',
+        ),
+        PasoTutorialCompra(
+          clave: _claveAjustes,
+          titulo: 'Costos adicionales',
+          icono: Icons.tune,
+          texto:
+              'Los costos de traer la mercancía: flete, aduana, seguro, el '
+              'servicio de la importadora. Se suman al crear la compra y se '
+              'reparten por cantidad de unidades. Convierten el precio de '
+              'compra en costo aterrizado.',
+        ),
+        PasoTutorialCompra(
+          clave: _clavePreviewCosto,
+          titulo: 'Costo por unidad',
+          icono: Icons.price_change_outlined,
+          texto:
+              'Aquí ves, antes de guardar, cuánto sube cada unidad con los '
+              'costos adicionales repartidos. Es la cuenta que de verdad '
+              'importa: el costo de compra no es el costo final del producto.',
         ),
       ],
-      PasoTutorialCompra(
-        clave: _claveLineas,
-        titulo: 'Líneas de la compra',
-        icono: Icons.list_alt,
-        texto:
-            'Qué compraste y a cómo. En cada línea pones la cantidad y el costo '
-            'de UNA unidad; el costo de la línea lo calcula el sistema '
-            '(cantidad × costo unitario) y no se edita.',
-      ),
-      PasoTutorialCompra(
-        clave: _claveAjustes,
-        titulo: 'Ajustes',
-        icono: Icons.tune,
-        texto:
-            'Los costos de traer la mercancía: flete, aduana, seguro, el '
-            'servicio de la importadora. Se reparten por cantidad de unidades y '
-            'quién los paga lo decide el modo de liquidación. Son los que '
-            'convierten el precio de compra en costo aterrizado.',
-      ),
-      PasoTutorialCompra(
-        clave: _clavePreviewCosto,
-        titulo: 'Costo por unidad',
-        icono: Icons.price_change_outlined,
-        texto:
-            'Aquí ves, antes de guardar, cuánto sube cada unidad con los ajustes '
-            'repartidos. Es la cuenta que de verdad importa: el costo de compra '
-            'no es el costo final del producto.',
-      ),
-      if (!_esEdicion)
+      if (!_esEdicion && _pasoCreacion == 1)
         PasoTutorialCompra(
           clave: _clavePanelReserva,
-          titulo: 'Financiación al crear',
+          titulo: 'Financiación',
           icono: Icons.account_balance_wallet_outlined,
           texto:
-              'En modo fondo reservas aquí mismo el dinero, sin ir al detalle. '
-              'En modo inversores, al guardar se abre el panel de aportes para '
-              'repartir el total entre los inversores.',
+              'En modo fondo reservas aquí mismo el dinero. En modo inversores, '
+              'al crear la compra pasas a registrar los aportes de cada '
+              'inversor hasta cubrir el total.',
         ),
       PasoTutorialCompra(
         clave: _claveTotales,
@@ -983,9 +999,17 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
         final tamano = comprasTamanoDe(constraints.maxWidth);
         final conPanel = tamano == ComprasTamano.expandido;
         final compacto = tamano == ComprasTamano.compacto;
+        final enAportes =
+            !_esEdicion &&
+            _pasoCreacion == 1 &&
+            _idCompraCreada != null &&
+            _modoLiquidacion == 'inversores';
+        final pasoOrigen =
+            !_esEdicion && _pasoCreacion == 1 && _idCompraCreada == null;
 
-        final contenido = <Widget>[
+        final contenidoDatos = <Widget>[
           if (_esEdicion) _franjaEdicion(detalle!),
+          if (!_esEdicion) _indicadorPasos(),
           _panelCabecera(tamano),
           _panelLineas(tamano),
           _panelAjustes(),
@@ -993,24 +1017,55 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             key: _clavePreviewCosto,
             child: _panelPreviewCosto(),
           ),
-          if (!_esEdicion)
-            KeyedSubtree(
-              key: _clavePanelReserva,
-              child: _panelFinanciacion(),
-            ),
           _panelObservacion(),
           if (!conPanel) _panelTotales(tamano),
           if (!conPanel) const SizedBox(height: 8),
         ];
 
+        final contenidoOrigen = <Widget>[
+          _indicadorPasos(),
+          _resumenPasoOrigen(),
+          KeyedSubtree(
+            key: _clavePanelReserva,
+            child: _panelOrigenDinero(),
+          ),
+          if (!conPanel) _panelTotales(tamano),
+        ];
+
+        String tituloAppBar;
+        if (_esEdicion) {
+          tituloAppBar = 'Editar compra #${detalle!.numeroCompra}';
+        } else if (enAportes) {
+          tituloAppBar = 'Aportes de la compra';
+        } else if (pasoOrigen) {
+          tituloAppBar = 'Origen del dinero';
+        } else {
+          tituloAppBar = 'Nueva compra';
+        }
+
         return Scaffold(
           backgroundColor: AppColors.background,
           appBar: AppBar(
-            leading: const BackButton(color: Colors.white),
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: _guardando
+                  ? null
+                  : () {
+                      if (!_esEdicion &&
+                          _pasoCreacion == 1 &&
+                          _idCompraCreada == null) {
+                        setState(() => _pasoCreacion = 0);
+                        return;
+                      }
+                      if (_idCompraCreada != null) {
+                        Navigator.pop(context, true);
+                        return;
+                      }
+                      Navigator.maybePop(context);
+                    },
+            ),
             title: Text(
-              _esEdicion
-                  ? 'Editar compra #${detalle!.numeroCompra}'
-                  : 'Nueva compra',
+              tituloAppBar,
               style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w600,
@@ -1020,12 +1075,18 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             iconTheme: const IconThemeData(color: Colors.white),
             actions: [
               const EndDrawerButton(),
-              _botonTutorial(),
-              if (conPanel)
+              if (!enAportes) _botonTutorial(),
+              if (conPanel && !enAportes)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: TextButton.icon(
-                    onPressed: _guardando ? null : _guardar,
+                    onPressed: _guardando
+                        ? null
+                        : (_esEdicion
+                              ? _guardar
+                              : (pasoOrigen
+                                    ? _guardar
+                                    : _irPasoOrigenDinero)),
                     icon: _guardando
                         ? const SizedBox(
                             width: 16,
@@ -1035,18 +1096,70 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                               color: Colors.white,
                             ),
                           )
-                        : const Icon(Icons.save, color: Colors.white),
+                        : Icon(
+                            _esEdicion || pasoOrigen
+                                ? Icons.save
+                                : Icons.arrow_forward,
+                            color: Colors.white,
+                          ),
                     label: Text(
-                      _esEdicion ? 'Guardar cambios' : 'Crear compra',
+                      _esEdicion
+                          ? 'Guardar cambios'
+                          : (pasoOrigen ? 'Crear compra' : 'Siguiente'),
                       style: const TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ),
+              if (conPanel && enAportes)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text(
+                      'Finalizar',
+                      style: TextStyle(color: Colors.white),
                     ),
                   ),
                 ),
             ],
           ),
           endDrawer: const AdminDrawer(),
-          bottomNavigationBar: conPanel ? null : _barraInferior(compacto),
-          body: conPanel
+          bottomNavigationBar: conPanel
+              ? null
+              : _barraInferior(
+                  compacto,
+                  pasoOrigen: pasoOrigen,
+                  enAportes: enAportes,
+                ),
+          body: enAportes
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _indicadorPasos(),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: _idTienda == null
+                            ? avisoCompras(
+                                'No se pudo determinar la tienda para registrar aportes.',
+                                icono: Icons.error_outline,
+                                color: AppColors.error,
+                              )
+                            : CompraAportesPanel(
+                                idCompra: _idCompraCreada!,
+                                moneda: _monedaPreview,
+                                estado: _estadoCompraCreada ?? 'creada',
+                                modoLiquidacion: 'inversores',
+                                idTienda: _idTienda!,
+                                accionesFijas: true,
+                                onCambio: () {},
+                              ),
+                      ),
+                    ],
+                  ),
+                )
+              : conPanel
               ? Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
                   child: Row(
@@ -1056,7 +1169,9 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                         child: SingleChildScrollView(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: contenido,
+                            children: pasoOrigen
+                                ? contenidoOrigen
+                                : contenidoDatos,
                           ),
                         ),
                       ),
@@ -1074,11 +1189,59 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: contenido,
+                    children: pasoOrigen ? contenidoOrigen : contenidoDatos,
                   ),
                 ),
         );
       },
+    );
+  }
+
+  Widget _indicadorPasos() {
+    final paso = _idCompraCreada != null ? 2 : _pasoCreacion + 1;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          pastillaCompras(
+            'Paso $paso de 2',
+            denso: true,
+            color: AppColors.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              paso == 1
+                  ? 'Datos de la factura y productos'
+                  : (_idCompraCreada != null
+                        ? 'Registra los aportes de los inversores'
+                        : 'Origen del dinero para el pago'),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _resumenPasoOrigen() {
+    final t = _totalesPreview;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: panelCompras(
+        children: [
+          tituloSeccionCompras('Resumen de la compra'),
+          textoMetaCompras(
+            'Financiado ${formatearImporte(t.financiado)} $_monedaPreview · '
+            'Aterrizado ${formatearImporte(t.aterrizado)} $_monedaPreview · '
+            '${_lineasForm.length} '
+            '${_lineasForm.length == 1 ? 'producto' : 'productos'}',
+          ),
+        ],
+      ),
     );
   }
 
@@ -1131,7 +1294,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       padding: const EdgeInsets.only(bottom: 12),
       child: avisoCompras(
         'Compra #${c.numeroCompra} · ${c.estadoLegible}. Al guardar se '
-        'reemplazan todas las líneas y ajustes de la compra.',
+        'reemplazan todos los productos y costos adicionales de la compra.',
         icono: Icons.edit_note,
         color: AppColors.info,
       ),
@@ -1205,8 +1368,8 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
               ],
             ),
           _avisoCreditoProveedor(),
-          const SizedBox(height: 12),
-          if (_esEdicion)
+          if (_esEdicion) ...[
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -1221,22 +1384,8 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                   icono: Icons.schedule,
                 ),
               ],
-            )
-          else
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                KeyedSubtree(
-                  key: _claveModoLiquidacion,
-                  child: _bloqueModoLiquidacion(),
-                ),
-                const SizedBox(height: 12),
-                KeyedSubtree(
-                  key: _clavePoliticaPago,
-                  child: _bloquePoliticaPago(),
-                ),
-              ],
             ),
+          ],
         ],
       ),
     );
@@ -1271,9 +1420,8 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                   _modoLiquidacion = m.codigo;
                   _reservarAlCrear =
                       m.codigo == 'fondo' && _saldosFondo.isNotEmpty;
-                  _aportesAlCrear = m.codigo == 'inversores';
-                  // El origen de los ajustes lo decide el modo, no una elección
-                  // aparte: fondo lo financia; inversores lo declaran externo.
+                  // El origen de los costos adicionales lo decide el modo:
+                  // fondo lo financia; inversores lo declaran externo.
                   for (final a in _ajustesForm) {
                     a.origenPago =
                         m.codigo == 'inversores' ? 'externo' : 'fondo';
@@ -1281,48 +1429,6 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                 }),
               ),
           ],
-        ),
-      ],
-    );
-  }
-
-  /// Momento del pago, con la explicación al lado.
-  Widget _bloquePoliticaPago() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Política de pago',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-            ),
-            botonAyuda(ayudaPoliticaPago, tamano: 16),
-          ],
-        ),
-        const SizedBox(height: 6),
-        SizedBox(
-          width: 280,
-          child: DropdownButtonFormField<String>(
-            initialValue: _politicaPago,
-            isExpanded: true,
-            isDense: true,
-            decoration: InputDecoration(
-              isDense: true,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            items: [
-              for (final p in CompraPoliticaPago.values)
-                DropdownMenuItem(value: p.codigo, child: Text(p.etiqueta)),
-            ],
-            onChanged: (valor) {
-              if (valor != null) setState(() => _politicaPago = valor);
-            },
-          ),
         ),
       ],
     );
@@ -1649,7 +1755,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
   }
 
   // ==========================================================================
-  // Líneas
+  // Productos en la compra
   // ==========================================================================
 
   Widget _panelLineas(ComprasTamano tamano) {
@@ -1661,12 +1767,12 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
         child: panelCompras(
           children: [
             tituloSeccionCompras(
-              'Líneas',
+              'Productos en la compra',
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   pastillaCompras(
-                    '${_lineasForm.length} ${_lineasForm.length == 1 ? 'línea' : 'líneas'}',
+                    '${_lineasForm.length} ${_lineasForm.length == 1 ? 'producto' : 'productos'}',
                     denso: true,
                   ),
                   botonAyuda(ayudaLineasCompra, tamano: 16),
@@ -1678,7 +1784,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: textoMetaCompras(
-                  'Sin líneas todavía. Añade el primer producto para calcular la mercancía.',
+                  'Sin productos todavía. Añade el primero para calcular la mercancía.',
                 ),
               )
             else
@@ -1972,7 +2078,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
   }
 
   // ==========================================================================
-  // Ajustes
+  // Costos adicionales
   // ==========================================================================
 
   Widget _panelAjustes() {
@@ -1983,7 +2089,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
         child: panelCompras(
           children: [
             tituloSeccionCompras(
-              'Ajustes del costo',
+              'Costos adicionales',
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1999,8 +2105,8 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             ),
             textoMetaCompras(
               'Costos de traer la mercancía: flete, aduana, seguro, el servicio '
-              'de la importadora. No son productos, pero se suman al costo de '
-              'cada línea.',
+              'de la importadora. Se suman al crear la compra y entran en el '
+              'costo de cada producto.',
             ),
             const SizedBox(height: 10),
             if (_ajustesForm.isEmpty)
@@ -2017,7 +2123,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                   child: TextButton.icon(
                     onPressed: _agregarAjuste,
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Añadir otro ajuste'),
+                    label: const Text('Añadir otro costo'),
                   ),
                 ),
             ],
@@ -2027,9 +2133,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
     );
   }
 
-  /// Estado vacío del panel. Antes bastaba un texto gris; ahora explica en dos
-  /// líneas para qué sirve y ofrece el primer paso, porque «Ajustes» era el
-  /// bloque que nadie entendía.
+  /// Estado vacío del panel de costos adicionales.
   Widget _invitacionAjustes() {
     return Container(
       width: double.infinity,
@@ -2080,7 +2184,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             child: FilledButton.tonalIcon(
               onPressed: _agregarAjuste,
               icon: const Icon(Icons.add, size: 16),
-              label: const Text('Añadir un ajuste'),
+              label: const Text('Añadir un costo adicional'),
             ),
           ),
         ],
@@ -2118,7 +2222,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  'Ajuste ${index + 1}',
+                  'Costo ${index + 1}',
                   style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -2410,165 +2514,73 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
     );
   }
 
-  /// Reserva del fondo en el mismo alta: el dinero se compromete al crear y el
-  /// pago se confirma después, igual que desde el detalle.
-  Widget _panelReserva() {
-    if (_modoLiquidacion == 'inversores') return const SizedBox.shrink();
+  /// Paso 2: quién paga y cómo se compromete el dinero.
+  Widget _panelOrigenDinero() {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: panelCompras(
         children: [
-          tituloSeccionCompras(
-            'Reservar del fondo',
-            trailing: pastillaCompras('opcional', denso: true),
+          tituloSeccionCompras('Origen del dinero'),
+          KeyedSubtree(
+            key: _claveModoLiquidacion,
+            child: _bloqueModoLiquidacion(),
           ),
-          if (_cargandoSaldos)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: LinearProgressIndicator(minHeight: 2),
+          const SizedBox(height: 12),
+          if (_modoLiquidacion == 'inversores')
+            avisoCompras(
+              'Al crear la compra pasarás a registrar los aportes de cada '
+              'inversor hasta cubrir el total financiado.',
+              icono: Icons.groups_outlined,
+              color: AppColors.info,
             )
           else
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _reservarAlCrear,
-              onChanged: _guardando || _saldosFondo.isEmpty
-                  ? null
-                  : (v) => setState(() => _reservarAlCrear = v),
-              title: const Text(
-                'Reservar al crear la compra',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                _saldosFondo.isEmpty
-                    ? 'No hay saldos del fondo disponibles.'
-                    : 'El dinero se compromete al guardar; el pago se '
-                        'confirma después.',
-                style: const TextStyle(fontSize: 11),
-              ),
-            ),
-          if (_reservarAlCrear && _saldosFondo.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            FdiRecepcionFuentes(
-              saldos: _saldosFondo,
-              total: _totalesPreview.financiado,
-              moneda: _monedaPreview,
-              enabled: !_guardando,
-              tasaUsdCup: _tasaTiendaCup,
-              onChanged: (fuentes) =>
-                  setState(() => _fuentesReserva = fuentes),
-            ),
-          ],
+            _contenidoReserva(),
         ],
       ),
     );
   }
 
-  Widget _panelFinanciacion() {
-    if (_modoLiquidacion == 'inversores') return _panelAportesCreacion();
-    return _panelReserva();
-  }
-
-  /// En modo inversores, el alta ofrece registrar los aportes al crear y abre
-  /// el mismo panel del detalle, para no obligar a pasar por ahí.
-  Widget _panelAportesCreacion() {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: panelCompras(
-        children: [
-          tituloSeccionCompras(
-            'Aportes de inversores',
-            trailing: pastillaCompras('opcional', denso: true),
-          ),
+  /// Controles de reserva sin el panel envolvente (ya va dentro de origen).
+  Widget _contenidoReserva() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_cargandoSaldos)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: LinearProgressIndicator(minHeight: 2),
+          )
+        else
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            value: _aportesAlCrear,
-            onChanged: _guardando
+            value: _reservarAlCrear,
+            onChanged: _guardando || _saldosFondo.isEmpty
                 ? null
-                : (v) => setState(() => _aportesAlCrear = v),
+                : (v) => setState(() => _reservarAlCrear = v),
             title: const Text(
-              'Registrar aportes al crear la compra',
+              'Reservar del fondo al crear',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
-            subtitle: const Text(
-              'Al guardar se abre el panel para repartir el total entre los '
-              'inversores. Puedes cerrarlo y hacerlo después desde el detalle.',
-              style: TextStyle(fontSize: 11),
+            subtitle: Text(
+              _saldosFondo.isEmpty
+                  ? 'No hay saldos del fondo disponibles.'
+                  : 'El dinero se compromete al guardar; el pago se confirma '
+                      'después.',
+              style: const TextStyle(fontSize: 11),
             ),
           ),
+        if (_reservarAlCrear && _saldosFondo.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          FdiRecepcionFuentes(
+            saldos: _saldosFondo,
+            total: _totalesPreview.financiado,
+            moneda: _monedaPreview,
+            enabled: !_guardando,
+            tasaUsdCup: _tasaTiendaCup,
+            onChanged: (fuentes) => setState(() => _fuentesReserva = fuentes),
+          ),
         ],
-      ),
-    );
-  }
-
-  Future<void> _abrirAportes(int idCompra) async {
-    final tienda = _idTienda;
-    if (!mounted || tienda == null) return;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.9,
-        minChildSize: 0.5,
-        maxChildSize: 1,
-        builder: (ctx, scrollController) => Container(
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-          ),
-          child: Column(
-            children: [
-              Container(
-                margin: const EdgeInsets.only(top: 8),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Aportes de inversores',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Cerrar',
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.all(16),
-                  child: CompraAportesPanel(
-                    idCompra: idCompra,
-                    moneda: _monedaPreview,
-                    estado: 'creada',
-                    modoLiquidacion: 'inversores',
-                    idTienda: tienda,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      ],
     );
   }
 
@@ -2598,7 +2610,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             moneda: _monedaPreview,
             apilado: apilado,
             helperAterrizado:
-                'Mercancía + ajustes declarados (sin cargos de recepción).',
+                'Mercancía + costos adicionales (sin cargos de recepción).',
           ),
           const SizedBox(height: 10),
           avisoCompras(
@@ -2606,7 +2618,9 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             'los calcula la base de datos al guardar la compra.',
             color: AppColors.info,
           ),
-          if (tamano == ComprasTamano.expandido) ...[
+          if (tamano == ComprasTamano.expandido &&
+              (_esEdicion || _pasoCreacion == 1) &&
+              _idCompraCreada == null) ...[
             const SizedBox(height: 14),
             SizedBox(
               height: 44,
@@ -2627,6 +2641,34 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
             ),
             const SizedBox(height: 6),
             TextButton(
+              onPressed: _guardando
+                  ? null
+                  : () {
+                      if (!_esEdicion && _pasoCreacion == 1) {
+                        setState(() => _pasoCreacion = 0);
+                        return;
+                      }
+                      Navigator.pop(context);
+                    },
+              child: Text(
+                !_esEdicion && _pasoCreacion == 1 ? 'Atrás' : 'Cancelar',
+              ),
+            ),
+          ],
+          if (tamano == ComprasTamano.expandido &&
+              !_esEdicion &&
+              _pasoCreacion == 0) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              height: 44,
+              child: FilledButton.icon(
+                onPressed: _guardando ? null : _irPasoOrigenDinero,
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Siguiente'),
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextButton(
               onPressed: _guardando ? null : () => Navigator.pop(context),
               child: const Text('Cancelar'),
             ),
@@ -2636,7 +2678,11 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
     );
   }
 
-  Widget _barraInferior(bool compacto) {
+  Widget _barraInferior(
+    bool compacto, {
+    required bool pasoOrigen,
+    required bool enAportes,
+  }) {
     return SafeArea(
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
@@ -2646,7 +2692,7 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
         ),
         child: Row(
           children: [
-            if (!compacto) ...[
+            if (!compacto && !enAportes) ...[
               Expanded(
                 child: Text(
                   'Financiado ${formatearImporte(_totalesPreview.financiado)} $_monedaPreview · '
@@ -2661,25 +2707,52 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
               const SizedBox(width: 12),
             ] else
               const Spacer(),
-            TextButton(
-              onPressed: _guardando ? null : () => Navigator.pop(context),
-              child: const Text('Cancelar'),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: _guardando ? null : _guardar,
-              icon: _guardando
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
+            if (enAportes)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Finalizar'),
+              )
+            else ...[
+              TextButton(
+                onPressed: _guardando
+                    ? null
+                    : () {
+                        if (pasoOrigen) {
+                          setState(() => _pasoCreacion = 0);
+                          return;
+                        }
+                        Navigator.pop(context);
+                      },
+                child: Text(pasoOrigen ? 'Atrás' : 'Cancelar'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: _guardando
+                    ? null
+                    : (_esEdicion || pasoOrigen
+                          ? _guardar
+                          : _irPasoOrigenDinero),
+                icon: _guardando
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        _esEdicion || pasoOrigen
+                            ? Icons.save
+                            : Icons.arrow_forward,
                       ),
-                    )
-                  : const Icon(Icons.save),
-              label: Text(_esEdicion ? 'Guardar' : 'Crear'),
-            ),
+                label: Text(
+                  _esEdicion
+                      ? 'Guardar'
+                      : (pasoOrigen ? 'Crear' : 'Siguiente'),
+                ),
+              ),
+            ],
           ],
         ),
       ),

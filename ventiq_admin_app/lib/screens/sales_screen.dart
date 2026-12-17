@@ -31,6 +31,7 @@ import '../services/sales_analyst_controller.dart';
 import '../services/subscription_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/permissions_service.dart';
+import '../utils/order_line_items.dart';
 import '../widgets/sales_totals_summary.dart';
 
 // Importación condicional para descargas en web
@@ -949,17 +950,35 @@ class _SalesScreenState extends State<SalesScreen>
     );
   }
 
-  List<dynamic> _filterUniqueOrderItems(List<dynamic> items) {
-    final seenProductIds = <dynamic>{};
-    return items.where((item) {
-      final precioUnitario = (item['precio_unitario'] ?? 0.0).toDouble();
-      if (precioUnitario == 0.0) return false;
-      final productId =
-          item['id_producto'] ?? item['producto_id'] ?? item['id'];
-      if (seenProductIds.contains(productId)) return false;
-      seenProductIds.add(productId);
-      return true;
-    }).toList();
+  /// Líneas visibles de una orden: no colapsa por producto (misma gasolina en
+  /// CUP y USD son dos filas) ni descarta precio_unitario nulo de producto-v1.
+  List<Map<String, dynamic>> _filterUniqueOrderItems(List<dynamic> items) =>
+      visibleOrderLineItems(items);
+
+  /// Importe de línea con su moneda nativa cuando el payload la trae.
+  String _formatoImporteLineaOrden(Map<String, dynamic> item) {
+    final moneda = orderLineCurrency(item);
+    final monto = orderLineAmount(item);
+    if (moneda.isNotEmpty) return _formatMontoNativo(monto, moneda);
+    return MonedaConsolidacionService.formatear(monto);
+  }
+
+  String _formatoPrecioUnitarioLinea(Map<String, dynamic> item) {
+    final moneda = orderLineCurrency(item);
+    final precio = orderLineUnitPrice(item);
+    if (moneda.isNotEmpty) return _formatMontoNativo(precio, moneda);
+    return MonedaConsolidacionService.formatear(precio);
+  }
+
+  /// Subtítulo bajo el nombre: moneda · medio de pago de la selección.
+  String? _metaLineaOrden(Map<String, dynamic> item) {
+    final partes = <String>[];
+    final moneda = orderLineCurrency(item);
+    if (moneda.isNotEmpty) partes.add(moneda);
+    final medio = orderLinePaymentLabel(item);
+    if (medio.isNotEmpty) partes.add(medio);
+    if (partes.isEmpty) return null;
+    return partes.join(' · ');
   }
 
   String _paymentLabelForPdf(Map<String, dynamic> payment) {
@@ -1055,14 +1074,12 @@ class _SalesScreenState extends State<SalesScreen>
                     item['producto_nombre']?.toString() ??
                     item['nombre']?.toString() ??
                     'Producto';
+                final meta = _metaLineaOrden(item);
                 final cantidad = _formatCantidadDecimal(item['cantidad']);
-                // El importe de la línea es CUP por construcción.
-                final importe = MonedaConsolidacionService.formatear(
-                  _toDoubleSafe(item['importe']),
-                );
+                final importe = _formatoImporteLineaOrden(item);
                 return pw.TableRow(
                   children: [
-                    _pdfBodyCell(nombre),
+                    _pdfBodyCell(meta == null ? nombre : '$nombre ($meta)'),
                     _pdfBodyCell(cantidad),
                     _pdfBodyCell(importe, isBold: true),
                   ],
@@ -5983,8 +6000,21 @@ title: const Text(
           b.nombreProducto.toLowerCase(),
         );
         if (byName != 0) return byName;
-        return a.moneda.compareTo(b.moneda);
+        final byMoneda = a.moneda.compareTo(b.moneda);
+        if (byMoneda != 0) return byMoneda;
+        // Lista antes que general; luego precio desc.
+        if (a.esPrecioLista != b.esPrecioLista) {
+          return a.esPrecioLista ? -1 : 1;
+        }
+        return b.precioVentaNativo.compareTo(a.precioVentaNativo);
       });
+
+  /// Etiqueta de producto en Tiempo real: añade «Lista» cuando la fila es
+  /// precio de lista (mismo producto / moneda puede tener otra fila general).
+  String _etiquetaProductoPorMoneda(ProductSalesReportPorMoneda report) {
+    if (!report.esPrecioLista) return report.nombreProducto;
+    return '${report.nombreProducto} · Lista';
+  }
 
   Future<void> _exportProductSalesReportPdf() async {
     setState(() => _isExportingProductHistory = true);
@@ -5993,7 +6023,7 @@ title: const Text(
       // Filas producto × moneda: importes nativos, sin mezclar CUP y USD.
       final rows = _sortedProductSalesByMoneda.map((report) {
         return [
-          report.nombreProducto,
+          _etiquetaProductoPorMoneda(report),
           report.moneda,
           _formatearNativo(report.precioVentaNativo, report.moneda),
           report.cantidadFormateada.isNotEmpty
@@ -6145,7 +6175,7 @@ title: const Text(
       ]);
       for (final report in _sortedProductSalesByMoneda) {
         sheet.appendRow([
-          excel.TextCellValue(report.nombreProducto),
+          excel.TextCellValue(_etiquetaProductoPorMoneda(report)),
           excel.TextCellValue(report.moneda),
           excel.DoubleCellValue(report.precioVentaNativo),
           excel.TextCellValue(
@@ -6430,10 +6460,11 @@ title: const Text(
               item['producto_nombre']?.toString() ??
               item['nombre']?.toString() ??
               'Producto';
+          final meta = _metaLineaOrden(item);
           sheet.appendRow([
-            excel.TextCellValue(nombre),
+            excel.TextCellValue(meta == null ? nombre : '$nombre ($meta)'),
             excel.TextCellValue(_formatCantidadDecimal(item['cantidad'])),
-            excel.DoubleCellValue(_toDoubleSafe(item['importe'])),
+            excel.DoubleCellValue(orderLineAmount(item)),
           ]);
         }
         sheet.appendRow([
@@ -7279,14 +7310,7 @@ title: const Text(
                   ],
                 ],
                 rows: [
-                  ...([..._productSalesByMoneda]..sort((a, b) {
-                        final byName = a.nombreProducto.toLowerCase().compareTo(
-                          b.nombreProducto.toLowerCase(),
-                        );
-                        if (byName != 0) return byName;
-                        return a.moneda.compareTo(b.moneda);
-                      }))
-                      .map((report) {
+                  ..._sortedProductSalesByMoneda.map((report) {
                         final sinUtilidad = !report.utilidadDisponible;
                         final ganancia = report.gananciaNativa ?? 0.0;
                         return DataRow(
@@ -7299,13 +7323,16 @@ title: const Text(
                               SizedBox(
                                 width: 180,
                                 child: Text(
-                                  report.nombreProducto,
+                                  _etiquetaProductoPorMoneda(report),
                                   overflow: TextOverflow.visible,
                                   softWrap: true,
                                   maxLines: 2,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontWeight: FontWeight.w500,
                                     fontSize: 13,
+                                    color: report.esPrecioLista
+                                        ? AppColors.info
+                                        : null,
                                   ),
                                 ),
                               ),
@@ -9242,47 +9269,15 @@ title: const Text(
                                             const SizedBox(height: 8),
                                             if (order.detalles['items'] != null)
                                               ...() {
-                                                // Obtener lista de items
-                                                final items =
-                                                    order.detalles['items']
-                                                        as List;
+                                                final uniqueItems =
+                                                    _filterUniqueOrderItems(
+                                                      order.detalles['items']
+                                                          as List,
+                                                    );
 
-                                                // Filtrar productos con precio_unitario = 0.0 y eliminar duplicados
-                                                final seenProductIds =
-                                                    <dynamic>{};
-                                                final uniqueItems = items.where((
-                                                  item,
-                                                ) {
-                                                  final precioUnitario =
-                                                      (item['precio_unitario'] ??
-                                                              0.0)
-                                                          .toDouble();
-
-                                                  // Filtrar productos con precio 0
-                                                  if (precioUnitario == 0.0) {
-                                                    return false;
-                                                  }
-
-                                                  // Obtener ID del producto para verificar duplicados
-                                                  final productId =
-                                                      item['id_producto'] ??
-                                                      item['producto_id'] ??
-                                                      item['id'];
-
-                                                  // Si ya vimos este producto, no lo incluimos
-                                                  if (seenProductIds.contains(
-                                                    productId,
-                                                  )) {
-                                                    return false;
-                                                  }
-
-                                                  // Agregar a la lista de vistos
-                                                  seenProductIds.add(productId);
-                                                  return true;
-                                                }).toList();
-
-                                                // Generar widgets para items únicos
                                                 return uniqueItems.map((item) {
+                                                  final meta =
+                                                      _metaLineaOrden(item);
                                                   return Container(
                                                     margin:
                                                         const EdgeInsets.only(
@@ -9307,17 +9302,40 @@ title: const Text(
                                                       children: [
                                                         Expanded(
                                                           flex: 3,
-                                                          child: Text(
-                                                            item['producto_nombre'] ??
-                                                                item['nombre'] ??
-                                                                'Producto',
-                                                            style:
-                                                                const TextStyle(
-                                                                  fontSize: 13,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w500,
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Text(
+                                                                item['producto_nombre'] ??
+                                                                    item['nombre'] ??
+                                                                    'Producto',
+                                                                style:
+                                                                    const TextStyle(
+                                                                      fontSize:
+                                                                          13,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w500,
+                                                                    ),
+                                                              ),
+                                                              if (meta !=
+                                                                  null) ...[
+                                                                const SizedBox(
+                                                                  height: 2,
                                                                 ),
+                                                                Text(
+                                                                  meta,
+                                                                  style: TextStyle(
+                                                                    fontSize:
+                                                                        11,
+                                                                    color: Colors
+                                                                        .grey[600],
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ],
                                                           ),
                                                         ),
                                                         Expanded(
@@ -9336,13 +9354,8 @@ title: const Text(
                                                         Expanded(
                                                           flex: 1,
                                                           child: Text(
-                                                            // Importe de la
-                                                            // línea: CUP por
-                                                            // construcción.
-                                                            MonedaConsolidacionService.formatear(
-                                                              _toDoubleSafe(
-                                                                item['importe'],
-                                                              ),
+                                                            _formatoImporteLineaOrden(
+                                                              item,
                                                             ),
                                                             textAlign:
                                                                 TextAlign.right,
@@ -10722,7 +10735,9 @@ title: const Text(
     ScrollController scrollController,
   ) {
     // Extraer productos de order.detalles
-    final items = order.detalles['items'] as List<dynamic>? ?? [];
+    final items = _filterUniqueOrderItems(
+      order.detalles['items'] as List<dynamic>? ?? [],
+    );
     final pagos = order.detalles['pagos'] as List<dynamic>? ?? [];
     final cliente = order.detalles['cliente'] as Map<String, dynamic>? ?? {};
 
@@ -10829,16 +10844,14 @@ title: const Text(
                   separatorBuilder: (context, index) =>
                       const Divider(height: 1),
                   itemBuilder: (context, index) {
-                    final item = items[index] as Map<String, dynamic>;
-                    final cantidad = (item['cantidad'] ?? 0).toDouble();
-                    final precioUnitario = (item['precio_unitario'] ?? 0.0)
-                        .toDouble();
-                    final importe = (item['importe'] ?? 0.0).toDouble();
+                    final item = items[index];
+                    final cantidad = _toDoubleSafe(item['cantidad']);
                     final productoNombre =
                         item['producto_nombre']?.toString() ??
                         'Producto sin nombre';
                     final variante = item['variante']?.toString();
                     final presentacion = item['presentacion']?.toString();
+                    final meta = _metaLineaOrden(item);
 
                     return Container(
                       padding: const EdgeInsets.all(16),
@@ -10878,6 +10891,16 @@ title: const Text(
                                     color: Color(0xFF1F2937),
                                   ),
                                 ),
+                                if (meta != null) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    meta,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey[600],
+                                    ),
+                                  ),
+                                ],
                                 if (variante != null &&
                                     variante.isNotEmpty) ...[
                                   const SizedBox(height: 2),
@@ -10906,18 +10929,14 @@ title: const Text(
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Precio unitario: ${MonedaConsolidacionService.formatear(precioUnitario)}',
+                                      'Precio unitario: ${_formatoPrecioUnitarioLinea(item)}',
                                       style: TextStyle(
                                         fontSize: 14,
                                         color: Colors.grey[700],
                                       ),
                                     ),
                                     Text(
-                                      // Importe de la línea: CUP por
-                                      // construcción.
-                                      MonedaConsolidacionService.formatear(
-                                        importe,
-                                      ),
+                                      _formatoImporteLineaOrden(item),
                                       style: const TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w600,

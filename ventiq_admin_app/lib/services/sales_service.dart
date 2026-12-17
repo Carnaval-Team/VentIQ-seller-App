@@ -58,7 +58,8 @@ class VendorOrder {
 }
 
 /// Una fila del reporte `fn_reporte_ventas_producto_por_moneda`:
-/// producto × moneda de venta, con utilidad en nativo (sin mezclar divisas).
+/// producto × moneda × precio cobrado × lista/general × costo (sin mezclar
+/// divisas ni promediar precios distintos).
 class ProductSalesReportPorMoneda {
   final int idTienda;
   final int idProducto;
@@ -80,6 +81,9 @@ class ProductSalesReportPorMoneda {
   final bool utilidadDisponible;
   final bool esElaborado;
   final bool esServicio;
+
+  /// La fila agrupa líneas vendidas con precio de lista (`snapshot_precio`).
+  final bool esPrecioLista;
 
   /// True cuando la fila viene del fallback CUP (RPC por moneda ausente).
   final bool desdeFallbackCup;
@@ -108,6 +112,7 @@ class ProductSalesReportPorMoneda {
     required this.utilidadDisponible,
     this.esElaborado = false,
     this.esServicio = false,
+    this.esPrecioLista = false,
     this.desdeFallbackCup = false,
     this.usaPreciosActuales = false,
   });
@@ -144,6 +149,8 @@ class ProductSalesReportPorMoneda {
       utilidadDisponible: utilidad,
       esElaborado: json['es_elaborado'] == true,
       esServicio: json['es_servicio'] == true,
+      esPrecioLista:
+          json['es_precio_lista'] == true || json['es_precio_lista'] == 1,
       desdeFallbackCup: desdeFallbackCup,
       usaPreciosActuales: usaPreciosActuales,
     );
@@ -1735,18 +1742,120 @@ class SalesService {
       }
 
       if (idOperacionDesde != null || idOperacionHasta != null) {
-        return orders.where((order) {
+        final filtradas = orders.where((order) {
           final id = order.idOperacion;
           if (idOperacionDesde != null && id < idOperacionDesde) return false;
           if (idOperacionHasta != null && id > idOperacionHasta) return false;
           return true;
         }).toList();
+        await _enrichVendorOrderItemsProductoV1(filtradas);
+        return filtradas;
       }
 
+      await _enrichVendorOrderItemsProductoV1(orders);
       return orders;
     } catch (e) {
       print('Error in getVendorOrders: $e');
       return [];
+    }
+  }
+
+  /// Completa `detalles.items` con moneda/medio/importes nativos cuando
+  /// `listar_ordenes` aún no los manda. Sin esto, líneas USD del mismo
+  /// producto se ven iguales (o se filtraban por `precio_unitario` nulo).
+  static Future<void> _enrichVendorOrderItemsProductoV1(
+    List<VendorOrder> orders,
+  ) async {
+    if (orders.isEmpty) return;
+
+    final needsEnrichment = orders.any((order) {
+      final items = order.detalles['items'];
+      if (items is! List || items.isEmpty) return false;
+      return items.any((item) {
+        if (item is! Map) return false;
+        final moneda = item['moneda_venta']?.toString().trim() ?? '';
+        return moneda.isEmpty;
+      });
+    });
+    if (!needsEnrichment) return;
+
+    final ids = orders.map((o) => o.idOperacion).toList();
+    try {
+      final rows = await _supabase
+          .from('app_dat_extraccion_productos')
+          .select(
+            'id, id_operacion, moneda_venta, id_medio_pago_seleccionado, '
+            'precio_unitario_nativo, importe_neto_nativo, tasa_cambio_cup, '
+            'version_monetaria, id_linea_cliente',
+          )
+          .inFilter('id_operacion', ids);
+
+      if (rows.isEmpty) return;
+
+      final medioIds = <int>{};
+      for (final row in rows) {
+        final idMedio = row['id_medio_pago_seleccionado'];
+        if (idMedio is num) medioIds.add(idMedio.toInt());
+      }
+
+      final mediosPorId = <int, String>{};
+      if (medioIds.isNotEmpty) {
+        final medios = await _supabase
+            .from('app_nom_medio_pago')
+            .select('id, denominacion')
+            .inFilter('id', medioIds.toList());
+        for (final m in medios) {
+          final id = m['id'];
+          if (id is num) {
+            mediosPorId[id.toInt()] = m['denominacion']?.toString() ?? '';
+          }
+        }
+      }
+
+      final porOperacion = <int, Map<int, Map<String, dynamic>>>{};
+      for (final row in rows) {
+        final idOp = (row['id_operacion'] as num?)?.toInt();
+        final idExt = (row['id'] as num?)?.toInt();
+        if (idOp == null || idExt == null) continue;
+        porOperacion.putIfAbsent(idOp, () => {})[idExt] =
+            Map<String, dynamic>.from(row);
+      }
+
+      for (final order in orders) {
+        final items = order.detalles['items'];
+        if (items is! List) continue;
+        final porExt = porOperacion[order.idOperacion];
+        if (porExt == null || porExt.isEmpty) continue;
+
+        for (final item in items) {
+          if (item is! Map) continue;
+          final idExt = (item['id_extraccion'] as num?)?.toInt();
+          if (idExt == null) continue;
+          final extra = porExt[idExt];
+          if (extra == null) continue;
+
+          item['moneda_venta'] ??= extra['moneda_venta'];
+          item['id_medio_pago_seleccionado'] ??=
+              extra['id_medio_pago_seleccionado'];
+          item['precio_unitario_nativo'] ??= extra['precio_unitario_nativo'];
+          item['importe_neto_nativo'] ??= extra['importe_neto_nativo'];
+          item['tasa_cambio_cup'] ??= extra['tasa_cambio_cup'];
+          item['version_monetaria'] ??= extra['version_monetaria'];
+          item['id_linea_cliente'] ??= extra['id_linea_cliente'];
+
+          final idMedio = (extra['id_medio_pago_seleccionado'] as num?)?.toInt();
+          if (idMedio != null &&
+              (item['medio_pago_seleccionado'] == null ||
+                  '${item['medio_pago_seleccionado']}'.isEmpty)) {
+            final nombre = mediosPorId[idMedio];
+            if (nombre != null && nombre.isNotEmpty) {
+              item['medio_pago_seleccionado'] = nombre;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      print('No se pudieron enriquecer ítems producto-v1: $e');
     }
   }
 

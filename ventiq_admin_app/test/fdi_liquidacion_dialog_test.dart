@@ -236,8 +236,11 @@ void main() {
     expect(find.text('A fondo de caja'), findsNothing);
     expect(find.text('Ya liquidado en este período'), findsOneWidget);
     expect(find.text('01/11/2026 – 03/11/2026 · 1 orden'), findsOneWidget);
-    expect(find.text('80.00 CUP'), findsOneWidget);
-    expect(find.textContaining('Vendido 12.00'), findsOneWidget);
+    // Por moneda desde arriba: sin total CUP cruzado del encabezado.
+    expect(find.text('80.00 CUP'), findsNothing);
+    expect(find.text('12.00 USD'), findsOneWidget);
+    expect(find.text('7.00 USD'), findsOneWidget);
+    expect(find.text('5.00 USD'), findsOneWidget);
     expect(find.textContaining('777'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -260,11 +263,31 @@ void main() {
     expect(enviado?['p_repartir_igual'], true);
     expect(enviado?['p_tasa_validacion'], isNull);
     expect(find.text('Tasa a CUP'), findsNothing);
-    final detalle = enviado?['p_detalle'] as List?;
+    final detalle = enviado?['p_detalle'] as Map?;
     expect(detalle, isNotNull);
-    expect(detalle!.single['moneda'], 'CUP');
-    expect(detalle.single['monto_ganancia_retirada'], 100.0);
-    expect(detalle.single['monto_inversion'], 100.0);
+    final pagos = detalle!['pagos'] as List;
+    expect(pagos.single['moneda'], 'CUP');
+    expect(pagos.single['monto_ganancia_retirada'], 100.0);
+    expect(pagos.single['monto_inversion'], 100.0);
+    // Inversión y ganancia van a la cuenta de cada inversor, no a una sola.
+    final depCap = detalle['destinos_capital'] as List;
+    var sumaInv = 0.0;
+    final cuentasInv = <int>{};
+    for (final d in depCap) {
+      final depositos = (d as Map)['depositos'] as List?;
+      expect(depositos, isNotNull);
+      sumaInv += (depositos!.single as Map)['monto'] as num;
+      cuentasInv.add(depositos.single['id_cuenta'] as int);
+    }
+    expect(sumaInv, closeTo(100, 0.01));
+    expect(cuentasInv, {1, 2, 3});
+    final depGan = detalle['destinos_ganancia'] as List;
+    expect(depGan.length, 3);
+    // Ganancia queda pendiente de pago; no se abona al saldo del fondo.
+    expect(
+      depGan.every((d) => (d as Map)['destino'] == 'efectivo'),
+      isTrue,
+    );
     expect(find.text('Crear liquidación'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -287,10 +310,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
     await tester.pumpAndSettle();
-    final detalle = enviado?['p_detalle'] as List?;
+    final detalle = enviado?['p_detalle'] as Map?;
     expect(detalle, isNotNull);
-    expect(detalle!.single['monto_inversion'], 40.0);
-    expect(detalle.single['monto_ganancia_retirada'], 100.0);
+    final pagos = detalle!['pagos'] as List;
+    expect(pagos.single['monto_inversion'], 40.0);
+    expect(pagos.single['monto_ganancia_retirada'], 100.0);
+    final depCap = detalle['destinos_capital'] as List;
+    var sumaInv = 0.0;
+    for (final d in depCap) {
+      final depositos = (d as Map)['depositos'] as List?;
+      if (depositos == null) continue;
+      for (final linea in depositos) {
+        sumaInv += (linea as Map)['monto'] as num;
+      }
+    }
+    expect(sumaInv, closeTo(40, 0.01));
     expect(tester.takeException(), isNull);
   });
 
@@ -337,6 +371,15 @@ void main() {
     }
     expect(suma, closeTo(70, 0.001));
     expect(cuentas, {1, 2, 3});
+    // La inversión también se reparte por cuenta de cada inversor.
+    final cap = detalle['destinos_capital'] as List;
+    var sumaInv = 0.0;
+    for (final d in cap) {
+      final depositos = (d as Map)['depositos'] as List?;
+      expect(depositos, isNotNull);
+      sumaInv += (depositos!.single as Map)['monto'] as num;
+    }
+    expect(sumaInv, closeTo(100, 0.01));
     expect(tester.takeException(), isNull);
   });
 
@@ -380,7 +423,7 @@ void main() {
     ];
     await abrir(tester, totales: totalesCup);
     expect(find.text('Paso 1 de 3 · Hacia dónde va cada concepto'), findsOneWidget);
-    expect(find.text('Cuánto puso cada inversor'), findsOneWidget);
+    expect(find.text('Capital atribuido por inversor'), findsOneWidget);
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('40%'), findsOneWidget);
     expect(find.text('60.00 USD'), findsOneWidget);
@@ -442,35 +485,123 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('reparte la inversión del período según lo que aportó cada uno', (
-    tester,
-  ) async {
-    aportes = [
-      {
-        'id_inversor': 1,
-        'moneda': 'USD',
-        'monto': 60,
-        'monto_eq_total': 60,
-        'estado': 'aportado',
-      },
-      {
-        'id_inversor': 2,
-        'moneda': 'USD',
-        'monto': 40,
-        'monto_eq_total': 40,
-        'estado': 'aportado',
-      },
-    ];
-    await abrir(tester, totales: totalesCup);
-    expect(find.text('Inversor 1'), findsWidgets);
-    expect(find.text('Inversor 2'), findsWidgets);
-    expect(find.text('60%'), findsOneWidget);
-    expect(find.text('40%'), findsOneWidget);
-    expect(find.text('60.00 CUP'), findsOneWidget);
-    expect(find.text('Extraer inversión'), findsWidgets);
-    expect(find.text('A cuenta del fondo'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'en el paso 1 muestra % e importes por inversor según aportes',
+    (tester) async {
+      aportes = [
+        {
+          'id_inversor': 1,
+          'moneda': 'USD',
+          'monto': 60,
+          'monto_eq_total': 60,
+          'estado': 'aportado',
+        },
+        {
+          'id_inversor': 2,
+          'moneda': 'USD',
+          'monto': 40,
+          'monto_eq_total': 40,
+          'estado': 'aportado',
+        },
+      ];
+      await abrir(tester, totales: totalesCup);
+      expect(find.text('Inversor 1'), findsWidgets);
+      expect(find.text('Inversor 2'), findsWidgets);
+      expect(find.text('60%'), findsWidgets);
+      expect(find.text('40%'), findsWidgets);
+      expect(find.text('60.00 CUP'), findsWidgets);
+      expect(find.text('Extraer inversión'), findsWidgets);
+      expect(find.text('Va a salir para cada uno'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'en el paso 1 el % de aportes es el mismo en CUP y USD',
+    (tester) async {
+      aportes = [
+        {
+          'id_inversor': 1,
+          'moneda': 'CUP',
+          'monto': 4390,
+          'monto_eq_total': 4390,
+          'estado': 'aportado',
+        },
+        {
+          'id_inversor': 2,
+          'moneda': 'CUP',
+          'monto': 2867,
+          'monto_eq_total': 2867,
+          'estado': 'aportado',
+        },
+        {
+          'id_inversor': 3,
+          'moneda': 'CUP',
+          'monto': 2743,
+          'monto_eq_total': 2743,
+          'estado': 'aportado',
+        },
+      ];
+      await abrir(
+        tester,
+        totales: const [
+          TotalesPorMonedaProducto(
+            moneda: 'CUP',
+            ingresos: 25925,
+            costo: 20570,
+            ganancia: 5355,
+            cantidadBase: 1,
+            utilidadCompleta: true,
+          ),
+          TotalesPorMonedaProducto(
+            moneda: 'USD',
+            ingresos: 27.5,
+            costo: 22,
+            ganancia: 5.5,
+            cantidadBase: 1,
+            utilidadCompleta: true,
+          ),
+        ],
+      );
+      // Mismo % en ambas tarjetas (2 cards × 1 vez cada % en filas + resumen).
+      expect(find.text('43.90%'), findsWidgets);
+      expect(find.text('28.67%'), findsWidgets);
+      expect(find.text('27.43%'), findsWidgets);
+      expect(find.text('43.91%'), findsNothing);
+      expect(find.text('Inversor 1'), findsWidgets);
+      expect(find.text('Extraer inversión'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'con capital FIFO el paso 1 muestra Extraer inversión por inversor',
+    (tester) async {
+      capitalPreview = [
+        {
+          'id_inversor': 1,
+          'nombre': 'Inversor 1',
+          'moneda': 'CUP',
+          'monto': 60,
+        },
+        {
+          'id_inversor': 2,
+          'nombre': 'Inversor 2',
+          'moneda': 'CUP',
+          'monto': 40,
+        },
+      ];
+      await abrir(tester, totales: totalesCup);
+      expect(find.text('Extraer inversión'), findsWidgets);
+      expect(find.text('60%'), findsWidgets);
+      expect(find.text('40%'), findsWidgets);
+      expect(find.text('60.00 CUP'), findsWidgets);
+      expect(find.text('Va a salir para cada uno'), findsOneWidget);
+      expect(find.text('Inversor 1'), findsWidgets);
+      expect(find.text('Inversor 2'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('informa cuando no quedan órdenes por liquidar', (tester) async {
     ordenes = 0;
@@ -481,7 +612,8 @@ void main() {
     );
     expect(find.text('Ya liquidado en este período'), findsOneWidget);
     expect(find.text('01/11/2026 – 03/11/2026 · 1 orden'), findsOneWidget);
-    expect(find.text('Venta liquidada'), findsOneWidget);
+    expect(find.text('Vendido'), findsWidgets);
+    expect(find.text('Ganancia'), findsWidgets);
     expect(find.text('A cuenta del fondo'), findsNothing);
     expect(find.text('A liquidación directa'), findsNothing);
     expect(find.textContaining('777'), findsNothing);

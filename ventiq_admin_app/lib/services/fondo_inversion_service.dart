@@ -250,6 +250,89 @@ class FondoInversionService {
         .toList();
   }
 
+  /// Observaciones de movimientos que acreditan retorno de inversión
+  /// (no ganancia) en la cuenta de cada inversor.
+  static const _obsInversionLiquidacion = [
+    'Inversión de liquidación al fondo del inversor',
+    'Devolución de capital de la liquidación general',
+  ];
+
+  /// Capital devuelto y ganancia repartida de una liquidación, por inversor.
+  ///
+  /// La ganancia sale de `fdi_dat_inversor_reparto`. La inversión, en el flujo
+  /// actual, se acredita como movimientos a la cuenta de cada inversor
+  /// (`destinos_capital.depositos`); `fdi_dat_inversor_devolucion` solo aplica
+  /// cuando hubo devolución FIFO explícita.
+  Future<({
+    List<Map<String, dynamic>> capital,
+    List<Map<String, dynamic>> ganancia,
+  })> distribucionLiquidacion({
+    required int idTienda,
+    required int idLiquidacion,
+    DateTime? desde,
+    DateTime? hasta,
+  }) async {
+    final results = await Future.wait([
+      historialInversores(idTienda, desde: desde, hasta: hasta),
+      _supabase
+          .from('fdi_dat_inversor_devolucion')
+          .select(
+            'id_inversor, nombre_snapshot, moneda, monto, destino, '
+            'id_cuenta, id_medio_pago',
+          )
+          .eq('id_tienda', idTienda)
+          .eq('id_liquidacion', idLiquidacion),
+      _supabase
+          .from('fdi_dat_movimiento')
+          .select('id_cuenta, moneda, monto, observacion')
+          .eq('id_liquidacion', idLiquidacion)
+          .inFilter('observacion', _obsInversionLiquidacion),
+      listCuentas(idTienda),
+      listInversores(idTienda),
+    ]);
+    final ganancia = (results[0] as List<Map<String, dynamic>>)
+        .where((r) => (r['id_liquidacion'] as num?)?.toInt() == idLiquidacion)
+        .toList();
+    final devoluciones = ((results[1] as List?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    if (devoluciones.isNotEmpty) {
+      return (capital: devoluciones, ganancia: ganancia);
+    }
+
+    final cuentas = results[3] as List<FdiCuenta>;
+    final inversores = results[4] as List<Map<String, dynamic>>;
+    final nombreDe = <int, String>{
+      for (final i in inversores)
+        if ((i['id'] as num?) != null)
+          (i['id'] as num).toInt(): i['nombre']?.toString() ?? 'Inversor',
+    };
+    final inversorDeCuenta = <int, int>{
+      for (final c in cuentas)
+        if (c.idInversor != null) c.id: c.idInversor!,
+    };
+
+    final capital = <Map<String, dynamic>>[];
+    for (final raw in (results[2] as List?) ?? const []) {
+      final m = Map<String, dynamic>.from(raw as Map);
+      final idCuenta = (m['id_cuenta'] as num?)?.toInt();
+      final idInversor = idCuenta == null ? null : inversorDeCuenta[idCuenta];
+      if (idInversor == null) continue;
+      final moneda = m['moneda']?.toString() ?? '';
+      final monto = (m['monto'] as num?)?.toDouble() ?? 0;
+      if (moneda.isEmpty || monto == 0) continue;
+      capital.add({
+        'id_inversor': idInversor,
+        'nombre_snapshot': nombreDe[idInversor] ?? 'Inversor',
+        'moneda': moneda,
+        'monto': monto,
+        'id_cuenta': idCuenta,
+        'destino': 'cuenta',
+      });
+    }
+    return (capital: capital, ganancia: ganancia);
+  }
+
   Future<void> pagarInversor(int idReparto, String referencia) async {
     await _supabase.rpc(
       'fn_fdi_pagar_inversor',

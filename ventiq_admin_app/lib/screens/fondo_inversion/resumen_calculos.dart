@@ -85,10 +85,20 @@ List<CifraMoneda> reservadoFondo(Map<String, dynamic>? caja) {
 List<CifraMoneda> ejecutadoPeriodo(Map<String, dynamic>? caja) =>
     _totales(caja?['totales_por_moneda'], 'ejecutado_periodo');
 
-/// Cuántas cuentas/medios forman el saldo (filas de `claves[]`).
+/// Cuántas cuentas distintas tienen saldo (no filas medio×moneda).
+///
+/// Antes se contaban las filas de `claves[]` (CUP + USD de la misma cuenta
+/// salían como «2 cuentas»). El KPI debe hablar de cuentas reales.
 int cuentasFondo(Map<String, dynamic>? caja) {
   final claves = caja?['claves'];
-  return claves is List ? claves.length : 0;
+  if (claves is! List) return 0;
+  final ids = <int>{};
+  for (final fila in claves) {
+    if (fila is! Map) continue;
+    final id = fila['id_cuenta'];
+    if (id is num) ids.add(id.toInt());
+  }
+  return ids.length;
 }
 
 /// Movimientos registrados dentro de la ventana del servidor.
@@ -147,26 +157,46 @@ ConteoFacturas conteoFacturas(FacturasVista? vista) {
   );
 }
 
-/// Ganancia liquidada del período.
+/// Ganancia liquidada del período, una cifra por moneda.
 ///
-/// La liquidación general se reporta en CUP (`fdi_liquidacion_dialog.dart`
-/// rotula `ganancia_reporte` como CUP); el resumen mantiene esa convención y
-/// nunca la suma con importes de otra moneda.
+/// Sale del detalle (`monto_ganancia_retirada` por moneda). No se usa
+/// `ganancia_reporte` (equivalente CUP del encabezado) salvo como respaldo
+/// cuando una liquidación vieja no trae detalle.
 class GananciaPeriodo {
-  final double cup;
+  final List<CifraMoneda> porMoneda;
   final int liquidaciones;
 
-  const GananciaPeriodo({this.cup = 0, this.liquidaciones = 0});
+  const GananciaPeriodo({
+    this.porMoneda = const [],
+    this.liquidaciones = 0,
+  });
 
-  bool get vacio => liquidaciones == 0;
+  bool get vacio => liquidaciones == 0 || porMoneda.isEmpty;
 }
 
 GananciaPeriodo gananciaPeriodo(List<FdiLiquidacion> liquidaciones) {
-  var total = 0.0;
+  final porMoneda = <String, double>{};
   for (final l in liquidaciones) {
-    total += l.gananciaReporte;
+    var conDetalle = false;
+    for (final d in l.detalle) {
+      final monto = _num(d['monto_ganancia_retirada']);
+      if (monto == null || monto == 0) continue;
+      conDetalle = true;
+      final moneda = monedaNormalizada(d['moneda']?.toString());
+      porMoneda[moneda] = (porMoneda[moneda] ?? 0) + monto;
+    }
+    // Legado: sin filas de detalle, el encabezado solo trae el total CUP.
+    if (!conDetalle && l.gananciaReporte != 0) {
+      porMoneda['CUP'] = (porMoneda['CUP'] ?? 0) + l.gananciaReporte;
+    }
   }
-  return GananciaPeriodo(cup: total, liquidaciones: liquidaciones.length);
+  final cifras = [
+    for (final e in porMoneda.entries) CifraMoneda(e.key, e.value),
+  ]..sort((a, b) => a.moneda.compareTo(b.moneda));
+  return GananciaPeriodo(
+    porMoneda: cifras,
+    liquidaciones: liquidaciones.length,
+  );
 }
 
 /// Las [n] compras abiertas con más días sin movimiento, de mayor a menor.
@@ -227,7 +257,7 @@ List<EstadoCompras> estadosCompras(Map<String, dynamic>? compras) {
 // Fase 2 — series de los gráficos
 // ===========================================================================
 
-/// Una porción de la dona de saldos: `Principal · Efectivo` → 363.12.
+/// Una porción de la dona: `Yoelvis · Principal · Efectivo` → 363.12.
 class PorcionFondo {
   final String etiqueta;
   final String moneda;
@@ -259,6 +289,9 @@ List<CifraMoneda> saldoPorMoneda(Map<String, dynamic>? caja) {
 }
 
 /// Porciones de la dona para la moneda [moneda], sólo con saldo distinto de 0.
+///
+/// La etiqueta prioriza el inversor (`inversor` / `concepto`); sin él se cae a
+/// la cuenta. Así tres «Principal» dejan de verse iguales.
 List<PorcionFondo> porcionesFondo(
   Map<String, dynamic>? caja, {
   required String moneda,
@@ -271,13 +304,23 @@ List<PorcionFondo> porcionesFondo(
     if (monedaNormalizada(fila['moneda']?.toString()) != moneda) continue;
     final saldo = _num(fila['saldo']) ?? 0;
     if (saldo == 0) continue;
+    final inversor = (fila['inversor'] ?? fila['concepto'] ?? '')
+        .toString()
+        .trim();
     final cuenta = (fila['cuenta'] ?? '').toString().trim();
     final medio = (fila['medio_pago'] ?? '').toString().trim();
     final etiqueta = [
-      cuenta.isEmpty ? kSinDato : cuenta,
+      if (inversor.isNotEmpty) inversor,
+      if (cuenta.isNotEmpty && cuenta != inversor) cuenta,
       if (medio.isNotEmpty) medio,
-    ].join(' · ');
-    out.add(PorcionFondo(etiqueta: etiqueta, moneda: moneda, valor: saldo));
+    ];
+    out.add(
+      PorcionFondo(
+        etiqueta: etiqueta.isEmpty ? kSinDato : etiqueta.join(' · '),
+        moneda: moneda,
+        valor: saldo,
+      ),
+    );
   }
   out.sort((a, b) => b.valor.compareTo(a.valor));
   return out;

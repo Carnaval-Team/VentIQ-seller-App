@@ -58,6 +58,10 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
   int? _idTienda;
   int _paso = 0;
 
+  /// Totales venta/costo/ganancia por moneda. Desde Proveedores llegan en el
+  /// widget; desde el Fondo se cargan con el mismo reporte producto×moneda.
+  List<TotalesPorMonedaProducto> _totalesPorMoneda = [];
+
   FdiVentasPeriodo? _ventas;
   List<FdiCuenta> _cuentas = [];
   List<Map<String, dynamic>> _inversores = [];
@@ -82,7 +86,8 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
   final Set<String> _fondoMarcados = {};
   final Map<String, _ParteFondo> _fondoPartes = {};
   final Map<String, double> _fondoTotal = {};
-  late final String _idemKey;
+  /// Se renueva al cambiar el rango: no puede ser `final`.
+  late String _idemKey;
   static const _modo = 'creacion';
 
   bool get _participacionValida =>
@@ -100,9 +105,9 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       _totalesUi.every((t) => _repartos[t.moneda]?.esValido ?? false);
 
   List<FdiTotalMoneda> get _totalesUi {
-    if (widget.totalesPorMoneda.isNotEmpty) {
+    if (_totalesPorMoneda.isNotEmpty) {
       return [
-        for (final t in widget.totalesPorMoneda)
+        for (final t in _totalesPorMoneda)
           FdiTotalMoneda(
             moneda: t.moneda,
             venta: t.ingresos,
@@ -112,6 +117,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
           ),
       ];
     }
+    // Respaldo si el reporte producto×moneda falló: solo el agregado CUP FDI.
     final v = _ventas;
     if (v == null) return const [];
     return [
@@ -131,8 +137,29 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     final fin = DateTime(hoy.year, hoy.month, hoy.day);
     _desde = widget.desde ?? fin.subtract(const Duration(days: 6));
     _hasta = widget.hasta ?? fin;
+    _totalesPorMoneda = List.of(widget.totalesPorMoneda);
     _idemKey = _service.newIdempotencyKey();
     _load();
+  }
+
+  /// Misma fuente que Ventas → Proveedores: producto×moneda del período.
+  Future<void> _asegurarTotalesPorMoneda() async {
+    // Ruta Proveedores: totales ya vienen del filtro; no recalcular.
+    if (widget.totalesPorMoneda.isNotEmpty && !widget.mostrarSelectorFechas) {
+      _totalesPorMoneda = widget.totalesPorMoneda;
+      return;
+    }
+    try {
+      final filas = await SalesService.getProductSalesReportPorMoneda(
+        fechaDesde: _desde,
+        fechaHasta: _hasta,
+        filtroFecha: _modo,
+      );
+      _totalesPorMoneda = agregarTotalesPorMoneda(filas);
+    } catch (_) {
+      // Sin este reporte se mantiene el respaldo CUP de `_ventas`.
+      _totalesPorMoneda = const [];
+    }
   }
 
   Future<void> _cambiarRango() async {
@@ -166,6 +193,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       _cuentaCapital.clear();
       _destinoGanancia.clear();
       _saldarPendiente.clear();
+      _totalesPorMoneda = const [];
       _idemKey = _service.newIdempotencyKey();
     });
     await _load();
@@ -188,21 +216,58 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     super.dispose();
   }
 
+  /// Tope real de la liquidación FDI: Σ pagos elegibles de esa moneda.
+  /// El reporte de productos puede traer costo+ganancia mayores que lo cobrado.
+  double _vendidoMedios(String moneda) {
+    final medios = _ventas?.medios ?? const <FdiVentaMedioMoneda>[];
+    return medios
+        .where((m) => m.moneda == moneda)
+        .fold<double>(0, (s, m) => s + m.montoVendido);
+  }
+
+  (double inversion, double ganancia) _caparAVendido(
+    String moneda, {
+    required double inversion,
+    required double ganancia,
+  }) {
+    final tope = _vendidoMedios(moneda);
+    if (tope <= 0) return (0, 0);
+    var gan = ganancia;
+    var inv = inversion;
+    if (gan > tope) {
+      gan = tope;
+      inv = 0;
+    } else if (inv + gan > tope) {
+      inv = tope - gan;
+    }
+    return (
+      double.parse(inv.toStringAsFixed(2)),
+      double.parse(gan.toStringAsFixed(2)),
+    );
+  }
+
   void _inicializarRepartos() {
     for (final t in _totalesUi) {
+      final rawInv = t.utilidadCompleta ? t.inversion : 0.0;
+      final rawGan = t.utilidadCompleta ? t.ganancia : 0.0;
+      final capped = _caparAVendido(
+        t.moneda,
+        inversion: rawInv,
+        ganancia: rawGan,
+      );
       final existente = _repartos[t.moneda];
       if (existente != null) {
         existente.actualizarTotales(
-          inversion: t.utilidadCompleta ? t.inversion : 0,
-          ganancia: t.utilidadCompleta ? t.ganancia : 0,
+          inversion: capped.$1,
+          ganancia: capped.$2,
         );
         continue;
       }
       // Default: todo a liquidación (comportamiento previo).
       _repartos[t.moneda] = _RepartoMoneda(
         moneda: t.moneda,
-        inversionTotal: t.utilidadCompleta ? t.inversion : 0,
-        gananciaTotal: t.utilidadCompleta ? t.ganancia : 0,
+        inversionTotal: capped.$1,
+        gananciaTotal: capped.$2,
       );
     }
   }
@@ -264,12 +329,23 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       // inversor y no se suma al depósito de una sola cuenta.
       final ganancias = _repartirEntreMedios(r.gananciaALiquidacion, medios);
       // Sin capital por inversor, la inversión a cuenta sigue al depósito
-      // de la cuenta de envío. Con capital, cada quien recibe su parte.
+      // de la cuenta de envío. Con capital, cada quien recibe su parte
+      // vía destinos_capital (no va en monto_inversion del pago).
       final depositar = _capital.isEmpty ? r.inversionACuenta : 0.0;
       final depositos = _repartirEntreMedios(depositar, medios);
       for (var i = 0; i < medios.length; i++) {
-        medios[i].montoGananciaRetirada = ganancias[i];
-        medios[i].montoInversionDepositar = depositos[i];
+        final m = medios[i];
+        // La RPC exige inversión + ganancia ≤ vendido del medio/moneda.
+        final ganancia = double.parse(
+          ganancias[i].clamp(0.0, m.montoVendido).toStringAsFixed(2),
+        );
+        final topeInv = double.parse(
+          (m.montoVendido - ganancia).clamp(0.0, m.montoVendido).toStringAsFixed(2),
+        );
+        m.montoGananciaRetirada = ganancia;
+        m.montoInversionDepositar = double.parse(
+          depositos[i].clamp(0.0, topeInv).toStringAsFixed(2),
+        );
       }
     }
   }
@@ -287,6 +363,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         ),
         _service.listCuentas(idTienda, soloActivas: true),
         _service.listInversores(idTienda),
+        _asegurarTotalesPorMoneda(),
       ]);
       if (!mounted) return;
       final ventas = results[0] as FdiVentasPeriodo;
@@ -301,8 +378,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         _aplicarRepartosAMedios();
         _prefijarCuentas();
       });
-      // Capital, aportes y lo ya liquidado también se piden al abrir.
-      // El diálogo sigue en carga hasta que las tres respondan.
+      // Capital, aportes (para el desglose del paso 1) y lo ya liquidado.
       await Future.wait([
         _cargarCapital(idTienda),
         _cargarAportes(idTienda),
@@ -327,6 +403,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         hasta: _hasta,
         modo: _modo,
       );
+      await _asegurarTotalesPorMoneda();
       if (!mounted) return;
       setState(() {
         _ventas = ventas;
@@ -375,14 +452,17 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         }
         for (final fila in pendiente) {
           final id = (fila['id_inversor'] as num).toInt();
-          _destinoGanancia.putIfAbsent(id, () => 'efectivo');
           _saldarPendiente.putIfAbsent(id, () => false);
           _cuentaCapital.putIfAbsent(id, () {
-            final propias = _cuentas.where((c) => c.idInversor == id);
+            final propias = _cuentas.where((c) => c.idInversor == id && c.activo);
             return propias.isEmpty ? null : propias.first.id;
           });
+          _destinoGanancia.putIfAbsent(id, () => 'efectivo');
         }
         _prefijarCuentas();
+        // Los repartos se aplicaron antes de conocer el capital: sin esto
+        // monto_inversion sigue lleno y choca con la ganancia en el servidor.
+        _aplicarRepartosAMedios();
       });
     } catch (_) {
       // El preview es nuevo: si la tienda aún no lo tiene, la liquidación sigue.
@@ -395,7 +475,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       if (!mounted) return;
       setState(() => _aportes = aportes);
     } catch (_) {
-      // Sin aportes, el primer paso sigue con el monto por moneda.
+      // Sin aportes, el paso 1 sigue con el monto por moneda.
     }
   }
 
@@ -503,11 +583,20 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     return out;
   }
 
-  /// Si el período no trae capital por venta, el monto de inversión de cada
-  /// moneda se reparte con lo que cada inversor puso al inicio.
-  List<_TramoInversion> _tramosAporte() {
-    if (_capital.isNotEmpty || _aportes.isEmpty) return const [];
-    final pesos = <int, double>{};
+  String _nombreInversor(int id) {
+    for (final inv in _inversores) {
+      if ((inv['id'] as num?)?.toInt() == id) {
+        return inv['nombre']?.toString() ?? 'Inversor';
+      }
+    }
+    return 'Inversor';
+  }
+
+  /// Pesos de participación para el % del paso 1 (igual en CUP y USD).
+  /// Prioriza aportes en equivalente; si no hay, el capital de la moneda con
+  /// más volumen. El combustible fino sigue liquidándose por isotanque.
+  Map<int, double> _pesosParticipacionPaso1() {
+    final desdeAportes = <int, double>{};
     for (final aporte in _aportes) {
       final id = (aporte['id_inversor'] as num?)?.toInt();
       if (id == null) continue;
@@ -515,8 +604,46 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
           (aporte['monto'] as num?)?.toDouble() ??
           0;
       if (peso <= 0) continue;
-      pesos[id] = (pesos[id] ?? 0) + peso;
+      desdeAportes[id] = (desdeAportes[id] ?? 0) + peso;
     }
+    if (desdeAportes.isNotEmpty) return desdeAportes;
+
+    final porMoneda = <String, Map<int, double>>{};
+    for (final fila in _capital) {
+      final id = (fila['id_inversor'] as num?)?.toInt();
+      if (id == null) continue;
+      final moneda = (fila['moneda'] ?? 'CUP').toString();
+      final monto = (fila['monto'] as num?)?.toDouble() ?? 0;
+      if (monto <= 0) continue;
+      final grupo = porMoneda.putIfAbsent(moneda, () => <int, double>{});
+      grupo[id] = (grupo[id] ?? 0) + monto;
+    }
+    if (porMoneda.isEmpty) return const {};
+    String? mejor;
+    var mejorTot = -1.0;
+    for (final entry in porMoneda.entries) {
+      final tot = entry.value.values.fold<double>(0, (s, v) => s + v);
+      if (tot > mejorTot) {
+        mejorTot = tot;
+        mejor = entry.key;
+      }
+    }
+    return Map<int, double>.from(porMoneda[mejor]!);
+  }
+
+  String _pctParticipacion(int idInversor) {
+    final pesos = _pesosParticipacionPaso1();
+    final total = pesos.values.fold<double>(0, (s, v) => s + v);
+    if (total > 0) return _pct(pesos[idInversor] ?? 0, total);
+    return '0%';
+  }
+
+  /// Si el período no trae capital FIFO, el monto de inversión de cada moneda
+  /// se reparte en el paso 1 según lo que cada inversor aportó (misma base
+  /// de % en CUP y USD).
+  List<_TramoInversion> _tramosAporte() {
+    if (_capital.isNotEmpty || _aportes.isEmpty) return const [];
+    final pesos = _pesosParticipacionPaso1();
     final ids = pesos.keys.toList()..sort();
     final totalPeso = pesos.values.fold<double>(0, (s, v) => s + v);
     if (ids.isEmpty || totalPeso <= 0) return const [];
@@ -542,15 +669,6 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       }
     }
     return out;
-  }
-
-  String _nombreInversor(int id) {
-    for (final inv in _inversores) {
-      if ((inv['id'] as num?)?.toInt() == id) {
-        return inv['nombre']?.toString() ?? 'Inversor';
-      }
-    }
-    return 'Inversor';
   }
 
   List<_TramoInversion> _tramosVisibles() {
@@ -672,17 +790,21 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     for (final inv in _inversores) {
       final id = (inv['id'] as num?)?.toInt();
       if (id == null) continue;
-      _destinoCapital.putIfAbsent(id, () => 'efectivo');
+      final propias = _cuentas.where((c) => c.idInversor == id && c.activo);
+      _cuentaCapital.putIfAbsent(
+        id,
+        () => propias.isEmpty ? null : propias.first.id,
+      );
+      // Inversión al fondo → cuenta del inversor. Ganancia → pendiente de pago
+      // (se abona después en Inversores → Pagos), no al saldo del fondo.
+      final tieneCuenta = (_cuentaCapital[id] != null) || propias.isNotEmpty;
+      _destinoCapital.putIfAbsent(id, () => tieneCuenta ? 'cuenta' : 'efectivo');
       _destinoGanancia.putIfAbsent(id, () => 'efectivo');
-      _cuentaCapital.putIfAbsent(id, () {
-        final propias = _cuentas.where((c) => c.idInversor == id && c.activo);
-        return propias.isEmpty ? null : propias.first.id;
-      });
     }
   }
 
-  /// La firma de la liquidación sigue pidiendo una cuenta. Es la del inversor
-  /// que recibe su parte, no una cuenta única del fondo.
+  /// La RPC sigue exigiendo una cuenta de cabecera; el dinero real va a la
+  /// cuenta de cada inversor vía destinos_capital.depositos / destinos_ganancia.
   int? get _idCuentaEnvio {
     for (final id in _cuentaCapital.values) {
       if (id != null) return id;
@@ -747,7 +869,12 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     } else if (_destinoCapital.values.any((d) => d == 'cuenta')) {
       return true;
     }
-    if (_destinoGanancia.values.any((d) => d == 'cuenta')) return true;
+    for (final inv in _inversores) {
+      final id = (inv['id'] as num?)?.toInt();
+      if (id != null && _destinoGananciaDeInversor(id) == 'cuenta') {
+        return true;
+      }
+    }
     if (_repartos.values.any((r) => r.gananciaAFondo > 0.009)) return true;
     return false;
   }
@@ -790,8 +917,80 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
   bool get _hayGananciaAlFondo =>
       _repartos.values.any((r) => r.gananciaAFondo > 0.009);
 
+  bool get _hayGananciaALiquidacion =>
+      _repartos.values.any((r) => r.gananciaALiquidacion > 0.009);
+
+  bool get _hayInversionACuenta =>
+      _capital.isEmpty &&
+      _repartos.values.any((r) => r.inversionACuenta > 0.009);
+
+  /// Sin capital FIFO ni aportes: reparte inversionACuenta por % de inversores.
+  List<_TramoInversion> _tramosDepositosSinCapital() {
+    final visibles = _tramosVisibles();
+    if (visibles.isNotEmpty) return visibles;
+    final ids = [for (final inv in _inversores) (inv['id'] as num).toInt()];
+    if (ids.isEmpty) return const [];
+    final out = <_TramoInversion>[];
+    for (final entry in _repartos.entries) {
+      final total = double.parse(entry.value.inversionACuenta.toStringAsFixed(2));
+      if (total <= 0.009) continue;
+      final montos = _montosFondoIniciales(ids, total);
+      for (var i = 0; i < ids.length; i++) {
+        if (montos[i] <= 0.009) continue;
+        out.add(
+          _TramoInversion(
+            idInversor: ids[i],
+            nombre: _nombreInversor(ids[i]),
+            moneda: entry.key,
+            monto: montos[i],
+            enOriginal: montos[i],
+            faltante: 0,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  /// Depósitos de inversión por inversor cuando no hay capital FIFO.
+  /// El servidor los acredita en cada cuenta (no en p_id_cuenta_destino).
+  List<Map<String, dynamic>> _depositosInversionDe(int id) {
+    if (_capital.isNotEmpty) return const [];
+    final out = <Map<String, dynamic>>[];
+    for (final entry in _repartos.entries) {
+      final total = double.parse(entry.value.inversionACuenta.toStringAsFixed(2));
+      if (total <= 0.009) continue;
+      final tramos = _tramosDepositosSinCapital()
+          .where((t) => t.moneda == entry.key)
+          .toList();
+      if (tramos.isEmpty) continue;
+      final pesos = [
+        for (final t in tramos)
+          _tramosVisibles().isEmpty ? t.monto : _alFondo(t),
+      ];
+      if (pesos.every((p) => p <= 0.009)) continue;
+      final partes = _repartirProporcional(total, pesos);
+      final idx = tramos.indexWhere((t) => t.idInversor == id);
+      if (idx < 0 || partes[idx] <= 0.009) continue;
+      out.add({
+        'moneda': entry.key,
+        'monto': partes[idx],
+        'id_medio_pago': _medioDe(entry.key),
+        'id_cuenta': _cuentaCapital[id],
+      });
+    }
+    return out;
+  }
+
   Object _detalleEnvio(List<Map<String, dynamic>> pagos) {
-    if (_capital.isEmpty && _pendiente.isEmpty && !_hayGananciaAlFondo) {
+    // Sin destinos el servidor vuelca toda la inversión a una sola cuenta.
+    // Con inversores mandamos el objeto: inversión por cuenta; ganancia
+    // pendiente de pago (efectivo) salvo que elijan dejarla en el fondo.
+    if (_capital.isEmpty &&
+        _pendiente.isEmpty &&
+        !_hayGananciaAlFondo &&
+        !_hayGananciaALiquidacion &&
+        !_hayInversionACuenta) {
       return pagos;
     }
     final medio = _medioReferencia;
@@ -809,10 +1008,12 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     final inversores = <int>{
       for (final fila in _capital) (fila['id_inversor'] as num).toInt(),
       for (final fila in _pendiente) (fila['id_inversor'] as num).toInt(),
+      if (_capital.isEmpty)
+        for (final inv in _inversores) (inv['id'] as num).toInt(),
     };
     final deGanancia = <int>{
       ...inversores,
-      if (_hayGananciaAlFondo)
+      if (_hayGananciaAlFondo || _hayGananciaALiquidacion)
         for (final inv in _inversores) (inv['id'] as num).toInt(),
     };
     return {
@@ -820,8 +1021,15 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       'destinos_capital': [
         for (final id in inversores)
           {
-            ...destino(id, _destinoCapital[id] ?? 'efectivo'),
+            ...destino(
+              id,
+              _capital.isEmpty
+                  ? (_depositosInversionDe(id).isEmpty ? 'efectivo' : 'cuenta')
+                  : (_destinoCapital[id] ?? 'efectivo'),
+            ),
             if (_coberturasDe(id).isNotEmpty) 'coberturas': _coberturasDe(id),
+            if (_depositosInversionDe(id).isNotEmpty)
+              'depositos': _depositosInversionDe(id),
           },
       ],
       'destinos_ganancia': [
@@ -830,11 +1038,16 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     };
   }
 
+  /// La ganancia liquidada queda pendiente de pago salvo que elijan dejarla
+  /// en su cuenta del fondo.
+  String _destinoGananciaDeInversor(int id) =>
+      _destinoGanancia[id] ?? 'efectivo';
+
   Map<String, dynamic> _destinoGananciaDe(
     int id,
     Map<String, dynamic> Function(int, String) destino,
   ) {
-    final base = destino(id, _destinoGanancia[id] ?? 'efectivo');
+    final base = destino(id, _destinoGananciaDeInversor(id));
     final fondo = _lineasFondoDe(id);
     if (fondo.isEmpty) return base;
     return {
@@ -1008,6 +1221,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     if (_formKey.currentState?.validate() != true) return;
 
     _aplicarRepartosAMedios();
+    _prefijarCuentas();
     final hayLiquidacion = ventas.medios.any((m) => m.montoGananciaRetirada > 0);
     if (hayLiquidacion && !_participacionValida) return;
     final fondoError = _errorFondo();
@@ -1017,11 +1231,16 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     }
     final detalle = _detalleEnvio(_seleccion.detalleDe(ventas.medios));
     if (detalle is Map) {
-      final pideCuenta = [
-        ..._destinoCapital.entries,
-        ..._destinoGanancia.entries,
-      ].where((e) => e.value == 'cuenta');
-      if (pideCuenta.any((e) => _cuentaCapital[e.key] == null) ||
+      final idsGanancia = <int>{
+        for (final inv in _inversores) (inv['id'] as num).toInt(),
+      };
+      final pideCuenta = <int>{
+        for (final e in _destinoCapital.entries)
+          if (e.value == 'cuenta') e.key,
+        for (final id in idsGanancia)
+          if (_destinoGananciaDeInversor(id) == 'cuenta') id,
+      };
+      if (pideCuenta.any((id) => _cuentaCapital[id] == null) ||
           (pideCuenta.isNotEmpty && _medioReferencia == null)) {
         setState(
           () => _error =
@@ -1145,6 +1364,9 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     );
   }
 
+  /// Mismo techo que el resumen del Fondo / dashboards del admin.
+  static const double _maxContenido = 1800;
+
   Widget _barraFechas(String periodo) {
     return Material(
       color: AppColors.surface,
@@ -1152,47 +1374,55 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         onTap: _confirming || _loading ? null : _cambiarRango,
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: const BoxDecoration(
             border: Border(bottom: BorderSide(color: AppColors.border)),
           ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.date_range,
-                size: 20,
-                color: AppColors.primary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxContenido),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(
                   children: [
-                    const Text(
-                      'Período a liquidar',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w500,
+                    const Icon(
+                      Icons.date_range,
+                      size: 20,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Período a liquidar',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            periodo,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      periodo,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
-                      ),
+                    TextButton(
+                      onPressed: _confirming || _loading ? null : _cambiarRango,
+                      child: const Text('Cambiar'),
                     ),
                   ],
                 ),
               ),
-              TextButton(
-                onPressed: _confirming || _loading ? null : _cambiarRango,
-                child: const Text('Cambiar'),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1248,14 +1478,23 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       );
     }
 
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: Form(
-          key: _formKey,
-          child: _buildContent(periodo),
-        ),
+    return Form(
+      key: _formKey,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 620;
+          final pad = compact ? 12.0 : 24.0;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(pad, compact ? 12 : 16, pad, 24),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _maxContenido),
+                child: _buildContent(periodo),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1265,107 +1504,181 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       child: Material(
         elevation: 8,
         color: AppColors.surface,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: Row(
-            children: [
-              TextButton(
-                onPressed: _confirming
-                    ? null
-                    : () => Navigator.of(context).pop(false),
-                child: const Text('Cancelar'),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final pad = constraints.maxWidth < 620 ? 12.0 : 24.0;
+            return Padding(
+              padding: EdgeInsets.fromLTRB(pad, 10, pad, 10),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: _confirming
+                        ? null
+                        : () => Navigator.of(context).pop(false),
+                    child: const Text('Cancelar'),
+                  ),
+                  if (_paso > 0) ...[
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: _confirming
+                          ? null
+                          : () => setState(() => _paso -= 1),
+                      child: const Text('Atrás'),
+                    ),
+                  ],
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: _accionPrincipal,
+                    child: _confirming
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(_paso < 2 ? 'Siguiente' : 'Confirmar'),
+                  ),
+                ],
               ),
-              if (_paso > 0) ...[
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed:
-                      _confirming ? null : () => setState(() => _paso -= 1),
-                  child: const Text('Atrás'),
-                ),
-              ],
-              const Spacer(),
-              FilledButton(
-                onPressed: _accionPrincipal,
-                child: _confirming
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text(_paso < 2 ? 'Siguiente' : 'Confirmar'),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _destinoGananciaLiquidacion() {
-    if (_inversores.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _titulo('A dónde va su parte'),
-        Text(
-          'Extracción entrega el dinero ahora. '
-          'Depósito al fondo lo deja en la cuenta de ese inversor.',
-          style: theme.textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 12),
-        for (var i = 0; i < _inversores.length; i++)
-          _filaDestinoGanancia(_inversores[i], i),
-      ],
-    );
-  }
-
-  Widget _filaDestinoGanancia(Map<String, dynamic> inv, int index) {
+  Widget _cardInversorGanancia(Map<String, dynamic> inv, int index) {
     final id = (inv['id'] as num).toInt();
     final nombre = inv['nombre']?.toString() ?? 'Inversor';
-    final destino = _destinoGanancia[id] ?? 'efectivo';
+    final destino = _destinoGananciaDeInversor(id);
     final partes = _porMoneda((m) => _montoInversor(m, index));
-    final montos = partes.entries
-        .where((e) => e.value > 0)
-        .map((e) => '${_fmt.format(e.value)} ${e.key}')
-        .join(' · ');
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(nombre, style: theme.textTheme.titleSmall),
-          if (montos.isNotEmpty)
+    final pct = _repartirIgual
+        ? null
+        : (inv['porcentaje'] as num?)?.toDouble();
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Text(
-              montos,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-                fontWeight: FontWeight.w600,
+              pct == null ? nombre : '$nombre · ${pct.toStringAsFixed(0)}%',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
             ),
-          const SizedBox(height: 8),
-          SegmentedButton<String>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: 'efectivo', label: Text('Extracción')),
-              ButtonSegment(value: 'cuenta', label: Text('Depósito al fondo')),
-            ],
-            selected: {destino},
-            onSelectionChanged: _confirming
-                ? null
-                : (next) => setState(() => _destinoGanancia[id] = next.first),
-          ),
-          if (destino == 'cuenta') ...[
             const SizedBox(height: 8),
-            _selectorCuentaFondo(id, nombre),
+            if (partes.entries.every((e) => e.value <= 0.009))
+              Text(
+                'Sin ganancia en esta liquidación',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              )
+            else
+              for (final e in partes.entries)
+                if (e.value > 0.009)
+                  _importe(
+                    e.key,
+                    _fmt.format(e.value),
+                    destacado: true,
+                    color: AppColors.textPrimary,
+                  ),
+            const SizedBox(height: 12),
+            Text(
+              'Pago de la ganancia',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 6),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: 'efectivo',
+                  label: Text('Pendiente de pago'),
+                ),
+                ButtonSegment(
+                  value: 'cuenta',
+                  label: Text('Dejar en el fondo'),
+                ),
+              ],
+              selected: {destino},
+              onSelectionChanged: _confirming
+                  ? null
+                  : (next) => setState(() {
+                      _destinoGanancia[id] = next.first;
+                      if (next.first == 'cuenta' &&
+                          _cuentaCapital[id] == null) {
+                        final propias = _cuentasDe(id);
+                        if (propias.isNotEmpty) {
+                          _cuentaCapital[id] = propias.first.id;
+                        }
+                      }
+                    }),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              destino == 'efectivo'
+                  ? 'Se controla y abona después en Inversores → Pagos.'
+                  : 'Se acredita ya en su cuenta del fondo (no sale como pago).',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            if (destino == 'cuenta') ...[
+              const SizedBox(height: 8),
+              _selectorCuentaFondo(id, nombre),
+            ],
           ],
-        ],
+        ),
       ),
     );
+  }
+
+  /// En pantallas anchas reparte hijos en columnas; en angostas apila.
+  Widget _rejillaResponsive(
+    List<Widget> hijos, {
+    double minAncho = 360,
+    double gap = 12,
+  }) {
+    if (hijos.isEmpty) return const SizedBox.shrink();
+    if (hijos.length == 1) return hijos.first;
+    return LayoutBuilder(
+      builder: (context, cc) {
+        final cols = math.max(
+          1,
+          math.min(hijos.length, (cc.maxWidth / minAncho).floor()),
+        );
+        if (cols <= 1) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < hijos.length; i++) ...[
+                if (i > 0) SizedBox(height: gap),
+                hijos[i],
+              ],
+            ],
+          );
+        }
+        final ancho = (cc.maxWidth - gap * (cols - 1)) / cols;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final hijo in hijos) SizedBox(width: ancho, child: hijo),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _bloquesMoneda() {
+    final bloques = [for (final t in _totalesUi) _bloqueMoneda(t)];
+    return _rejillaResponsive(bloques, minAncho: 420);
   }
 
   Widget _titulo(String text) => Padding(
@@ -1607,7 +1920,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
             runSpacing: 4,
             children: [
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 220),
+                constraints: const BoxConstraints(maxWidth: 360),
                 child: Text(
                   tramo.nombre,
                   maxLines: 1,
@@ -1616,12 +1929,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
                 ),
               ),
               Text(
-                _pct(
-                  tramo.monto,
-                  tramos
-                      .where((t) => t.moneda == tramo.moneda)
-                      .fold<double>(0, (s, t) => s + t.monto),
-                ),
+                _pctParticipacion(tramo.idInversor),
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -1786,13 +2094,65 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _titulo('Cuánto puso cada inversor'),
+        _titulo('Capital atribuido por inversor'),
         Text(
-          'Cada línea es su parte. Marca Extraer inversión para indicar cuánto saca.',
+          'Solo lo financiado en las compras que cubrieron estas ventas '
+          '(el primer capital que entra es el primero que sale). '
+          'Marca Extraer inversión para indicar cuánto saca.',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
         const SizedBox(height: 8),
         _filasInversion(tramos),
+      ],
+    );
+  }
+
+  /// Resumen del paso 1: cuánto sale para cada inversor en cada moneda.
+  Widget _vaASalirParaCadaUno() {
+    final tramos = _tramosVisibles();
+    if (tramos.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final porInversor = <int, List<_TramoInversion>>{};
+    for (final t in tramos) {
+      porInversor.putIfAbsent(t.idInversor, () => []).add(t);
+    }
+    final ids = porInversor.keys.toList()..sort();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _titulo('Va a salir para cada uno'),
+        Text(
+          'Mismo % en CUP y USD (según aportes o capital del período).',
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 8),
+        for (final id in ids)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  porInversor[id]!.first.nombre,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                for (final t in porInversor[id]!)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '${_pctParticipacion(t.idInversor)} · '
+                      '${_fmt.format(t.monto)} ${t.moneda}'
+                      '${_extraerMarcados.contains('${t.idInversor}|${t.moneda}') ? ' · extrae ${_fmt.format(_montoExtraer(t))}' : ''}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -1821,7 +2181,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
             const SizedBox(height: 8),
             for (final tramo in tramos)
               _importe(
-                '${tramo.nombre} · ${_pct(tramo.monto, _debido(tramo.moneda))}',
+                '${tramo.nombre} · ${_pctParticipacion(tramo.idInversor)}',
                 '${_fmt.format(tramo.monto)} ${tramo.moneda}',
                 destacado: true,
                 color: AppColors.textPrimary,
@@ -1933,7 +2293,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     if (r == null) return const SizedBox.shrink();
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1994,6 +2354,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         'Ningún inversor manda su inversión al fondo. No hay cuenta que elegir.',
       );
     }
+    final filas = [for (final inv in alFondo) _filaCuentaInversor(inv)];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2004,7 +2365,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
-        for (final inv in alFondo) _filaCuentaInversor(inv),
+        _rejillaResponsive(filas, minAncho: 320),
       ],
     );
   }
@@ -2015,48 +2376,45 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     final propias = _cuentasDe(id);
     final elegida = _cuentaCapital[id];
     final valor = propias.any((c) => c.id == elegida) ? elegida : null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(nombre, style: Theme.of(context).textTheme.titleSmall),
-          for (final tramo in _tramosInversion())
-            if (tramo.idInversor == id)
-              Text(
-                '${_pct(tramo.monto, _debido(tramo.moneda))} de la inversión · '
-                '${_fmt.format(tramo.monto)} ${tramo.moneda}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-          const SizedBox(height: 6),
-          if (propias.isEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _confirming ? null : () => _crearCuentaDe(id, nombre),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Crear cuenta'),
-              ),
-            )
-          else
-            DropdownButtonFormField<int>(
-              initialValue: valor,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Su cuenta',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              items: [
-                for (final c in propias)
-                  DropdownMenuItem(value: c.id, child: Text(c.nombre)),
-              ],
-              onChanged: _confirming
-                  ? null
-                  : (v) => setState(() => _cuentaCapital[id] = v),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(nombre, style: Theme.of(context).textTheme.titleSmall),
+        for (final tramo in _tramosInversion())
+          if (tramo.idInversor == id)
+            Text(
+              '${_pctParticipacion(tramo.idInversor)} de la inversión · '
+              '${_fmt.format(tramo.monto)} ${tramo.moneda}',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-        ],
-      ),
+        const SizedBox(height: 6),
+        if (propias.isEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _confirming ? null : () => _crearCuentaDe(id, nombre),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Crear cuenta'),
+            ),
+          )
+        else
+          DropdownButtonFormField<int>(
+            initialValue: valor,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Su cuenta',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: [
+              for (final c in propias)
+                DropdownMenuItem(value: c.id, child: Text(c.nombre)),
+            ],
+            onChanged: _confirming
+                ? null
+                : (v) => setState(() => _cuentaCapital[id] = v),
+          ),
+      ],
     );
   }
 
@@ -2088,7 +2446,11 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          for (final inv in _inversores) _filaFondo(inv, moneda),
+          _rejillaResponsive(
+            [for (final inv in _inversores) _filaFondo(inv, moneda)],
+            minAncho: 320,
+          ),
+          const SizedBox(height: 8),
           _sumaFondo(moneda),
           const SizedBox(height: 8),
         ],
@@ -2105,64 +2467,61 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     final parte = _fondoPartes['$id|$moneda'];
     if (parte == null) return const SizedBox.shrink();
     final monto = _RepartoMoneda.parse(parte.montoCtrl.text) ?? 0;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(nombre, style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: parte.pctCtrl,
-                  enabled: !_confirming,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                  ],
-                  decoration: const InputDecoration(
-                    labelText: 'Porcentaje',
-                    suffixText: '%',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  onChanged: (_) => setState(() => _aplicarPctFondo(parte, moneda)),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(nombre, style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextFormField(
+                controller: parte.pctCtrl,
+                enabled: !_confirming,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  controller: parte.montoCtrl,
-                  enabled: !_confirming,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                  ],
-                  decoration: InputDecoration(
-                    labelText: 'Monto',
-                    suffixText: moneda,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  onChanged: (_) =>
-                      setState(() => _aplicarMontoFondo(parte, moneda)),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                ],
+                decoration: const InputDecoration(
+                  labelText: 'Porcentaje',
+                  suffixText: '%',
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
+                onChanged: (_) => setState(() => _aplicarPctFondo(parte, moneda)),
               ),
-            ],
-          ),
-          if (monto > 0.009) ...[
-            const SizedBox(height: 6),
-            _selectorCuentaFondo(id, nombre),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextFormField(
+                controller: parte.montoCtrl,
+                enabled: !_confirming,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Monto',
+                  suffixText: moneda,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onChanged: (_) =>
+                    setState(() => _aplicarMontoFondo(parte, moneda)),
+              ),
+            ),
           ],
+        ),
+        if (monto > 0.009) ...[
+          const SizedBox(height: 6),
+          _selectorCuentaFondo(id, nombre),
         ],
-      ),
+      ],
     );
   }
 
@@ -2259,10 +2618,19 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         style: theme.textTheme.bodyMedium,
       );
     }
+    final cards = [
+      for (var i = 0; i < _inversores.length; i++)
+        _cardInversorGanancia(_inversores[i], i),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _titulo('Reparto entre inversores'),
+        Text(
+          'Cada tarjeta es lo que le toca de ganancia por moneda. '
+          'Eso queda pendiente de pago; la inversión al fondo ya entró a su cuenta.',
+          style: theme.textTheme.bodyMedium,
+        ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           controlAffinity: ListTileControlAffinity.leading,
@@ -2285,18 +2653,8 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
             style: TextStyle(color: theme.colorScheme.error),
           )
         else ...[
-          for (var i = 0; i < _inversores.length; i++)
-            _importe(
-              _repartirIgual
-                  ? '${_inversores[i]['nombre']}'
-                  : '${_inversores[i]['nombre']} · ${_inversores[i]['porcentaje']}%',
-              _porMoneda((m) => _montoInversor(m, i)).entries
-                  .where((e) => e.value > 0)
-                  .map(
-                    (e) => '${NumberFormat('#,##0').format(e.value)} ${e.key}',
-                  )
-                  .join('\n'),
-            ),
+          const SizedBox(height: 8),
+          _rejillaResponsive(cards, minAncho: 300),
         ],
       ],
     );
@@ -2314,143 +2672,185 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     return totales;
   }
 
+  /// Agrega el detalle de una liquidación por moneda (varios medios → una fila).
+  Map<String, List<double>> _detallePorMoneda(FdiLiquidacion l) {
+    final porMoneda = <String, List<double>>{};
+    for (final d in l.detalle) {
+      final moneda = (d['moneda']?.toString() ?? 'CUP').trim().toUpperCase();
+      final clave = moneda.isEmpty ? 'CUP' : moneda;
+      final v = porMoneda.putIfAbsent(clave, () => [0, 0, 0]);
+      v[0] += (d['monto_vendido'] as num?)?.toDouble() ?? 0;
+      v[1] += (d['monto_inversion'] as num?)?.toDouble() ?? 0;
+      v[2] += (d['monto_ganancia_retirada'] as num?)?.toDouble() ?? 0;
+    }
+    return porMoneda;
+  }
+
   Widget _yaLiquidado() {
     if (_liquidadas.isEmpty) return const SizedBox.shrink();
     final fechas = DateFormat('dd/MM/yyyy');
+    final theme = Theme.of(context);
+    final cards = [
+      for (final l in _liquidadas)
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${fechas.format(l.fechaDesde)} – ${fechas.format(l.fechaHasta)}'
+                  ' · ${l.cantidadOrdenes} '
+                  '${l.cantidadOrdenes == 1 ? 'orden' : 'órdenes'}',
+                  style: theme.textTheme.titleSmall,
+                ),
+                ..._bloquesLiquidacionPorMoneda(l),
+              ],
+            ),
+          ),
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _titulo('Ya liquidado en este período'),
-        for (final l in _liquidadas)
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    '${fechas.format(l.fechaDesde)} – ${fechas.format(l.fechaHasta)}'
-                    ' · ${l.cantidadOrdenes} '
-                    '${l.cantidadOrdenes == 1 ? 'orden' : 'órdenes'}',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  _importe(
-                    'Venta liquidada',
-                    '${_fmt.format(l.ventaTotal)} CUP',
-                  ),
-                  _importe(
-                    'Costo liquidado',
-                    '${_fmt.format(l.costoTotal)} CUP',
-                  ),
-                  _importe(
-                    'Ganancia liquidada',
-                    '${_fmt.format(l.gananciaReporte)} CUP',
-                    destacado: true,
-                  ),
-                  for (final d in l.detalle)
-                    _importe(
-                      d['moneda']?.toString() ?? 'CUP',
-                      'Vendido ${_fmt.format((d['monto_vendido'] as num?)?.toDouble() ?? 0)}'
-                      ' · inversión ${_fmt.format((d['monto_inversion'] as num?)?.toDouble() ?? 0)}'
-                      ' · ganancia ${_fmt.format((d['monto_ganancia_retirada'] as num?)?.toDouble() ?? 0)}',
-                    ),
-                ],
-              ),
-            ),
-          ),
+        _rejillaResponsive(cards, minAncho: 360),
       ],
     );
+  }
+
+  /// Una sección por moneda: vendido / inversión / ganancia. Sin totales CUP
+  /// cruzados arriba.
+  List<Widget> _bloquesLiquidacionPorMoneda(FdiLiquidacion l) {
+    final porMoneda = _detallePorMoneda(l);
+    if (porMoneda.isEmpty) {
+      // Legado sin detalle: solo el encabezado CUP.
+      return [
+        const SizedBox(height: 8),
+        Text('CUP', style: Theme.of(context).textTheme.titleSmall),
+        _importe('Vendido', '${_fmt.format(l.ventaTotal)} CUP'),
+        _importe('Inversión', '${_fmt.format(l.costoTotal)} CUP'),
+        _importe(
+          'Ganancia',
+          '${_fmt.format(l.gananciaReporte)} CUP',
+          destacado: true,
+        ),
+      ];
+    }
+    final monedas = porMoneda.keys.toList()..sort();
+    return [
+      for (final moneda in monedas) ...[
+        const SizedBox(height: 10),
+        Text(moneda, style: Theme.of(context).textTheme.titleSmall),
+        _importe(
+          'Vendido',
+          '${_fmt.format(porMoneda[moneda]![0])} $moneda',
+        ),
+        _importe(
+          'Inversión',
+          '${_fmt.format(porMoneda[moneda]![1])} $moneda',
+        ),
+        _importe(
+          'Ganancia',
+          '${_fmt.format(porMoneda[moneda]![2])} $moneda',
+          destacado: true,
+        ),
+      ],
+    ];
   }
 
   Widget _buildContent(String periodo) {
     final v = _ventas!;
     final theme = Theme.of(context);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!widget.mostrarSelectorFechas) ...[
-            Text(periodo, style: theme.textTheme.titleSmall),
-            const SizedBox(height: 4),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!widget.mostrarSelectorFechas) ...[
+          Text(periodo, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+        ],
+        if (v.ordenesElegibles == 0) ...[
+          const SizedBox(height: 8),
+          Text(
+            v.ordenesExcluidas > 0
+                ? 'Ya está liquidado todo lo de este período.'
+                : 'No hay ventas pendientes de liquidar en este período.',
+            style: theme.textTheme.titleMedium,
+          ),
+          if (v.ordenesExcluidas > 0) ...[
+            const SizedBox(height: 16),
+            _yaLiquidado(),
           ],
-          if (v.ordenesElegibles == 0) ...[
+        ] else ...[
+          Text(
+            '${v.ordenesElegibles} órdenes por liquidar'
+            '${v.ordenesExcluidas > 0 ? ' · ${v.ordenesExcluidas} ya liquidadas' : ''}',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          if (_paso == 0 && v.ordenesExcluidas > 0) ...[
+            _yaLiquidado(),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            _paso == 0
+                ? 'Paso 1 de 3 · Hacia dónde va cada concepto'
+                : _paso == 1
+                ? 'Paso 2 de 3 · A dónde va la inversión'
+                : 'Paso 3 de 3 · A dónde va la ganancia',
+            style: theme.textTheme.titleSmall,
+          ),
+          const SizedBox(height: 12),
+          if (_paso == 0) ...[
+            _bloquesMoneda(),
+            if (_tramosVisibles().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _decisionInversion(),
+              const SizedBox(height: 12),
+              // _vaASalirParaCadaUno(),
+            ],
             const SizedBox(height: 8),
             Text(
-              v.ordenesExcluidas > 0
-                  ? 'Ya está liquidado todo lo de este período.'
-                  : 'No hay ventas pendientes de liquidar en este período.',
-              style: theme.textTheme.titleMedium,
+              'En el paso 1 ves la parte de cada inversor (mismo % en CUP y '
+              'USD). Se usa primero el capital de las compras más antiguas '
+              'que aún no se han recuperado; si no hay, la inversión del '
+              'período según aportes. El combustible se liquida por '
+              'isotanque en Combustibles. '
+              'Marca Parte al fondo para dejar ganancia en el fondo; '
+              'el resto se reparte en el último paso.',
+              style: theme.textTheme.bodyMedium,
             ),
-            if (v.ordenesExcluidas > 0) ...[
-              const SizedBox(height: 16),
-              _yaLiquidado(),
+          ] else if (_paso == 1) ...[
+            if (_capital.isNotEmpty) ...[
+              _inversionPorInversor(),
+              const SizedBox(height: 12),
             ],
+            _cuentasDelFondo(),
           ] else ...[
-            Text(
-              '${v.ordenesElegibles} órdenes por liquidar'
-              '${v.ordenesExcluidas > 0 ? ' · ${v.ordenesExcluidas} ya liquidadas' : ''}',
-              style: theme.textTheme.bodySmall,
-            ),
+            _repartoInversores(),
             const SizedBox(height: 16),
-            if (_paso == 0 && v.ordenesExcluidas > 0) ...[
-              _yaLiquidado(),
-              const SizedBox(height: 16),
-            ],
-            Text(
-              _paso == 0
-                  ? 'Paso 1 de 3 · Hacia dónde va cada concepto'
-                  : _paso == 1
-                  ? 'Paso 2 de 3 · A dónde va la inversión'
-                  : 'Paso 3 de 3 · A dónde va la ganancia',
-              style: theme.textTheme.titleSmall,
-            ),
-            const SizedBox(height: 12),
-            if (_paso == 0) ...[
-              for (final t in _totalesUi) _bloqueMoneda(t),
-              if (_tramosVisibles().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                _decisionInversion(),
-              ],
-              Text(
-                'Marca Extraer inversión para sacar una parte. '
-                'Marca Parte al fondo para dejar ganancia en el fondo; '
-                'el resto se reparte en el último paso.',
-                style: theme.textTheme.bodyMedium,
-              ),
-            ] else if (_paso == 1) ...[
-              if (_capital.isNotEmpty) ...[
-                _inversionPorInversor(),
-                const SizedBox(height: 12),
-              ],
-              _cuentasDelFondo(),
-            ] else ...[
-              _repartoInversores(),
-              const SizedBox(height: 16),
-              _gananciaAlFondo(),
-              _destinoGananciaLiquidacion(),
-            ],
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-            TextButton(
-              onPressed: _confirming
-                  ? null
-                  : () {
-                      setState(() {
-                        _loading = true;
-                        _error = null;
-                      });
-                      _reloadVentas();
-                    },
-              child: const Text('Recargar montos'),
-            ),
+            _gananciaAlFondo(),
           ],
         ],
-      ),
+        if (_error != null) ...[
+          const SizedBox(height: 16),
+          Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+          TextButton(
+            onPressed: _confirming
+                ? null
+                : () {
+                    setState(() {
+                      _loading = true;
+                      _error = null;
+                    });
+                    _reloadVentas();
+                  },
+            child: const Text('Recargar montos'),
+          ),
+        ],
+      ],
     );
   }
 }

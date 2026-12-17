@@ -1,11 +1,20 @@
+-- OUT params cambiaron (es_precio_lista): REPLACE no basta; hay que dropear.
+DROP FUNCTION IF EXISTS public.fn_reporte_ventas_producto_por_moneda(bigint, date, date, bigint, text);
+
 -- ============================================================================
 -- fn_reporte_ventas_producto_por_moneda
 -- ----------------------------------------------------------------------------
--- Reporte de ventas por producto × moneda de venta (CUP / USD).
+-- Reporte de ventas por producto × moneda × precio cobrado × origen × costo.
 --
 -- Función NUEVA y aditiva: no sustituye fn_reporte_ventas_con_proveedor5 ni
 -- fn_reporte_ventas_con_proveedor_por_turno_v2. El admin la prefiere en Tiempo
 -- real; si no existe, cae al reporte CUP consolidado.
+--
+-- No se promedia el precio de venta entre líneas distintas: el mismo producto
+-- vendido a precio general y a precio de lista (o a dos precios distintos, o
+-- con costos distintos) sale en filas separadas —igual que
+-- fn_reporte_ventas_con_proveedor_por_turno_v2—. Así qty × precio = ingresos
+-- de la fila. Requiere fn_lista_precio_linea_es_lista (listas_precio_tpv/11).
 --
 -- Regla de utilidad (confirmada):
 --   · CUP (y legacy sin moneda_venta):
@@ -55,7 +64,9 @@ RETURNS TABLE (
     ganancia_unitaria    numeric,
     utilidad_disponible  boolean,
     es_elaborado         boolean,
-    es_servicio          boolean
+    es_servicio          boolean,
+    -- Aditivos (al final): no rompen clientes que ignoran columnas nuevas.
+    es_precio_lista      boolean
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -146,6 +157,7 @@ BEGIN
             ep.importe_neto_cup_equivalente,
             ep.precio_unitario_neto_nativo,
             ep.tasa_cambio_cup,
+            ep.snapshot_precio,
             op.ts_op::date AS fecha_op,
             op.ts_op
         FROM ops op
@@ -368,7 +380,9 @@ BEGIN
                 END
             ) AS tiene_costo,
             COALESCE(p.es_elaborado, FALSE) AS es_elaborado,
-            COALESCE(p.es_servicio, FALSE) AS es_servicio
+            COALESCE(p.es_servicio, FALSE) AS es_servicio,
+            -- Lista vs general: snapshot de la línea (legacy sin snapshot = general).
+            public.fn_lista_precio_linea_es_lista(vd.snapshot_precio) AS es_precio_lista
         FROM ventas_detalle vd
         JOIN app_dat_producto p ON p.id = vd.id_producto
         LEFT JOIN tasa_historica_venta thv ON thv.fecha_op = vd.fecha_op
@@ -390,6 +404,11 @@ BEGIN
         SELECT
             ve.id_producto,
             ve.moneda,
+            ve.es_precio_lista,
+            -- Claves de fila: precio cobrado y costo USD (como por_turno_v2).
+            ROUND(COALESCE(ve.precio_venta_nativo_op, 0)::numeric, 4)
+                AS precio_venta_clave,
+            ROUND(COALESCE(ve.costo_usd_op, 0)::numeric, 4) AS costo_usd_clave,
             SUM(ve.cantidad) AS total_vendido,
             SUM(COALESCE(ve.ingresos_linea, 0)) AS ingresos_nativos,
             -- Costo en la moneda de la fila (CUP usa tasa del día de la venta)
@@ -400,15 +419,6 @@ BEGIN
                     ELSE ve.costo_usd_op * COALESCE(ve.tasa_dia, 0) * ve.cantidad
                 END
             ) AS costo_nativo,
-            CASE WHEN SUM(ve.cantidad) > 0
-                 THEN ROUND(
-                     (SUM(COALESCE(ve.precio_venta_nativo_op, 0) * ve.cantidad)
-                      / SUM(ve.cantidad))::numeric, 4)
-                 ELSE 0 END AS precio_venta_nativo,
-            CASE WHEN SUM(ve.cantidad) > 0
-                 THEN ROUND(
-                     (SUM(ve.costo_usd_op * ve.cantidad) / SUM(ve.cantidad))::numeric, 4)
-                 ELSE 0 END AS precio_costo_usd,
             CASE WHEN SUM(ve.cantidad) > 0
                  THEN ROUND(
                      (SUM(
@@ -435,7 +445,12 @@ BEGIN
             bool_or(ve.es_servicio) AS es_servicio
         FROM ventas_enriquecidas ve
         WHERE ve.ingresos_linea IS NOT NULL
-        GROUP BY ve.id_producto, ve.moneda
+        GROUP BY
+            ve.id_producto,
+            ve.moneda,
+            ve.es_precio_lista,
+            ROUND(COALESCE(ve.precio_venta_nativo_op, 0)::numeric, 4),
+            ROUND(COALESCE(ve.costo_usd_op, 0)::numeric, 4)
         HAVING SUM(ve.cantidad) > 0
     )
 
@@ -446,8 +461,9 @@ BEGIN
         COALESCE(p.id_proveedor, 0)::BIGINT AS id_proveedor,
         COALESCE(prov.denominacion, 'Sin Proveedor')::VARCHAR AS nombre_proveedor,
         a.moneda,
-        ROUND(a.precio_venta_nativo::numeric, 4) AS precio_venta_nativo,
-        ROUND(a.precio_costo_usd::numeric, 4) AS precio_costo_usd,
+        -- Precio de la fila (no promedio entre precios distintos).
+        a.precio_venta_clave AS precio_venta_nativo,
+        a.costo_usd_clave AS precio_costo_usd,
         ROUND(a.precio_costo_nativo::numeric, 4) AS precio_costo_nativo,
         ROUND(a.tasa_promedio::numeric, 4) AS tasa_promedio,
         a.total_vendido,
@@ -472,12 +488,18 @@ BEGIN
         END AS ganancia_unitaria,
         (a.todos_con_costo AND a.todos_con_tasa) AS utilidad_disponible,
         a.es_elaborado,
-        a.es_servicio
+        a.es_servicio,
+        a.es_precio_lista
     FROM agregadas a
     JOIN app_dat_producto p ON p.id = a.id_producto
     LEFT JOIN app_dat_proveedor prov ON p.id_proveedor = prov.id
     WHERE p.id_tienda = p_id_tienda
-    ORDER BY p.denominacion, a.moneda;
+    ORDER BY
+        p.denominacion,
+        a.moneda,
+        a.es_precio_lista DESC,
+        a.precio_venta_clave DESC,
+        a.costo_usd_clave DESC;
 END;
 $function$;
 
@@ -489,4 +511,5 @@ GRANT EXECUTE ON FUNCTION public.fn_reporte_ventas_producto_por_moneda(bigint, d
   TO service_role;
 
 COMMENT ON FUNCTION public.fn_reporte_ventas_producto_por_moneda(bigint, date, date, bigint, text) IS
-  'Ventas por producto × moneda. CUP: neto CUP − costo_usd×tasa_del_día; USD: neto USD − costo_usd. No mezcla monedas.';
+  'Ventas por producto × moneda × precio cobrado × lista/general × costo. '
+  'No promedia precios distintos. CUP: neto − costo_usd×tasa_día; USD: neto − costo_usd.';

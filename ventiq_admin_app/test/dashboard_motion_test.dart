@@ -363,6 +363,19 @@ void main() {
       expect(const DashboardWebScreen(), isA<Widget>());
     });
 
+    test('el KPI Fondo pinta todas las monedas, no solo CUP', () {
+      for (final ruta in <String>[web, movil]) {
+        final texto = File(ruta).readAsStringSync();
+        expect(texto, contains('_fondoValor()'));
+        expect(texto, contains('_formatFondoMonto'));
+        expect(
+          texto.contains("_fondoTotalesPorMoneda['CUP']"),
+          isFalse,
+          reason: '$ruta sigue anclando el valor principal a CUP',
+        );
+      }
+    });
+
     test('las dos conservan la precondición del gate de carga', () {
       for (final ruta in <String>[web, movil]) {
         final texto = File(ruta).readAsStringSync();

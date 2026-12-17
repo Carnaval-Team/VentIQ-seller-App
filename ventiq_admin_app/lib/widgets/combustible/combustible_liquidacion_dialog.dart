@@ -202,7 +202,7 @@ class _CombustibleLiquidacionDialogState
     return construirDetalleLiquidacionCombustible(
       reparto: _reparto,
       pagos: _pagos,
-      gananciaCup: preview.gananciaNeta,
+      gananciaCup: preview.ganancia,
       ventaCup: preview.ventaTotal,
     );
   }
@@ -211,7 +211,7 @@ class _CombustibleLiquidacionDialogState
     CombustibleLiquidacionPreview preview,
     List<FdiCuenta> cuentas,
   ) {
-    for (final fila in [...preview.capital, ...preview.capitalMerma]) {
+    for (final fila in preview.capital) {
       _destinoCapital.putIfAbsent(fila.idInversor, () => 'efectivo');
       _cuentaCapital.putIfAbsent(fila.idInversor, () {
         for (final cuenta in cuentas) {
@@ -223,10 +223,7 @@ class _CombustibleLiquidacionDialogState
   }
 
   Set<int> get _inversoresConCapital => {
-    for (final fila in [
-      ..._preview?.capital ?? const <CapitalADevolver>[],
-      ..._preview?.capitalMerma ?? const <CapitalADevolver>[],
-    ])
+    for (final fila in _preview?.capital ?? const <CapitalADevolver>[])
       fila.idInversor,
   };
 
@@ -243,10 +240,7 @@ class _CombustibleLiquidacionDialogState
 
   Object _detalleEnvio() {
     final pagos = _detalle();
-    final capital = [
-      ..._preview?.capital ?? const <CapitalADevolver>[],
-      ..._preview?.capitalMerma ?? const <CapitalADevolver>[],
-    ];
+    final capital = [..._preview?.capital ?? const <CapitalADevolver>[]];
     if (capital.isEmpty) return pagos;
     final destinos = <Map<String, dynamic>>[];
     for (final id in _inversoresConCapital) {
@@ -297,7 +291,7 @@ class _CombustibleLiquidacionDialogState
     final retirada = gananciaRetiradaLiquidacion(
       reparto: _reparto,
       pagos: _pagos,
-      gananciaCup: preview.gananciaNeta,
+      gananciaCup: preview.ganancia,
     );
     final ordenes = preview.cantidadOrdenes;
     return showDialog<bool>(
@@ -323,7 +317,7 @@ class _CombustibleLiquidacionDialogState
                 ),
               ),
               _lineaImporte(
-                preview.tieneCapitalMerma ? 'Ganancia bruta' : 'Ganancia',
+                'Ganancia',
                 formatearValorCombustible(
                   preview.ganancia,
                   monedaLiquidacionCombustible,
@@ -345,35 +339,28 @@ class _CombustibleLiquidacionDialogState
                     monedaLiquidacionCombustible,
                   ),
                 ),
-              if (preview.tieneCapitalMerma) ...[
-                _lineaImporte(
-                  'Capital merma (de ganancia)',
-                  formatearValorCombustible(
-                    preview.capitalMermaTotal,
-                    monedaLiquidacionCombustible,
-                  ),
-                ),
-                _lineaImporte(
-                  'Ganancia neta',
-                  formatearValorCombustible(
-                    preview.gananciaNeta,
-                    monedaLiquidacionCombustible,
-                  ),
-                ),
-              ],
               const SizedBox(height: 10),
               textoMetaCompras(
                 retirada > 0
-                    ? 'Se retira la ganancia neta de '
+                    ? 'Se retira la ganancia de '
                           '${formatearValorCombustible(retirada, monedaLiquidacionCombustible)} '
                           'para los inversores'
                           '${_repartirIgual ? ' a partes iguales' : ' según sus porcentajes'} '
                           'y el resto se deposita en «${_nombreCuenta(cuenta)}».'
                     : 'Todo el importe se deposita en «${_nombreCuenta(cuenta)}».',
               ),
-              if (preview.tieneCapital || preview.tieneCapitalMerma) ...[
-                const SizedBox(height: 10),
-                textoMetaCompras(_resumenCapital()),
+              if (_salidasConfirmacion(preview, retirada).isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Va a salir para cada uno',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 6),
+                for (final linea in _salidasConfirmacion(preview, retirada))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: textoMetaCompras(linea),
+                  ),
               ],
               const SizedBox(height: 6),
               textoMetaCompras(
@@ -394,6 +381,101 @@ class _CombustibleLiquidacionDialogState
           ),
         ],
       ),
+    );
+  }
+
+  List<SalidaInversorCombustible> _salidas(
+    CombustibleLiquidacionPreview preview, {
+    required double retirada,
+  }) {
+    return resumenSalidaInversoresCombustible(
+      capital: preview.capital,
+      inversores: _inversores,
+      gananciaRetiradaCup: retirada,
+      repartirIgual: _repartirIgual,
+    );
+  }
+
+  List<String> _salidasConfirmacion(
+    CombustibleLiquidacionPreview preview,
+    double retirada,
+  ) {
+    final lineas = <String>[];
+    for (final s in _salidas(preview, retirada: retirada)) {
+      final partes = <String>[];
+      for (final c in s.capital) {
+        partes.add(
+          '${formatearPctSalidaCombustible(c.pct)} capital '
+          '${formatearValorCombustible(c.monto, c.moneda)}',
+        );
+      }
+      if (s.tieneGanancia) {
+        partes.add(
+          '${formatearPctSalidaCombustible(s.gananciaPct)} ganancia '
+          '${formatearValorCombustible(s.gananciaCup, monedaLiquidacionCombustible)}',
+        );
+      }
+      if (partes.isEmpty) continue;
+      lineas.add('${s.nombre}: ${partes.join(' · ')}');
+    }
+    return lineas;
+  }
+
+  Widget _salidaParaCadaUno(
+    CombustibleLiquidacionPreview preview, {
+    required double retirada,
+  }) {
+    final theme = Theme.of(context);
+    final salidas = _salidas(preview, retirada: retirada);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Va a salir para cada uno', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
+        textoMetaCompras(
+          'Capital de este isotanque (quién lo financió) y, si retiras '
+          'ganancia, la parte de utilidad de cada inversor.',
+        ),
+        const SizedBox(height: 8),
+        for (final s in salidas)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.nombre,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                for (final c in s.capital)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'Capital · ${formatearPctSalidaCombustible(c.pct)} · '
+                      '${formatearValorCombustible(c.monto, c.moneda)}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                if (s.tieneGanancia)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'Ganancia · ${formatearPctSalidaCombustible(s.gananciaPct)} · '
+                      '${formatearValorCombustible(s.gananciaCup, monedaLiquidacionCombustible)}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.success,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -555,7 +637,7 @@ class _CombustibleLiquidacionDialogState
     final retirada = gananciaRetiradaLiquidacion(
       reparto: _reparto,
       pagos: _pagos,
-      gananciaCup: preview.gananciaNeta,
+      gananciaCup: preview.ganancia,
     );
     final ordenes = preview.cantidadOrdenes;
     final mixtas = preview.ventasMixtas.isNotEmpty
@@ -619,6 +701,10 @@ class _CombustibleLiquidacionDialogState
           _destinoCuenta(),
           const SizedBox(height: 14),
           _selectorReparto(retirada: retirada),
+          if (_salidas(preview, retirada: retirada).isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _salidaParaCadaUno(preview, retirada: retirada),
+          ],
           const SizedBox(height: 14),
           Text(
             'Las ventas se asignan por orden de llegada. Lo liquidado aquí no '
@@ -655,7 +741,7 @@ class _CombustibleLiquidacionDialogState
         ),
       ),
       cifraCompra(
-        preview.tieneCapitalMerma ? 'Ganancia bruta' : 'Ganancia',
+        'Ganancia',
         formatearValorCombustible(
           preview.ganancia,
           monedaLiquidacionCombustible,
@@ -677,23 +763,6 @@ class _CombustibleLiquidacionDialogState
             preview.capitalRecepcionTotal,
             monedaLiquidacionCombustible,
           ),
-        ),
-      if (preview.tieneCapitalMerma)
-        cifraCompra(
-          'Capital merma',
-          formatearValorCombustible(
-            preview.capitalMermaTotal,
-            monedaLiquidacionCombustible,
-          ),
-        ),
-      if (preview.tieneCapitalMerma)
-        cifraCompra(
-          'Ganancia neta',
-          formatearValorCombustible(
-            preview.gananciaNeta,
-            monedaLiquidacionCombustible,
-          ),
-          color: preview.gananciaNeta < 0 ? AppColors.error : null,
         ),
     ];
 
@@ -736,47 +805,10 @@ class _CombustibleLiquidacionDialogState
     );
   }
 
-  String _resumenFilasCapital(List<CapitalADevolver> filas) {
-    final partes = <String>[];
-    for (final fila in filas) {
-      final destino = _destinoCapital[fila.idInversor] ?? 'efectivo';
-      final donde = destino == 'cuenta' ? 'a su cuenta' : 'en efectivo';
-      partes.add(
-        '${_nombreInversor(fila.idInversor, fila.nombre)} '
-        '${formatearValorCombustible(fila.monto, fila.moneda)} $donde',
-      );
-    }
-    return partes.join('; ');
-  }
-
-  String _resumenCapital() {
-    final preview = _preview;
-    if (preview == null) return '';
-    final chunks = <String>[];
-    if (preview.tieneCapitalCompra) {
-      chunks.add('Capital compra: ${_resumenFilasCapital(preview.capitalCompra)}');
-    }
-    if (preview.tieneCapitalRecepcion) {
-      chunks.add(
-        'Capital costos de recepción: '
-        '${_resumenFilasCapital(preview.capitalRecepcion)}',
-      );
-    }
-    if (preview.tieneCapitalMerma) {
-      chunks.add(
-        'Capital merma (sale de la ganancia, no del %): '
-        '${_resumenFilasCapital(preview.capitalMerma)}',
-      );
-    }
-    if (chunks.isEmpty) return '';
-    return '${chunks.join('. ')}.';
-  }
-
   Widget _capitalADevolver() {
     final preview = _preview;
     final theme = Theme.of(context);
-    final hayAlgo = preview != null &&
-        (preview.tieneCapital || preview.tieneCapitalMerma);
+    final hayAlgo = preview != null && preview.tieneCapital;
     if (!hayAlgo) {
       return textoMetaCompras(
         'Estas ventas no devuelven capital de inversores.',
@@ -789,9 +821,10 @@ class _CombustibleLiquidacionDialogState
         Text('Capital a devolver', style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
         textoMetaCompras(
-          'FIFO del tanque: primero capital de compra y de costos de '
-          'recepción sobre lo vendido; la merma sale de la ganancia. '
-          'Efectivo queda declarado; la cuenta se abona al liquidar.',
+          'El primer capital que entra al tanque es el primero que sale: '
+          'compra y costos de recepción sobre lo vendido. Las mermas se '
+          'gestionan fuera de la liquidación. Efectivo queda declarado; '
+          'la cuenta se abona al liquidar.',
         ),
         if (preview!.tieneCapitalCompra) ...[
           const SizedBox(height: 10),
@@ -805,17 +838,6 @@ class _CombustibleLiquidacionDialogState
             style: theme.textTheme.labelLarge,
           ),
           _bloqueCapitalPorInversor(preview.capitalRecepcion),
-        ],
-        if (preview.tieneCapitalMerma) ...[
-          const SizedBox(height: 10),
-          Text(
-            'Capital merma (de la ganancia)',
-            style: theme.textTheme.labelLarge,
-          ),
-          textoMetaCompras(
-            'No usa el % de utilidad: es retorno de capital de unidades mermadas.',
-          ),
-          _bloqueCapitalPorInversor(preview.capitalMerma),
         ],
         ..._destinosCapitalWidgets(),
       ],

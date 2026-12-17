@@ -2,15 +2,49 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../config/app_colors.dart';
+import '../models/fondo_inversion.dart';
 import '../services/fondo_inversion_service.dart';
 import '../services/permissions_service.dart';
 import 'fdi_inversor_dialog.dart';
 
 enum FdiInversoresVista { configuracion, pagos }
 
-/// Configuración de inversores, o el reporte de repartos y pagos.
-/// Las dos vistas comparten permisos y el alta, pero no el mismo contenido:
-/// Config solo edita la participación; Inversores muestra resumen e historial.
+/// Orden del historial: pendientes primero (más viejos arriba), luego
+/// pagados de más viejos a más nuevos.
+List<Map<String, dynamic>> ordenarHistorialInversores(
+  Iterable<Map<String, dynamic>> filas,
+) {
+  DateTime fechaDe(Map<String, dynamic> r) {
+    final raw = r['fecha_desde'] ?? r['created_at'] ?? r['pagado_at'];
+    return DateTime.tryParse(raw?.toString() ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  int porFechaAsc(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final c = fechaDe(a).compareTo(fechaDe(b));
+    if (c != 0) return c;
+    final idA = (a['id'] as num?)?.toInt() ?? 0;
+    final idB = (b['id'] as num?)?.toInt() ?? 0;
+    return idA.compareTo(idB);
+  }
+
+  final pendientes = <Map<String, dynamic>>[];
+  final pagados = <Map<String, dynamic>>[];
+  for (final r in filas) {
+    if (r['pagado_at'] == null) {
+      pendientes.add(r);
+    } else {
+      pagados.add(r);
+    }
+  }
+  pendientes.sort(porFechaAsc);
+  pagados.sort(porFechaAsc);
+  return [...pendientes, ...pagados];
+}
+
+/// Configuración de inversores, o el hub de inversores/cuentas/pagos.
+/// Config solo edita la participación (legado); Inversores es la vista
+/// principal: cards por inversor, cuentas e historial.
 class FdiInversoresSection extends StatefulWidget {
   final int idTienda;
   final FdiInversoresVista vista;
@@ -35,8 +69,8 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
 
   List<Map<String, dynamic>> _inversores = [];
   List<Map<String, dynamic>> _historial = [];
+  List<FdiCuenta> _cuentas = [];
   DateTimeRange? _periodo;
-  int? _inversor;
   bool _loading = true;
   bool _busy = false;
   bool _allowed = false;
@@ -75,11 +109,15 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
               hasta: _periodo?.end,
             )
           : <Map<String, dynamic>>[];
+      final cuentas = _esPagos
+          ? await _service.listCuentas(widget.idTienda)
+          : <FdiCuenta>[];
       if (!mounted) return;
       setState(() {
         _allowed = true;
         _inversores = inversores;
         _historial = historial;
+        _cuentas = cuentas;
         _loading = false;
       });
     } catch (e) {
@@ -206,13 +244,12 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
     await _load();
   }
 
-  List<Map<String, dynamic>> get _filas => _historial
-      .where(
-        (r) =>
-            _inversor == null ||
-            (r['id_inversor'] as num?)?.toInt() == _inversor,
-      )
-      .toList();
+  List<Map<String, dynamic>> _filasDe(int idInversor) =>
+      ordenarHistorialInversores(
+        _historial.where(
+          (r) => (r['id_inversor'] as num?)?.toInt() == idInversor,
+        ),
+      );
 
   String _nombreDe(Map<String, dynamic> reparto) {
     final id = (reparto['id_inversor'] as num?)?.toInt();
@@ -369,19 +406,18 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
   }
 
   Widget _pagos() {
-    final filas = _filas;
-    final resumen = _resumen(filas);
-    final pendientes = filas
-        .where(
-          (r) =>
-              r['pagado_at'] == null &&
-              ((r['monto'] as num?)?.toDouble() ?? 0) > 0,
-        )
-        .length;
-    final pagados = filas.where((r) => r['pagado_at'] != null).length;
     final periodo = _periodo == null
         ? 'Filtrar período'
         : '${_fecha.format(_periodo!.start)} – ${_fecha.format(_periodo!.end)}';
+    final ordenados = [..._inversores]
+      ..sort((a, b) {
+        final actA = a['activo'] == true ? 0 : 1;
+        final actB = b['activo'] == true ? 0 : 1;
+        if (actA != actB) return actA.compareTo(actB);
+        return (a['nombre']?.toString() ?? '')
+            .toLowerCase()
+            .compareTo((b['nombre']?.toString() ?? '').toLowerCase());
+      });
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -396,38 +432,24 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
               backgroundColor: AppColors.border,
             ),
           ),
-        const Text('Pagos a inversores', style: _titulo),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Expanded(child: Text('Inversores', style: _titulo)),
+            TextButton.icon(
+              onPressed: _busy ? null : () => _editar(),
+              icon: const Icon(Icons.person_add_outlined),
+              label: const Text('Agregar'),
+            ),
+          ],
+        ),
         const SizedBox(height: 4),
         const Text(
-          'Repartos generados por las liquidaciones y los pagos que ya se registraron. Cada moneda se suma por separado.',
+          'Gestiona inversores y sus cuentas. Cada card resume lo asignado, '
+          'pendiente y pagado por moneda; tócala para ver el historial.',
           style: _ayuda,
         ),
-        const SizedBox(height: 16),
-        DropdownButtonFormField<int>(
-          key: ValueKey('inversor-$_inversor'),
-          initialValue: _inversor,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Inversor',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            const DropdownMenuItem<int>(
-              value: null,
-              child: Text('Todos los inversores'),
-            ),
-            for (final i in _inversores)
-              DropdownMenuItem(
-                value: (i['id'] as num).toInt(),
-                child: Text(
-                  i['nombre']?.toString() ?? '',
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-          ],
-          onChanged: _busy ? null : (v) => setState(() => _inversor = v),
-        ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 4,
@@ -450,10 +472,6 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
               ),
           ],
         ),
-        const Text(
-          'El período incluye liquidaciones que se solapan con esas fechas.',
-          style: _ayuda,
-        ),
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(_error!, style: const TextStyle(color: AppColors.error)),
@@ -462,43 +480,27 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
             child: const Text('Reintentar'),
           ),
         ],
-        const SizedBox(height: 24),
-        const Text('Resumen', style: _titulo),
-        const SizedBox(height: 4),
-        Text(
-          filas.isEmpty
-              ? 'Sin repartos en este filtro.'
-              : '$pendientes pendientes · $pagados pagados',
-          style: const TextStyle(color: AppColors.textSecondary, height: 1.35),
-        ),
-        if (resumen.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _tablaResumen(resumen),
-        ],
-        const SizedBox(height: 24),
-        const Text('Historial', style: _titulo),
-        const SizedBox(height: 12),
-        if (filas.isEmpty)
+        const SizedBox(height: 16),
+        if (ordenados.isEmpty)
           const Text(
-            'No hay repartos para este filtro. Las liquidaciones anteriores a esta actualización no se reparten de forma retroactiva.',
+            'Agrega los inversores y crea sus cuentas antes de liquidar.',
             style: _ayuda,
           )
         else
-          for (var i = 0; i < filas.length; i++) ...[
-            if (i > 0) const Divider(height: 1, color: AppColors.border),
-            _filaHistorial(filas[i]),
+          for (final inv in ordenados) ...[
+            _cardInversor(inv),
+            const SizedBox(height: 12),
           ],
       ],
     );
   }
 
-  List<_Acumulado> _resumen(List<Map<String, dynamic>> filas) {
+  List<_Acumulado> _resumenDe(int idInversor, String nombre) {
     final map = <String, _Acumulado>{};
-    for (final r in filas) {
-      final id = (r['id_inversor'] as num?)?.toInt();
+    for (final r in _historial) {
+      if ((r['id_inversor'] as num?)?.toInt() != idInversor) continue;
       final moneda = r['moneda']?.toString() ?? '';
-      final key = '$id|$moneda';
-      final item = map.putIfAbsent(key, () => _Acumulado(_nombreDe(r), moneda));
+      final item = map.putIfAbsent(moneda, () => _Acumulado(nombre, moneda));
       final monto = (r['monto'] as num?)?.toDouble() ?? 0;
       if (r['pagado_at'] == null) {
         item.pendiente += monto;
@@ -507,50 +509,363 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
       }
     }
     final items = map.values.toList()
-      ..sort((a, b) {
-        final nombre = a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase());
-        if (nombre != 0) return nombre;
-        return a.moneda.compareTo(b.moneda);
-      });
+      ..sort((a, b) => a.moneda.compareTo(b.moneda));
     return items;
   }
 
-  Widget _tablaResumen(List<_Acumulado> items) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
+  Widget _cardInversor(Map<String, dynamic> inv) {
+    final id = (inv['id'] as num).toInt();
+    final nombre = inv['nombre']?.toString() ?? 'Inversor';
+    final pct = (inv['porcentaje'] as num?)?.toDouble() ?? 0;
+    final activo = inv['activo'] == true;
+    final cuentas = _cuentas.where((c) => c.idInversor == id).toList();
+    final resumen = _resumenDe(id, nombre);
+    final filas = _filasDe(id);
+    final pendientes = filas.where((r) => r['pagado_at'] == null).length;
+
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) const Divider(height: 1, color: AppColors.border),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${items[i].nombre} · ${items[i].moneda}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+        onTap: _busy ? null : () => _abrirDetalle(inv),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            nombre,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${pct.toStringAsFixed(pct == pct.roundToDouble() ? 0 : 2)}% · '
+                            '${activo ? 'Activo' : 'Inactivo'}'
+                            '${pendientes > 0 ? ' · $pendientes pendiente${pendientes == 1 ? '' : 's'}' : ''}',
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                    IconButton(
+                      tooltip: 'Editar inversor',
+                      onPressed: _busy ? null : () => _editar(inv),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    const Icon(
+                      Icons.chevron_right,
+                      color: AppColors.textSecondary,
+                    ),
+                  ],
+                ),
+                if (resumen.isEmpty) ...[
                   const SizedBox(height: 10),
-                  _monto('Asignado', items[i].asignado, items[i].moneda),
-                  const SizedBox(height: 6),
-                  _monto('Pendiente', items[i].pendiente, items[i].moneda),
-                  const SizedBox(height: 6),
-                  _monto('Pagado', items[i].pagado, items[i].moneda),
+                  const Text(
+                    'Sin repartos en este período.',
+                    style: _ayuda,
+                  ),
+                ] else ...[
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < resumen.length; i++) ...[
+                    Text(
+                      resumen[i].moneda,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _monto('Asignado', resumen[i].asignado, resumen[i].moneda),
+                    const SizedBox(height: 4),
+                    _monto(
+                      'Pendiente',
+                      resumen[i].pendiente,
+                      resumen[i].moneda,
+                    ),
+                    const SizedBox(height: 4),
+                    _monto('Pagado', resumen[i].pagado, resumen[i].moneda),
+                    if (i < resumen.length - 1) const SizedBox(height: 10),
+                  ],
                 ],
-              ),
+                const SizedBox(height: 12),
+                Text(
+                  cuentas.isEmpty
+                      ? 'Sin cuentas'
+                      : 'Cuentas: ${cuentas.map((c) => c.nombre).join(', ')}',
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    height: 1.35,
+                    fontSize: 13,
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _busy ? null : () => _dialogoCuenta(idInversor: id),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Agregar cuenta'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _abrirDetalle(Map<String, dynamic> inv) async {
+    final id = (inv['id'] as num).toInt();
+    final nombre = inv['nombre']?.toString() ?? 'Inversor';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheet) {
+            final filas = _filasDe(id);
+            final cuentas = _cuentas.where((c) => c.idInversor == id).toList();
+            Future<void> refrescar() async {
+              await _load();
+              if (ctx.mounted) setSheet(() {});
+            }
+
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.85,
+              minChildSize: 0.45,
+              maxChildSize: 0.95,
+              builder: (context, scroll) {
+                return ListView(
+                  controller: scroll,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                  children: [
+                    Text(nombre, style: _titulo),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Pendientes arriba; el resto de más viejo a más nuevo.',
+                      style: _ayuda,
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Cuentas', style: _titulo),
+                    const SizedBox(height: 8),
+                    if (cuentas.isEmpty)
+                      const Text(
+                        'Este inversor aún no tiene cuentas.',
+                        style: _ayuda,
+                      )
+                    else
+                      for (final c in cuentas)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.account_balance_wallet_outlined,
+                            size: 20,
+                          ),
+                          title: Text(
+                            c.nombre + (c.activo ? '' : ' (inactiva)'),
+                          ),
+                          subtitle:
+                              c.descripcion != null &&
+                                  c.descripcion!.isNotEmpty
+                              ? Text(c.descripcion!)
+                              : null,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Editar cuenta',
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 20,
+                                ),
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  await _dialogoCuenta(cuenta: c);
+                                },
+                              ),
+                              IconButton(
+                                tooltip: 'Eliminar cuenta',
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 20,
+                                ),
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  await _confirmarEliminarCuenta(c);
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          await _dialogoCuenta(idInversor: id);
+                        },
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Agregar cuenta'),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text('Historial de pagos', style: _titulo),
+                    const SizedBox(height: 8),
+                    if (filas.isEmpty)
+                      const Text(
+                        'No hay repartos para este inversor en el filtro actual.',
+                        style: _ayuda,
+                      )
+                    else
+                      for (var i = 0; i < filas.length; i++) ...[
+                        if (i > 0)
+                          const Divider(height: 1, color: AppColors.border),
+                        _filaHistorial(
+                          filas[i],
+                          mostrarNombre: false,
+                          onChanged: refrescar,
+                        ),
+                      ],
+                  ],
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _dialogoCuenta({FdiCuenta? cuenta, int? idInversor}) async {
+    final nombreCtrl = TextEditingController(text: cuenta?.nombre ?? '');
+    final descCtrl = TextEditingController(text: cuenta?.descripcion ?? '');
+    var activo = cuenta?.activo ?? true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(cuenta == null ? 'Agregar cuenta' : 'Editar cuenta'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nombreCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: descCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Descripción (opcional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (cuenta != null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Activa'),
+                    value: activo,
+                    onChanged: (v) => setD(() => activo = v),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Guardar'),
             ),
           ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final nombre = nombreCtrl.text.trim();
+    if (nombre.isEmpty) return;
+    await _run(() async {
+      if (cuenta == null) {
+        final id = idInversor;
+        if (id == null) return;
+        await _service.crearCuenta(
+          widget.idTienda,
+          idInversor: id,
+          nombre: nombre,
+          descripcion: descCtrl.text.trim().isEmpty
+              ? null
+              : descCtrl.text.trim(),
+        );
+      } else {
+        await _service.actualizarCuenta(
+          cuenta.id,
+          nombre: nombre,
+          descripcion: descCtrl.text.trim(),
+          activo: activo,
+        );
+      }
+    });
+  }
+
+  Future<void> _confirmarEliminarCuenta(FdiCuenta cuenta) async {
+    if (await _service.cuentaTieneMovimientos(cuenta.id)) {
+      if (!mounted) return;
+      setState(() {
+        _error =
+            'No se puede eliminar: la cuenta tiene movimientos. Desactívala.';
+      });
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar cuenta'),
+        content: Text('¿Eliminar la cuenta «${cuenta.nombre}»?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
         ],
       ),
     );
+    if (ok == true && mounted) {
+      await _run(() => _service.eliminarCuenta(cuenta.id));
+    }
   }
 
   Widget _monto(String label, double valor, String moneda) {
@@ -585,7 +900,11 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
     );
   }
 
-  Widget _filaHistorial(Map<String, dynamic> r) {
+  Widget _filaHistorial(
+    Map<String, dynamic> r, {
+    bool mostrarNombre = true,
+    Future<void> Function()? onChanged,
+  }) {
     final pagado = r['pagado_at'] != null;
     final monto = (r['monto'] as num?)?.toDouble() ?? 0;
     final puedePagar = !pagado && monto > 0;
@@ -600,13 +919,14 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                _nombreDe(r),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              if (mostrarNombre)
+                Text(
+                  _nombreDe(r),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
-              ),
               Text(
                 '${_fmt.format(monto)} ${r['moneda'] ?? ''}',
                 style: const TextStyle(
@@ -646,7 +966,12 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
-                onPressed: _busy ? null : () => _pagar(r),
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        await _pagar(r);
+                        await onChanged?.call();
+                      },
                 child: const Text('Registrar pago'),
               ),
             ),

@@ -132,14 +132,15 @@ class CombustibleLiquidacionPreview {
   /// [capitalRecepcion]. Vacío si no hay litros o el tanque no se liquida.
   final List<CapitalADevolver> capital;
 
-  /// Capital de merma cubierto con ganancia (no usa el % de utilidad).
+  /// Legado: el preview ya no envía merma (se gestiona fuera de liquidación).
+  /// Se parsea por compatibilidad con respuestas viejas; la UI lo ignora.
   final List<CapitalADevolver> capitalMerma;
 
-  /// Suma de [capitalMerma]; 0 si el servidor no la mandó.
+  /// Legado: ver [capitalMerma].
   final double capitalMermaTotal;
 
-  /// Ganancia bruta menos capital de merma. Si el servidor no la manda,
-  /// se deriva de [ganancia] − [capitalMermaTotal].
+  /// Igual a [ganancia] en clientes nuevos. Campo legado si el servidor
+  /// antiguo mandaba `ganancia_neta` tras descontar merma.
   final double gananciaNeta;
 
   const CombustibleLiquidacionPreview({
@@ -171,15 +172,14 @@ class CombustibleLiquidacionPreview {
   factory CombustibleLiquidacionPreview.fromJson(Map<String, dynamic> json) {
     final motivo = _texto(json['motivo_no_liquidable']);
     final ganancia = _num(json['ganancia']);
+    // Merma ya no entra en liquidación; se conserva el parseo por si llega
+    // un preview viejo cacheado, pero gananciaNeta = ganancia (solo ventas).
     final capitalMerma = _listaDeMapas(
       json['capital_merma_a_devolver'],
     ).map(CapitalADevolver.fromJson).toList(growable: false);
     final capitalMermaTotal = json.containsKey('capital_merma')
         ? _num(json['capital_merma'])
         : capitalMerma.fold<double>(0, (s, f) => s + f.monto);
-    final gananciaNeta = json.containsKey('ganancia_neta')
-        ? _num(json['ganancia_neta'])
-        : (ganancia - capitalMermaTotal).clamp(0, double.infinity).toDouble();
     return CombustibleLiquidacionPreview(
       idTienda: _enteroNulo(json['id_tienda']),
       idProducto: _enteroNulo(json['id_producto']),
@@ -213,7 +213,7 @@ class CombustibleLiquidacionPreview {
       ).map(CapitalADevolver.fromJson).toList(growable: false),
       capitalMerma: capitalMerma,
       capitalMermaTotal: capitalMermaTotal,
-      gananciaNeta: gananciaNeta,
+      gananciaNeta: ganancia,
     );
   }
 

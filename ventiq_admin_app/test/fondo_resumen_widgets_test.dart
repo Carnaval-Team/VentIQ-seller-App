@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ventiq_admin_app/models/pendientes.dart';
@@ -238,5 +240,51 @@ void main() {
   test('el tab del resumen compila y es un widget', () {
     // Referenciar el tipo compila `fondo_resumen_tab.dart` sin montar Supabase.
     expect(FondoResumenTab, isNotNull);
+  });
+
+  test('cifraMoneda separa miles con espacio, no con coma', () {
+    expect(cifraMoneda(1234.5), '1 234.50');
+    expect(cifraMoneda(10000), '10 000.00');
+    expect(cifraMoneda(1234567.89), '1 234 567.89');
+    expect(cifraMoneda(-50.5), '-50.50');
+  });
+
+  testWidgets('Disponible con varias monedas pinta cada monto, no «N monedas»', (
+    tester,
+  ) async {
+    fijarMovil(tester);
+    var toques = 0;
+    await tester.pumpWidget(
+      envolver(
+        ResumenKpiCard(
+          label: 'Disponible del fondo',
+          value: '487.50 USD\n10 000.00 CUP',
+          subtitle: '12.50 USD reservado · 2 cuentas',
+          icon: Icons.savings_outlined,
+          accent: Colors.green,
+          compact: true,
+          onTap: () => toques++,
+        ),
+      ),
+    );
+
+    expect(find.text('487.50 USD\n10 000.00 CUP'), findsOneWidget);
+    expect(find.textContaining('monedas'), findsNothing);
+    await tester.tap(find.byType(ResumenKpiCard));
+    expect(toques, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('resumen: KPIs antes que acciones y Disponible navega a Saldos', () {
+    final src = File(
+      'lib/screens/fondo_inversion/fondo_resumen_tab.dart',
+    ).readAsStringSync();
+    final kpis = src.indexOf('_kpis(compact)');
+    final acciones = src.indexOf('_accionesRapidas(compact)');
+    expect(kpis, greaterThan(0));
+    expect(acciones, greaterThan(0));
+    expect(kpis, lessThan(acciones));
+    expect(src, contains('onIrASaldos'));
+    expect(src, contains('onTap: widget.onIrASaldos'));
   });
 }

@@ -255,8 +255,21 @@ void main() {
       expect(sql, contains('ganancia_nativa'));
     });
 
-    test('agrupa por producto y moneda', () {
-      expect(sql, contains('GROUP BY ve.id_producto, ve.moneda'));
+    test('separa filas por precio cobrado, lista/general y costo', () {
+      expect(sql, contains('ve.es_precio_lista'));
+      expect(sql, contains('fn_lista_precio_linea_es_lista'));
+      expect(sql, contains('precio_venta_clave'));
+      expect(sql, contains('costo_usd_clave'));
+      expect(sql, contains('es_precio_lista'));
+      // Ya no promedia precios distintos en una sola fila producto×moneda.
+      expect(
+        sql,
+        isNot(contains('GROUP BY ve.id_producto, ve.moneda\n')),
+      );
+      expect(
+        sql,
+        contains('ROUND(COALESCE(ve.precio_venta_nativo_op, 0)::numeric, 4)'),
+      );
     });
   });
 
@@ -292,6 +305,8 @@ void main() {
       expect(screen, contains("'Ganancia'"));
       expect(screen, contains("'TOTAL \${t.moneda}'"));
       expect(screen, contains("'Moneda'"));
+      expect(screen, contains('_etiquetaProductoPorMoneda'));
+      expect(service, contains('esPrecioLista'));
     });
   });
 }
