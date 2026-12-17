@@ -1623,7 +1623,15 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                                     icono: Icons.call_split,
                                   ),
                                   pastillaCompras(
-                                    a.origenPagoLegible,
+                                    // «Fondo» aquí significa «lo financia la
+                                    // fuente de la compra»; en modo inversores
+                                    // esa fuente son los aportes.
+                                    a.origenPago ==
+                                                OrigenPagoAjuste.fondo.codigo &&
+                                            detalle.compra.modoLiquidacion ==
+                                                'inversores'
+                                        ? 'Aportes'
+                                        : a.origenPagoLegible,
                                     denso: true,
                                     icono:
                                         Icons.account_balance_wallet_outlined,

@@ -450,7 +450,9 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
   void _agregarAjuste() {
     final form = _AjusteForm(
       reparto: 'cantidad',
-      origenPago: _modoLiquidacion == 'inversores' ? 'externo' : 'fondo',
+      // «fondo» = lo financia la fuente de la compra: el fondo o los aportes
+      // de los inversores (decisión 2026-12-17). El servidor lo deriva igual.
+      origenPago: 'fondo',
     );
     form.escuchar(_alCambiar);
     setState(() => _ajustesForm.add(form));
@@ -1272,11 +1274,11 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                   _reservarAlCrear =
                       m.codigo == 'fondo' && _saldosFondo.isNotEmpty;
                   _aportesAlCrear = m.codigo == 'inversores';
-                  // El origen de los ajustes lo decide el modo, no una elección
-                  // aparte: fondo lo financia; inversores lo declaran externo.
+                  // El adicional de la compra lo financia siempre la fuente de
+                  // la compra: el fondo en modo fondo y los aportes en
+                  // inversores. El origen no es una elección del usuario.
                   for (final a in _ajustesForm) {
-                    a.origenPago =
-                        m.codigo == 'inversores' ? 'externo' : 'fondo';
+                    a.origenPago = 'fondo';
                   }
                 }),
               ),
