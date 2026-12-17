@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/price_list_cache.dart';
 import 'offline_database_service.dart';
+import 'user_preferences_service.dart';
 
 /// Lectura y persistencia de la carga de `fn_lista_precio_tpv`.
 ///
@@ -57,7 +58,14 @@ class PriceListCacheService {
   /// La primera lectura va al disco; después se sirve la copia en memoria para
   /// no pagar una lectura de SQLite por cada producto del catálogo.
   Future<PriceListCache?> leer({bool forzarRecarga = false}) async {
-    if (!forzarRecarga && _cargada) return _memoria;
+    if (!forzarRecarga && _cargada) {
+      if (!await _esDelTpvActual(_memoria)) {
+        _memoria = null;
+        _cargada = false;
+        return null;
+      }
+      return _memoria;
+    }
     _cargada = true;
     try {
       final raw = await _db.getSection(PriceListCache.claveOffline);
@@ -65,7 +73,12 @@ class PriceListCacheService {
         _memoria = null;
         return null;
       }
-      _memoria = PriceListCache.fromJson(Map<String, dynamic>.from(raw));
+      final cache = PriceListCache.fromJson(Map<String, dynamic>.from(raw));
+      if (!await _esDelTpvActual(cache)) {
+        _memoria = null;
+        return null;
+      }
+      _memoria = cache;
       return _memoria;
     } catch (e) {
       // En web/escritorio sin BD disponible (o en una prueba) no hay caché.
@@ -73,6 +86,19 @@ class PriceListCacheService {
       _memoria = null;
       return null;
     }
+  }
+
+  /// La caché pertenece al TPV que la sincronizó. Con otro TPV (otro vendedor,
+  /// otra caja, otra tienda) **no se aplica**: si no, el precio del vendedor
+  /// anterior se colaba en el siguiente aunque entrara a un TPV sin lista.
+  ///
+  /// Medido el 2026-12-17: tras cambiar de usuario, el nuevo seguía viendo los
+  /// precios de la lista del anterior.
+  Future<bool> _esDelTpvActual(PriceListCache? cache) async {
+    if (cache == null) return true;
+    final int? actual = await UserPreferencesService().getIdTpv();
+    if (actual == null || cache.idTpv == null) return true;
+    return cache.idTpv == actual;
   }
 
   /// Ítem de la lista para un producto. Null si la lista no lo tiene o no hay

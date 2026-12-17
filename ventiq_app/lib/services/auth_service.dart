@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/supabase_config.dart';
 import 'admin_access_service.dart';
 import 'moneda_venta_service.dart';
+import 'price_list_cache_service.dart';
 import 'subscription_guard_service.dart';
 import 'user_preferences_service.dart';
 import 'auto_sync_service.dart';
@@ -150,6 +151,13 @@ class AuthService {
       // limpia, el siguiente vendedor que entre heredaría la divisa y las tasas
       // del anterior (y la guardada, que puede no existir en su tienda).
       await MonedaVentaService.limpiar();
+      // La lista de precios pertenece al TPV: no debe sobrevivir al vendedor que
+      // la sincronizó (fuga medida el 2026-12-17).
+      try {
+        await PriceListCacheService().limpiar();
+      } catch (e) {
+        debugPrint('⚠️ No se pudo limpiar la lista de precios al salir: $e');
+      }
       print('👋 Usuario cerró sesión exitosamente');
     } catch (e) {
       print('❌ Error al cerrar sesión: $e');

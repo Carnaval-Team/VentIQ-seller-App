@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -11,6 +12,7 @@ import '../utils/uuid_generator.dart';
 import 'admin_access_service.dart';
 import 'order_service.dart';
 import 'offline_database_service.dart';
+import 'price_list_cache_service.dart';
 
 /// El dispositivo guarda datos offline sin subir de otra tienda. Borrarlos para
 /// abrir la nueva tienda los perdería: hay que volver a entrar con la tienda
@@ -702,6 +704,15 @@ class UserPreferencesService {
 
     // Limpiar promociones al cerrar sesión
     await clearPromotionData();
+
+    // La lista de precios es **del TPV**, no del teléfono: si no se limpia, el
+    // siguiente vendedor hereda los precios del anterior (medido el
+    // 2026-12-17 cambiando de usuario).
+    try {
+      await PriceListCacheService().limpiar();
+    } catch (e) {
+      debugPrint('⚠️ No se pudo limpiar la lista de precios al salir: $e');
+    }
 
     // No borrar store_config / monedas / tasas aquí: un logout (sobre todo
     // offline) debe poder volver a entrar sin re-sincronizar toda la tienda.

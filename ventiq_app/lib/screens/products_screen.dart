@@ -95,6 +95,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
   /// Si el TPV resincroniza (o el admin cambia la lista), la caché en memoria
   /// deja de valer: si no, el listado seguía pintando el precio anterior.
   static final Map<int, String?> _cacheListaVersion = {};
+
+  /// TPV al que pertenece cada entrada de `_productsCache`. Con otro TPV (otro
+  /// vendedor) no se reutiliza: era otra vía de fuga de precios entre usuarios.
+  static final Map<int, int?> _cacheTpv = {};
   static const Duration _cacheExpiration = Duration(minutes: 5);
 
   // USD rate data
@@ -262,10 +266,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
       // Verificar caché si no es refresh forzado y estamos online
       final String? versionLista =
           (await PriceListCacheService().leer())?.version;
+      final int? idTpvCache = await _userPreferencesService.getIdTpv();
       if (!forceRefresh &&
           !useLocalData &&
           _isCacheValid(widget.categoryId) &&
-          _cacheListaVersion[widget.categoryId] == versionLista) {
+          _cacheListaVersion[widget.categoryId] == versionLista &&
+          _cacheTpv[widget.categoryId] == idTpvCache) {
         final cachedProducts = _productsCache[widget.categoryId]!;
         setState(() {
           productsBySubcategory = cachedProducts;
@@ -306,6 +312,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       _productsCache[widget.categoryId] = products;
       _cacheTimestamps[widget.categoryId] = DateTime.now();
       _cacheListaVersion[widget.categoryId] = versionLista;
+      _cacheTpv[widget.categoryId] = idTpvCache;
 
       setState(() {
         productsBySubcategory = products;
