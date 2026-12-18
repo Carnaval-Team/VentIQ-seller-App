@@ -834,11 +834,15 @@ title: const Text(
                 index: 2,
                 child: _buildKPICard(
                   title: 'Fondo',
-                  value:
-                      '\$${_formatCurrency(_fondoTotalesPorMoneda['CUP'] ?? 0.0)}',
-                  numericValue: _fondoTotalesPorMoneda['CUP'] ?? 0.0,
-                  formatValue: (v) => '\$${_formatCurrency(v)}',
-                  subtitle: _fondoSubtitle(),
+                  value: _fondoValor(),
+                  numericValue: _fondoTotalesPorMoneda.length == 1
+                      ? _fondoTotalesPorMoneda.values.first
+                      : null,
+                  formatValue: _fondoTotalesPorMoneda.length == 1
+                      ? (v) =>
+                          '${_formatFondoMonto(v)} ${_fondoTotalesPorMoneda.keys.first}'
+                      : null,
+                  subtitle: 'Fondo de inversión',
                   icon: Icons.savings,
                   onTap:
                       () => NavigationGuard.navigateWithPermission(
@@ -911,8 +915,11 @@ title: const Text(
           else
             Text(
               value,
-              style: const TextStyle(
-                fontSize: 24,
+              maxLines: value.contains('\n') ? 4 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: value.contains('\n') ? 16 : 24,
+                height: value.contains('\n') ? 1.25 : null,
                 fontWeight: FontWeight.bold,
                 color: AppColors.textPrimary,
               ),
@@ -1622,13 +1629,28 @@ title: const Text(
     }
   }
 
-  /// Subtítulo del card Fondo: otras monedas del fondo si las hay.
-  String _fondoSubtitle() {
-    final otras = _fondoTotalesPorMoneda.entries
-        .where((e) => e.key != 'CUP')
-        .map((e) => '${e.key}: \$${_formatCurrency(e.value)}')
-        .toList();
-    return otras.isEmpty ? 'Fondo de inversión' : otras.join(' · ');
+  /// Monto del fondo con miles por espacio (`1 234.50`), sin abreviar a K/M.
+  String _formatFondoMonto(double value) {
+    final negativo = value < 0;
+    final texto = value.abs().toStringAsFixed(2);
+    final partes = texto.split('.');
+    final entero = partes.first;
+    final buffer = StringBuffer();
+    for (var i = 0; i < entero.length; i++) {
+      if (i > 0 && (entero.length - i) % 3 == 0) buffer.write(' ');
+      buffer.write(entero[i]);
+    }
+    return '${negativo ? '-' : ''}$buffer.${partes.last}';
+  }
+
+  /// Valor principal del KPI Fondo: una línea por moneda (nunca solo CUP).
+  String _fondoValor() {
+    if (_fondoTotalesPorMoneda.isEmpty) return '0.00';
+    final ordenadas = _fondoTotalesPorMoneda.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return ordenadas
+        .map((e) => '${_formatFondoMonto(e.value)} ${e.key}')
+        .join('\n');
   }
 
   /// Obtiene la etiqueta de comparación para el período anterior

@@ -108,6 +108,7 @@ class CompraAportesPanel extends StatefulWidget {
     required this.modoLiquidacion,
     required this.idTienda,
     this.onCambio,
+    this.accionesFijas = false,
   });
 
   final int idCompra;
@@ -126,6 +127,10 @@ class CompraAportesPanel extends StatefulWidget {
   /// Avisa a la pantalla de que algo cambió (aporte registrado, aporte
   /// devuelto, compra pagada) para que recargue su detalle.
   final VoidCallback? onCambio;
+
+  /// Si es true, el resumen y «Registrar aporte» quedan fijos arriba y el
+  /// detalle hace scroll debajo (requiere altura acotada del padre).
+  final bool accionesFijas;
 
   @override
   State<CompraAportesPanel> createState() => _CompraAportesPanelState();
@@ -395,33 +400,121 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
         final ancho = constraints.maxWidth;
         final conTabla = ancho >= _anchoTablaAportes;
         final conLateral = ancho >= _anchoDosColumnasAportes;
-        final desglose = _panelDesglose(resumen, conTabla);
-        final participacion = _panelParticipacion(resumen);
+        final cabecera = <Widget>[
+          _panelCifras(resumen, ancho),
+          ..._bandas(resumen),
+          const SizedBox(height: 12),
+          _barraAccionesAporte(resumen),
+          const SizedBox(height: 12),
+        ];
+        final detalle = <Widget>[
+          _panelParticipacion(resumen),
+          const SizedBox(height: 12),
+          if (conLateral)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _panelDesglose(resumen, conTabla)),
+              ],
+            )
+          else
+            _panelDesglose(resumen, conTabla),
+          const SizedBox(height: 12),
+          _panelHistorial(resumen),
+        ];
+
+        if (widget.accionesFijas) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...cabecera,
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: detalle,
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _panelCifras(resumen, ancho),
-            ..._bandas(resumen),
-            if (conLateral)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: desglose),
-                  const SizedBox(width: 12),
-                  SizedBox(width: 340, child: participacion),
-                ],
-              )
-            else ...[
-              desglose,
-              const SizedBox(height: 12),
-              participacion,
-            ],
-            const SizedBox(height: 12),
-            _panelHistorial(resumen),
-          ],
+          children: [...cabecera, ...detalle],
         );
       },
+    );
+  }
+
+  /// Acciones siempre arriba: registrar aporte y pagar.
+  Widget _barraAccionesAporte(AportesResumen r) {
+    final puedeAportar = r.puedeRegistrar;
+    final motivoAporte = puedeAportar
+        ? null
+        : (widget.estado == 'creada'
+              ? 'La compra ya está cubierta al 100 %: no queda faltante por aportar.'
+              : 'Sólo se aporta a una compra en estado creada.');
+
+    Widget conAyuda(String? ayuda, Widget hijo) =>
+        ayuda == null ? hijo : Tooltip(message: ayuda, child: hijo);
+
+    return panelCompras(
+      children: [
+        tituloSeccionCompras('Acciones'),
+        SizedBox(
+          height: 44,
+          width: double.infinity,
+          child: conAyuda(
+            motivoAporte,
+            FilledButton.icon(
+              onPressed: puedeAportar && !_ocupado ? _registrarAporte : null,
+              icon: const Icon(Icons.add_circle_outline, size: 18),
+              label: const Text('Registrar aporte'),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 44,
+          width: double.infinity,
+          child: conAyuda(
+            r.puedePagar ? null : r.motivoBloqueo,
+            OutlinedButton.icon(
+              onPressed: r.puedePagar && !_ocupado ? _pagar : null,
+              icon: const Icon(Icons.payments_outlined, size: 18),
+              label: const Text('Pagar compra'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                side: const BorderSide(color: AppColors.primary),
+              ),
+            ),
+          ),
+        ),
+        if (!r.puedePagar && r.motivoBloqueo != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            r.motivoBloqueo!,
+            style: const TextStyle(
+              fontSize: 11,
+              height: 1.3,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        const Text(
+          'Los aportes no entran en el fondo ni se acumulan como saldo del '
+          'inversor; viven atados a esta compra.',
+          style: TextStyle(
+            fontSize: 11,
+            height: 1.3,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
     );
   }
 
@@ -1139,18 +1232,6 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
       );
     }
 
-    // `puedeRegistrar` lo resuelve el servidor: compra en `creada`, con total a
-    // financiar y con faltante. `motivoBloqueo` habla del pago, no de aportar.
-    final puedeAportar = r.puedeRegistrar;
-    final motivoAporte = puedeAportar
-        ? null
-        : (widget.estado == 'creada'
-              ? 'La compra ya está cubierta al 100 %: no queda faltante por aportar.'
-              : 'Sólo se aporta a una compra en estado creada.');
-
-    Widget conAyuda(String? ayuda, Widget hijo) =>
-        ayuda == null ? hijo : Tooltip(message: ayuda, child: hijo);
-
     return panelCompras(
       children: [
         tituloSeccionCompras(
@@ -1269,58 +1350,6 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 44,
-          width: double.infinity,
-          child: conAyuda(
-            motivoAporte,
-            FilledButton.icon(
-              onPressed: puedeAportar && !_ocupado ? _registrarAporte : null,
-              icon: const Icon(Icons.add_circle_outline, size: 18),
-              label: const Text('Registrar aporte'),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 44,
-          width: double.infinity,
-          child: conAyuda(
-            r.puedePagar ? null : r.motivoBloqueo,
-            OutlinedButton.icon(
-              onPressed: r.puedePagar && !_ocupado ? _pagar : null,
-              icon: const Icon(Icons.payments_outlined, size: 18),
-              label: const Text('Pagar compra'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                side: const BorderSide(color: AppColors.primary),
-              ),
-            ),
-          ),
-        ),
-        if (!r.puedePagar && r.motivoBloqueo != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            r.motivoBloqueo!,
-            style: const TextStyle(
-              fontSize: 11,
-              height: 1.3,
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ],
-        const SizedBox(height: 10),
-        const Text(
-          'Los aportes no entran en el fondo ni se acumulan como saldo del '
-          'inversor; viven atados a esta compra.',
-          style: TextStyle(
-            fontSize: 11,
-            height: 1.35,
-            color: AppColors.textSecondary,
-          ),
         ),
       ],
     );

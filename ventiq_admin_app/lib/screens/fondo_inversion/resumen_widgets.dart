@@ -8,7 +8,7 @@ import '../../models/pendientes.dart';
 import '../../widgets/motion/motion.dart';
 import 'resumen_calculos.dart';
 
-/// Cifra monetaria del resumen: `1,234.50` con separador de miles.
+/// Cifra monetaria del resumen: `1 234.50` (miles con espacio, sin comas).
 String cifraMoneda(double valor) {
   final negativo = valor < 0;
   final texto = valor.abs().toStringAsFixed(2);
@@ -16,7 +16,7 @@ String cifraMoneda(double valor) {
   final entero = partes.first;
   final buffer = StringBuffer();
   for (var i = 0; i < entero.length; i++) {
-    if (i > 0 && (entero.length - i) % 3 == 0) buffer.write(',');
+    if (i > 0 && (entero.length - i) % 3 == 0) buffer.write(' ');
     buffer.write(entero[i]);
   }
   return '${negativo ? '-' : ''}$buffer.${partes.last}';
@@ -191,11 +191,16 @@ class ResumenKpiCard extends StatelessWidget {
     }
 
     final estilo = TextStyle(
-      fontSize: compact ? 22 : 26,
+      fontSize: compact ? 28 : 34,
       fontWeight: FontWeight.w700,
-      letterSpacing: -0.6,
+      letterSpacing: -0.8,
       color: AppColors.textPrimary,
     );
+
+    final multilinea = value.contains('\n');
+    final estiloValor = multilinea
+        ? estilo.copyWith(fontSize: compact ? 22 : 26, height: 1.2)
+        : estilo;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -213,9 +218,9 @@ class ResumenKpiCard extends StatelessWidget {
                 )
               : Text(
                   value,
-                  maxLines: 1,
+                  maxLines: multilinea ? 4 : 1,
                   overflow: TextOverflow.ellipsis,
-                  style: estilo.copyWith(
+                  style: estiloValor.copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -357,6 +362,7 @@ class ResumenSeccion extends StatelessWidget {
     required this.child,
     this.compact = false,
     this.revealIndex,
+    this.onTapCabecera,
   });
 
   final String titulo;
@@ -368,8 +374,50 @@ class ResumenSeccion extends StatelessWidget {
   /// Posición en la entrada escalonada del resumen. `null` = sin animación.
   final int? revealIndex;
 
+  /// Tap en el título/subtítulo (no en el contenido ni en [accion]).
+  final VoidCallback? onTapCabecera;
+
   @override
   Widget build(BuildContext context) {
+    final cabecera = Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                titulo,
+                style: TextStyle(
+                  fontSize: compact ? 13 : 14,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.1,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              if (subtitulo != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitulo!,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (accion != null) accion!,
+        if (onTapCabecera != null && accion == null)
+          const Icon(
+            Icons.chevron_right,
+            size: 20,
+            color: AppColors.textSecondary,
+          ),
+      ],
+    );
+
     final caja = Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -386,38 +434,20 @@ class ResumenSeccion extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      titulo,
-                      style: TextStyle(
-                        fontSize: compact ? 13 : 14,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.1,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    if (subtitulo != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitulo!,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
+          if (onTapCabecera == null)
+            cabecera
+          else
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onTapCabecera,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: cabecera,
                 ),
               ),
-              if (accion != null) accion!,
-            ],
-          ),
+            ),
           SizedBox(height: compact ? 10 : 14),
           child,
         ],

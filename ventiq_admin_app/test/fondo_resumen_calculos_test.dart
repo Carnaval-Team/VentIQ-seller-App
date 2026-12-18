@@ -65,16 +65,17 @@ void main() {
       expect(reservadoFondo(null), isEmpty);
     });
 
-    test('cuentasFondo y movimientosPeriodo salen de claves', () {
+    test('cuentasFondo cuenta id_cuenta distintos, no filas medio×moneda', () {
       final caja = {
         'claves': [
-          {'moneda': 'USD', 'n_movimientos_periodo': 2},
-          {'moneda': 'USD', 'n_movimientos_periodo': 3},
-          {'moneda': 'CUP', 'n_movimientos_periodo': 1},
+          {'id_cuenta': 32, 'moneda': 'USD', 'n_movimientos_periodo': 2},
+          {'id_cuenta': 32, 'moneda': 'CUP', 'n_movimientos_periodo': 3},
+          {'id_cuenta': 33, 'moneda': 'CUP', 'n_movimientos_periodo': 1},
         ],
       };
 
-      expect(cuentasFondo(caja), 3);
+      // Dos cuentas reales aunque haya tres claves.
+      expect(cuentasFondo(caja), 2);
       expect(movimientosPeriodo(caja), 6);
       expect(cuentasFondo(null), 0);
     });
@@ -184,23 +185,54 @@ void main() {
   });
 
   group('gananciaPeriodo', () {
-    test('suma la ganancia reportada en CUP', () {
+    test('agrega ganancia retirada por moneda, no un total CUP cruzado', () {
       final liquidaciones = [
         FdiLiquidacion.fromJson({
           'id': 1,
-          'ganancia_reporte': 5000.25,
+          'ganancia_reporte': 99999, // no se usa si hay detalle
+          'detalle': [
+            {
+              'moneda': 'USD',
+              'monto_ganancia_retirada': 120.5,
+            },
+            {
+              'moneda': 'CUP',
+              'monto_ganancia_retirada': 5000,
+            },
+            {
+              'moneda': 'usd',
+              'monto_ganancia_retirada': 30,
+            },
+          ],
         }),
         FdiLiquidacion.fromJson({
           'id': 2,
-          'ganancia_reporte': 3214.30,
+          'ganancia_reporte': 200,
+          'detalle': [
+            {'moneda': 'CUP', 'monto_ganancia_retirada': 800},
+          ],
         }),
       ];
 
       final ganancia = gananciaPeriodo(liquidaciones);
 
-      expect(ganancia.cup, closeTo(8214.55, 0.001));
       expect(ganancia.liquidaciones, 2);
       expect(ganancia.vacio, isFalse);
+      expect(ganancia.porMoneda.map((c) => c.moneda).toList(), ['CUP', 'USD']);
+      expect(ganancia.porMoneda[0].valor, closeTo(5800, 0.001));
+      expect(ganancia.porMoneda[1].valor, closeTo(150.5, 0.001));
+    });
+
+    test('sin detalle usa ganancia_reporte como CUP legado', () {
+      final ganancia = gananciaPeriodo([
+        FdiLiquidacion.fromJson({
+          'id': 1,
+          'ganancia_reporte': 3214.30,
+        }),
+      ]);
+
+      expect(ganancia.porMoneda.single.moneda, 'CUP');
+      expect(ganancia.porMoneda.single.valor, closeTo(3214.30, 0.001));
     });
 
     test('sin liquidaciones queda vacío, no 0.00', () {
@@ -208,6 +240,7 @@ void main() {
 
       expect(ganancia.vacio, isTrue);
       expect(ganancia.liquidaciones, 0);
+      expect(ganancia.porMoneda, isEmpty);
     });
   });
 
@@ -243,6 +276,48 @@ void main() {
       expect(monedaNormalizada(null), kSinDato);
       expect(monedaNormalizada('  '), kSinDato);
       expect(monedaNormalizada('usd'), 'USD');
+    });
+  });
+
+  group('porcionesFondo', () {
+    test('etiqueta incluye inversor y filtra por moneda', () {
+      final caja = {
+        'claves': [
+          {
+            'inversor': 'Yoelvis',
+            'cuenta': 'Principal',
+            'medio_pago': 'Efectivo',
+            'moneda': 'CUP',
+            'saldo': 11220,
+          },
+          {
+            'inversor': 'Cesar',
+            'cuenta': 'Principal',
+            'medio_pago': 'Efectivo',
+            'moneda': 'CUP',
+            'saldo': 5610,
+          },
+          {
+            'inversor': 'Yoelvis',
+            'cuenta': 'Principal',
+            'medio_pago': 'Efectivo',
+            'moneda': 'USD',
+            'saldo': 8803.52,
+          },
+        ],
+      };
+
+      final cup = porcionesFondo(caja, moneda: 'CUP');
+      expect(cup.length, 2);
+      expect(cup.first.etiqueta, contains('Yoelvis'));
+      expect(cup.first.etiqueta, contains('Principal'));
+      expect(cup.first.moneda, 'CUP');
+      expect(cup.map((p) => p.etiqueta).toList(), isNot(contains(contains('USD'))));
+
+      final usd = porcionesFondo(caja, moneda: 'USD');
+      expect(usd.length, 1);
+      expect(usd.single.etiqueta, startsWith('Yoelvis'));
+      expect(usd.single.valor, 8803.52);
     });
   });
 }

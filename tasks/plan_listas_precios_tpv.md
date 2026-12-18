@@ -317,15 +317,17 @@ Cambios:
 |---|---|---|---|
 | `obtener_ipv` | `InventoryService` (IPV) | `valor_total_ventas` = cantidad × precio general | Ventas y margen sobre el importe cobrado; valor del inventario a precio general |
 | `fn_reporte_ventas_ganancias` | `SalesService` | `COALESCE(precio general, promedio vendido)` | Ingreso = importe real; ganancia = importe − costo |
-| `fn_reporte_ventas_con_proveedor_por_turno_v2`, `fn_reporte_cronologico_producto`, `fn_reporte_ventas_producto_por_moneda` | `SalesService` | Leen el precio general en parte del cálculo | Auditar; cambiar solo donde el ingreso o la ganancia usan el general |
+| `fn_reporte_ventas_con_proveedor_por_turno_v2`, `fn_reporte_cronologico_producto` | `SalesService` | Leen el precio general en parte del cálculo | Auditar; cambiar solo donde el ingreso o la ganancia usan el general |
+| `fn_reporte_ventas_producto_por_moneda` | `SalesService` / Tiempo real | Agrupaba producto×moneda y **promediaba** el precio unitario | **Filas separadas** por precio cobrado × lista/general × costo USD (como `por_turno_v2`). Ingresos = Σ cobrado; `es_precio_lista` desde `snapshot_precio`. Script: `sql_updates/fn_reporte_ventas_producto_por_moneda.sql` |
 | `fn_reporte_ventas_con_proveedor_precios_actuales` | `SalesService` | Precio vigente × cantidad | **Sin cambio** (D17) |
 | `fn_reporte_ventas_con_proveedor5` | `SalesService` | No lee el precio general (comprobado en main) | Solo verificar que su ingreso sale de lo vendido |
 | `fn_vista_precios_productos3`, `get_margenes_comerciales_by_tienda` | Precios / márgenes | Catálogo a precio general | Sin cambio |
 
 - En todos se mantiene la exclusión de los productos que son solo ingredientes (D25), y se comprueba antes y después que siga funcionando.
-- No se crea un reporte por lista (D31).
+- No se crea un reporte por lista (D31): el Tiempo real ya distingue lista vs general en filas del mismo producto.
 - No se recalculan ventas, pagos ni liquidaciones históricas.
 - Cada función modificada lleva su script, una prueba de contrato SQL y la comparación antes y después en newa.
+- **Regla de fila (producto×moneda):** no promediar precios distintos. Misma gasolina a 400 CUP (general) y a 176 CUP (lista) → dos filas; qty × precio de cada fila cuadra con su total. Si además cambió el costo unitario USD, otra fila (igual que el reporte por turno).
 
 ---
 

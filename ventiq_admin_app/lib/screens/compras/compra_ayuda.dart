@@ -226,25 +226,26 @@ const ConceptoAyuda ayudaTasaFactura = ConceptoAyuda(
       'que de verdad costó pagar.',
 );
 
-/// Ajustes: costos que no son mercancía pero terminan dentro del costo.
+/// Costos adicionales: no son mercancía pero terminan dentro del costo.
 const ConceptoAyuda ayudaAjustes = ConceptoAyuda(
-  titulo: '¿Qué va en los ajustes?',
+  titulo: '¿Qué va en los costos adicionales?',
   queEs:
-      'Los ajustes son los costos de traer la mercancía: flete, aduana, seguro, '
-      'el servicio de la importadora. No son productos, pero se suman al costo '
-      'de cada línea para saber cuánto te costó de verdad lo que entró al '
-      'almacén.',
+      'Los costos adicionales son los de traer la mercancía: flete, aduana, '
+      'seguro, el servicio de la importadora. No son productos, pero se suman '
+      'al costo de cada línea para saber cuánto te costó de verdad lo que '
+      'entró al almacén.',
   detalles: [
-    'Se declaran una vez por compra y el sistema los reparte por cantidad de '
+    'Se declaran al crear la compra y el sistema los reparte por cantidad de '
         'unidades cuando llega la mercancía.',
-    'El «aterrizado» del documento es la mercancía más estos ajustes; los '
+    'El «aterrizado» del documento es la mercancía más estos costos; los '
         'cargos de la recepción (importadora) se suman aparte.',
-    'El «financiado» es la mercancía más solo los ajustes que paga el fondo.',
-    'Si no hay ajustes, el aterrizado es igual a la mercancía.',
+    'El «financiado» es la mercancía más solo los costos adicionales que paga '
+        'el fondo.',
+    'Si no hay costos adicionales, el aterrizado es igual a la mercancía.',
   ],
   ejemplo:
       'Compras 100 cajas por 1.000 USD y pagas 150 USD de flete. '
-      'Mercancía 1.000 · Ajustes 150 · Aterrizado 1.150 USD. '
+      'Mercancía 1.000 · Costos adicionales 150 · Aterrizado 1.150 USD. '
       'Cada caja no te costó 10 USD, te costó 11,50 USD.',
 );
 
@@ -334,15 +335,15 @@ const ConceptoAyuda ayudaCifrasCompra = ConceptoAyuda(
       'Son cuatro números distintos y nunca se suman entre ellos. Cada uno '
       'responde a una pregunta diferente sobre el mismo documento.',
   detalles: [
-    'Mercancía: cantidad × costo unitario de todas las líneas.',
-    'Ajustes: la suma de los costos de traerla (flete, aduana, importadora...).',
-    'Financiado: lo que tiene que poner el fondo. Mercancía + ajustes pagados '
-        'por el fondo.',
-    'Aterrizado del documento: mercancía + ajustes declarados. Los cargos de '
+    'Mercancía: cantidad × costo unitario de todos los productos.',
+    'Costos adicionales: la suma de lo que costó traerla (flete, aduana...).',
+    'Financiado: lo que tiene que poner el fondo. Mercancía + costos '
+        'adicionales pagados por el fondo.',
+    'Aterrizado del documento: mercancía + costos adicionales. Los cargos de '
         'la recepción (importadora) se suman en el panel «Costo aterrizado».',
   ],
   ejemplo:
-      'Mercancía 1.000 · Ajustes 150 (de ellos 100 del fondo) → '
+      'Mercancía 1.000 · Costos adicionales 150 (de ellos 100 del fondo) → '
       'Financiado 1.100 · Aterrizado 1.150 USD.',
 );
 
@@ -390,11 +391,11 @@ const ConceptoAyuda ayudaMonedaFactura = ConceptoAyuda(
   ],
 );
 
-/// Líneas de compra: cantidad y costo unitario.
+/// Productos de la compra: cantidad y costo unitario.
 const ConceptoAyuda ayudaLineasCompra = ConceptoAyuda(
-  titulo: 'Las líneas de la compra',
+  titulo: 'Los productos en la compra',
   queEs:
-      'Cada línea es un producto con la cantidad que compraste y el costo '
+      'Cada fila es un producto con la cantidad que compraste y el costo '
       'unitario pactado. El costo de la línea lo calcula el sistema y no se '
       'edita: es cantidad × costo unitario.',
   detalles: [

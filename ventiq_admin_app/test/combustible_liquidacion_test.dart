@@ -203,12 +203,14 @@ void main() {
       expect(conCapital.tieneCapital, isTrue);
       expect(conCapital.tieneCapitalCompra, isTrue);
       expect(conCapital.tieneCapitalRecepcion, isTrue);
-      expect(conCapital.tieneCapitalMerma, isTrue);
+      // Merma se puede parsear de payloads viejos, pero no baja la ganancia:
+      // la liquidación solo maneja ventas.
+      expect(conCapital.capitalMermaTotal, 2000);
+      expect(conCapital.ganancia, 10000);
+      expect(conCapital.gananciaNeta, 10000);
       expect(conCapital.capitalCompra.single.monto, 120000);
       expect(conCapital.capitalRecepcion.single.monto, 500);
       expect(conCapital.capitalRecepcion.single.esCostoRecepcion, isTrue);
-      expect(conCapital.capitalMermaTotal, 2000);
-      expect(conCapital.gananciaNeta, 8000);
     });
   });
 
@@ -698,6 +700,40 @@ void main() {
         ),
         0,
       );
+    });
+
+    test('resumen de salida: capital del tanque y ganancia por %', () {
+      final salidas = resumenSalidaInversoresCombustible(
+        capital: const [
+          CapitalADevolver(
+            idInversor: 1,
+            nombre: 'Yoelvis',
+            moneda: 'CUP',
+            monto: 120000,
+          ),
+          CapitalADevolver(
+            idInversor: 2,
+            nombre: 'Odeimys',
+            moneda: 'CUP',
+            monto: 80000,
+          ),
+        ],
+        inversores: const [
+          {'id': 1, 'nombre': 'Yoelvis', 'porcentaje': 60},
+          {'id': 2, 'nombre': 'Odeimys', 'porcentaje': 40},
+        ],
+        gananciaRetiradaCup: 1000,
+      );
+      expect(salidas, hasLength(2));
+      expect(salidas[0].nombre, 'Yoelvis');
+      expect(salidas[0].capital.single.pct, closeTo(60, 0.001));
+      expect(salidas[0].capital.single.monto, 120000);
+      expect(salidas[0].gananciaCup, 600);
+      expect(salidas[0].gananciaPct, closeTo(60, 0.001));
+      expect(salidas[1].capital.single.pct, closeTo(40, 0.001));
+      expect(salidas[1].gananciaCup, 400);
+      expect(formatearPctSalidaCombustible(60), '60%');
+      expect(formatearPctSalidaCombustible(43.9), '43.90%');
     });
   });
 

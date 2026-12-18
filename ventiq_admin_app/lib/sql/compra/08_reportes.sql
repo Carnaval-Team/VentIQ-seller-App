@@ -181,9 +181,13 @@ BEGIN
                    s.moneda,
                    s.saldo,
                    c.nombre AS cuenta,
+                   c.id_inversor,
+                   COALESCE(i.nombre, 'Sin inversor') AS inversor,
                    COALESCE(mp.denominacion, 'Medio ' || s.id_medio_pago::text) AS medio_pago
               FROM public.fdi_dat_saldo s
               JOIN public.fdi_dat_cuenta c  ON c.id = s.id_cuenta
+              LEFT JOIN public.fdi_dat_inversor i
+                     ON i.id = c.id_inversor AND i.id_tienda = c.id_tienda
               LEFT JOIN public.app_nom_medio_pago mp ON mp.id = s.id_medio_pago
              WHERE s.id_tienda = p_id_tienda
         ),
@@ -207,6 +211,8 @@ BEGIN
         filas AS (
             SELECT k.id_cuenta,
                    k.cuenta,
+                   k.id_inversor,
+                   k.inversor,
                    k.id_medio_pago,
                    k.medio_pago,
                    k.moneda,
@@ -235,6 +241,8 @@ BEGIN
                 SELECT jsonb_agg(jsonb_build_object(
                            'id_cuenta', f.id_cuenta,
                            'cuenta', f.cuenta,
+                           'id_inversor', f.id_inversor,
+                           'inversor', f.inversor,
                            'id_medio_pago', f.id_medio_pago,
                            'medio_pago', f.medio_pago,
                            'moneda', f.moneda,
@@ -244,7 +252,7 @@ BEGIN
                            'n_movimientos', f.n_movimientos,
                            'n_movimientos_periodo', f.n_movimientos_periodo,
                            'ejecutado_periodo', f.ejecutado_periodo)
-                       ORDER BY f.id_cuenta, f.id_medio_pago, f.moneda)
+                       ORDER BY f.inversor, f.id_cuenta, f.id_medio_pago, f.moneda)
                   FROM filas f
             ), '[]'::jsonb),
             -- Un objeto por moneda. No hay total multimoneda a propósito.

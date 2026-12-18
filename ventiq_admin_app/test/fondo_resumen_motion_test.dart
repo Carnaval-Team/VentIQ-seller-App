@@ -96,7 +96,7 @@ void main() {
       expect(find.text('0.00'), findsOneWidget);
 
       await tester.pump(MotionTokens.count);
-      expect(find.text('1,234.50'), findsOneWidget);
+      expect(find.text('1 234.50'), findsOneWidget);
     });
 
     testWidgets('con movimiento reducido pinta el valor final sin contar', (

@@ -84,108 +84,123 @@ void main() {
     ],
   );
 
-  testWidgets('muestra un resumen simple y el reparto entero por inversor', (
+  test('agrupa capital y ganancia por inversor y moneda', () {
+    final cards = agruparLiquidacionInversores(
+      capital: [
+        {
+          'id_inversor': 1,
+          'nombre_snapshot': 'Ana',
+          'moneda': 'CUP',
+          'monto': 100,
+        },
+        {
+          'id_inversor': 1,
+          'nombre_snapshot': 'Ana',
+          'moneda': 'USD',
+          'monto': 5,
+        },
+        {
+          'id_inversor': 2,
+          'nombre_snapshot': 'Luis',
+          'moneda': 'CUP',
+          'monto': 50,
+        },
+      ],
+      ganancia: [
+        {
+          'id_inversor': 1,
+          'nombre_snapshot': 'Ana',
+          'porcentaje_snapshot': 50,
+          'moneda': 'CUP',
+          'monto': 30,
+        },
+        {
+          'id_inversor': 2,
+          'nombre_snapshot': 'Luis',
+          'porcentaje_snapshot': 50,
+          'moneda': 'CUP',
+          'monto': 20,
+        },
+      ],
+    );
+    expect(cards.map((c) => c.nombre).toList(), ['Ana', 'Luis']);
+    expect(cards[0].inversion['CUP'], 100);
+    expect(cards[0].inversion['USD'], 5);
+    expect(cards[0].ganancia['CUP'], 30);
+    expect(cards[0].porcentaje, 50);
+    expect(cards[1].inversion['CUP'], 50);
+    expect(cards[1].ganancia['CUP'], 20);
+  });
+
+  testWidgets('muestra cards por inversor con inversión y ganancia', (
     tester,
   ) async {
     await abrir(
       tester,
       FdiLiquidacionDetalleDialog(
         liquidacion: liquidacion,
-        cargarRepartos: () async => [
-          for (final nombre in ['Ana', 'Luis', 'Eva'])
+        cargarDistribucion: () async => (
+          capital: [
             {
-              'nombre_snapshot': nombre,
-              'porcentaje_snapshot': 33.3333,
-              'monto': 3,
+              'id_inversor': 1,
+              'nombre_snapshot': 'Ana',
               'moneda': 'CUP',
-              'id_medio_pago': 1,
-              'pagado_at': nombre == 'Ana' ? '2026-11-07' : null,
-              'referencia_pago': 'REC-1',
+              'monto': 6,
             },
-        ],
+            {
+              'id_inversor': 2,
+              'nombre_snapshot': 'Luis',
+              'moneda': 'CUP',
+              'monto': 4,
+            },
+          ],
+          ganancia: [
+            {
+              'id_inversor': 1,
+              'nombre_snapshot': 'Ana',
+              'porcentaje_snapshot': 50,
+              'moneda': 'CUP',
+              'monto': 7,
+            },
+            {
+              'id_inversor': 2,
+              'nombre_snapshot': 'Luis',
+              'porcentaje_snapshot': 50,
+              'moneda': 'CUP',
+              'monto': 3,
+            },
+          ],
+        ),
       ),
     );
     expect(find.text('Liquidación #7'), findsOneWidget);
+    expect(find.text('Destino'), findsNothing);
+    expect(find.textContaining('Caja'), findsNothing);
+    expect(find.text('Por inversor'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Eva'),
+      find.text('Luis · 50%'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Ana'), findsOneWidget);
-    expect(find.text('3 CUP'), findsNWidgets(3));
-    expect(find.text('Ganancia repartida'), findsOneWidget);
-    expect(find.text('9 CUP'), findsOneWidget);
-    expect(find.text('Período'), findsOneWidget);
-    expect(find.text('Destino'), findsOneWidget);
-    expect(find.text('Creada'), findsOneWidget);
-    expect(find.text('Venta'), findsOneWidget);
-    expect(find.text('Costo'), findsOneWidget);
-    expect(find.text('Detalle por medio y moneda'), findsNothing);
-    expect(find.text('Filtro'), findsNothing);
-    expect(find.textContaining('REC-1'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('agrupa medios por inversor sin mezclar monedas en móvil', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await abrir(
-      tester,
-      FdiLiquidacionDetalleDialog(
-        liquidacion: liquidacion,
-        cargarRepartos: () async => [
-          {
-            'id_inversor': 1,
-            'nombre_snapshot': 'Ana',
-            'moneda': 'CUP',
-            'monto': 3,
-          },
-          {
-            'id_inversor': 1,
-            'nombre_snapshot': 'Ana',
-            'moneda': 'CUP',
-            'monto': 4,
-          },
-          {
-            'id_inversor': 1,
-            'nombre_snapshot': 'Ana',
-            'moneda': 'USD',
-            'monto': 1,
-          },
-          {
-            'id_inversor': 2,
-            'nombre_snapshot': 'Ana',
-            'moneda': 'CUP',
-            'monto': 2,
-          },
-        ],
-      ),
-    );
-    await tester.scrollUntilVisible(
-      find.text('2 CUP'),
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(find.text('Ana · 50%'), findsOneWidget);
+    expect(find.text('6 CUP'), findsOneWidget);
     expect(find.text('7 CUP'), findsOneWidget);
-    expect(find.text('9 CUP'), findsOneWidget);
-    expect(find.text('1 USD'), findsNWidgets(2));
-    expect(find.text('Ana'), findsNWidgets(3));
+    expect(find.text('4 CUP'), findsOneWidget);
+    expect(find.text('3 CUP'), findsOneWidget);
+    expect(find.text('Inversión'), findsWidgets);
+    expect(find.text('Ganancia'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('permite reintentar si falla el historial', (tester) async {
+  testWidgets('permite reintentar si falla la distribución', (tester) async {
     var intentos = 0;
     await abrir(
       tester,
       FdiLiquidacionDetalleDialog(
         liquidacion: liquidacion,
-        cargarRepartos: () async {
+        cargarDistribucion: () async {
           if (intentos++ == 0) throw Exception('Sin conexión');
-          return [];
+          return (capital: <Map<String, dynamic>>[], ganancia: <Map<String, dynamic>>[]);
         },
       ),
     );
@@ -197,7 +212,7 @@ void main() {
     await tester.tap(find.text('Reintentar'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Esta liquidación no tiene repartos registrados.'),
+      find.textContaining('no tiene capital ni ganancia'),
       findsOneWidget,
     );
     expect(intentos, 2);

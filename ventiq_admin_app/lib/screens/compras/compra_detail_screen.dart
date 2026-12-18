@@ -346,10 +346,11 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
         titulo: 'Las cuatro cifras',
         icono: Icons.summarize_outlined,
         texto:
-            'Mercancía es lo que cuestan los productos. Ajustes es lo que costó '
-            'traerlos. Financiado es lo que puso el fondo. El aterrizado del '
-            'documento es mercancía + ajustes; los cargos de la recepción se '
-            'suman en el panel «Costo aterrizado». Nunca se suman entre ellas.',
+            'Mercancía es lo que cuestan los productos. Costos adicionales es lo '
+            'que costó traerlos. Financiado es lo que puso el fondo. El '
+            'aterrizado del documento es mercancía + costos adicionales; los '
+            'cargos de la recepción se suman en el panel «Costo aterrizado». '
+            'Nunca se suman entre ellas.',
       ),
       PasoTutorialCompra(
         clave: _claveTasa,
@@ -363,7 +364,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
       ),
       PasoTutorialCompra(
         clave: _claveLineasDetalle,
-        titulo: 'Líneas y pendientes',
+        titulo: 'Productos en la compra',
         icono: Icons.list_alt,
         texto:
             'Cada producto con lo pedido, lo recibido y lo que falta. El '
@@ -372,13 +373,13 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
       ),
       PasoTutorialCompra(
         clave: _claveAjustesDetalle,
-        titulo: 'Ajustes del costo',
+        titulo: 'Costos adicionales',
         icono: Icons.tune,
         texto:
             'Flete, aduana, seguro, importadora. Cada uno con cómo se calcula y '
-            'quién lo paga; se reparten por cantidad de unidades. Si alguno '
-            'llegó después del pago, aquí aparece «Por financiar» hasta que se '
-            'cubra.',
+            'quién lo paga; se suman al costo y se reparten por cantidad de '
+            'unidades. Si alguno llegó después del pago, aquí aparece «Por '
+            'financiar» hasta que se cubra.',
       ),
       PasoTutorialCompra(
         clave: _claveCostoAterrizado,
@@ -1168,7 +1169,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
             ),
           if (ajustes > 0) ...[
             if (numero('ajustes_por_asignar') > 0.005) ...[
-              fila('Ajustes', formatearImporteMoneda(ajustes, moneda)),
+              fila('Costos adicionales', formatearImporteMoneda(ajustes, moneda)),
               fila(
                 'Aplicado (${formatearCantidad(numero('pct_recibido') * 100)} % recibido)',
                 formatearImporteMoneda(numero('ajustes_aplicados'), moneda),
@@ -1179,7 +1180,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
               ),
             ] else
               fila(
-                'Ajustes aplicados',
+                'Costos adicionales aplicados',
                 formatearImporteMoneda(numero('ajustes_aplicados'), moneda),
               ),
           ],
@@ -1339,17 +1340,17 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
         child: panelCompras(
           children: [
             tituloSeccionCompras(
-              'Líneas',
+              'Productos en la compra',
               trailing: pastillaCompras(
                 '${detalle.lineas.length} '
-                '${detalle.lineas.length == 1 ? 'línea' : 'líneas'}',
+                '${detalle.lineas.length == 1 ? 'producto' : 'productos'}',
                 denso: true,
               ),
             ),
             if (detalle.lineas.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: textoMetaCompras('La compra no tiene líneas.'),
+                child: textoMetaCompras('La compra no tiene productos.'),
               )
             else if (compacto)
               for (final l in detalle.lineas) _lineaTarjeta(l, c.monedaTotal)
@@ -1570,7 +1571,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
         child: panelCompras(
           children: [
             tituloSeccionCompras(
-              'Ajustes del costo',
+              'Costos adicionales',
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1587,7 +1588,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: textoMetaCompras(
-                  'Sin ajustes: el aterrizado es igual a la mercancía.',
+                  'Sin costos adicionales: el aterrizado es igual a la mercancía.',
                 ),
               )
             else

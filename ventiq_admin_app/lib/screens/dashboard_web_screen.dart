@@ -73,12 +73,28 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
     }
   }
 
-  String _fondoSubtitle() {
-    final otras = _fondoTotalesPorMoneda.entries
-        .where((e) => e.key != 'CUP')
-        .map((e) => '${e.key}: \$${_formatCurrency(e.value)}')
-        .toList();
-    return otras.isEmpty ? 'Fondo de inversión' : otras.join(' · ');
+  /// Monto del fondo con miles por espacio (`1 234.50`), sin abreviar a K/M.
+  String _formatFondoMonto(double value) {
+    final negativo = value < 0;
+    final texto = value.abs().toStringAsFixed(2);
+    final partes = texto.split('.');
+    final entero = partes.first;
+    final buffer = StringBuffer();
+    for (var i = 0; i < entero.length; i++) {
+      if (i > 0 && (entero.length - i) % 3 == 0) buffer.write(' ');
+      buffer.write(entero[i]);
+    }
+    return '${negativo ? '-' : ''}$buffer.${partes.last}';
+  }
+
+  /// Valor principal del KPI Fondo: una línea por moneda (nunca solo CUP).
+  String _fondoValor() {
+    if (_fondoTotalesPorMoneda.isEmpty) return '0.00';
+    final ordenadas = _fondoTotalesPorMoneda.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return ordenadas
+        .map((e) => '${_formatFondoMonto(e.value)} ${e.key}')
+        .join('\n');
   }
 
   Future<void> _loadStoreInfo() async {
@@ -838,13 +854,18 @@ titleSpacing: 20,
       ),
       _buildKpiCard(
         label: 'Fondo',
-        value:
-            '\$${_formatCurrency(_fondoTotalesPorMoneda['CUP'] ?? 0.0)}',
-        numericValue: _fondoTotalesPorMoneda['CUP'] ?? 0.0,
-        formatValue: (v) => '\$${_formatCurrency(v)}',
+        value: _fondoValor(),
+        // Varias monedas no son una sola cifra que contar.
+        numericValue: _fondoTotalesPorMoneda.length == 1
+            ? _fondoTotalesPorMoneda.values.first
+            : null,
+        formatValue: _fondoTotalesPorMoneda.length == 1
+            ? (v) =>
+                '${_formatFondoMonto(v)} ${_fondoTotalesPorMoneda.keys.first}'
+            : null,
         icon: Icons.savings,
         accent: AppColors.primary,
-        hint: _fondoSubtitle(),
+        hint: 'Fondo de inversión',
         onTap: () => Navigator.pushNamed(context, '/fondo-inversion'),
       ),
     ];
@@ -993,9 +1014,14 @@ titleSpacing: 20,
                             )
                           : Text(
                               value,
-                              maxLines: 1,
+                              maxLines: value.contains('\n') ? 4 : 1,
                               overflow: TextOverflow.ellipsis,
-                              style: estiloCifra,
+                              style: value.contains('\n')
+                                  ? estiloCifra.copyWith(
+                                      fontSize: 16,
+                                      height: 1.25,
+                                    )
+                                  : estiloCifra,
                             ),
                     ),
                     if (sparkline != null && sparkline.length > 1) ...[

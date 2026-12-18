@@ -389,3 +389,8 @@ where v.uuid = '3d7bae51-d5db-4523-a196-522a41b006d9';
   `id_lote` (documentado en `tasks/hallazgos_pruebas_newa.md`, HL8).
 - **Reportes (F7)**: `obtener_ipv` y `fn_reporte_ventas_ganancias` solo cambian en
   líneas con snapshot de lista; se miran en el admin, no en el TPV.
+- **Tiempo real (`fn_reporte_ventas_producto_por_moneda`)**: el mismo producto
+  vendido a precio general y a precio de lista debe salir en **dos filas**
+  (etiqueta «· Lista» en la de lista), sin promediar el precio unitario.
+  Ver `tasks/plan_listas_precios_tpv.md` §5 y
+  `sql_updates/fn_reporte_ventas_producto_por_moneda.sql`.

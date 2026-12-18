@@ -26,6 +26,9 @@ class FondoResumenTab extends StatefulWidget {
     super.key,
     required this.idTienda,
     this.onIrA,
+    this.onIrASaldos,
+    this.onIrAInversores,
+    this.onDatosCambiaron,
   });
 
   final int? idTienda;
@@ -33,6 +36,16 @@ class FondoResumenTab extends StatefulWidget {
   /// Navegación inyectable para pruebas de widget. Sin ella se usa
   /// [NavigationGuard.navigateWithPermission].
   final void Function(String ruta)? onIrA;
+
+  /// Cambia a la pestaña Saldos del Fondo. Lo cablea
+  /// [FondoInversionScreen]; si falta, el KPI de disponible no navega.
+  final VoidCallback? onIrASaldos;
+
+  /// Cambia a la pestaña Inversores (cabecera de «Saldo por inversor y medio»).
+  final VoidCallback? onIrAInversores;
+
+  /// Tras liquidar (u otra escritura), el padre debe recargar Saldos/Movimientos.
+  final VoidCallback? onDatosCambiaron;
 
   @override
   State<FondoResumenTab> createState() => _FondoResumenTabState();
@@ -62,6 +75,9 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
   List<FdiLiquidacion> _liquidaciones = const [];
   final Map<String, String> _errores = {};
   DateTime? _actualizado;
+
+  /// Moneda elegida en la dona «Saldo por cuenta y medio» (no mezclar monedas).
+  String? _monedaGraficoSaldo;
 
   @override
   void initState() {
@@ -215,9 +231,10 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
                     children: [
                       _header(compact),
                       SizedBox(height: compact ? 12 : 16),
-                      _accionesRapidas(compact),
-                      SizedBox(height: compact ? 14 : 18),
+                      // Primero las cifras; debajo, los atajos a operaciones.
                       _kpis(compact),
+                      SizedBox(height: compact ? 14 : 18),
+                      _accionesRapidas(compact),
                       SizedBox(height: compact ? 14 : 18),
                       _graficos(compact),
                       SizedBox(height: compact ? 14 : 18),
@@ -310,10 +327,17 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
   // ── Acciones rápidas ────────────────────────────────────────────────────
 
   Future<void> _abrirLiquidacion() async {
+    // Misma ventana que el resumen (caja); el selector permite cambiarla.
+    final desde = _fecha(_caja?['desde']);
+    final hasta = _fecha(_caja?['hasta']);
     final result = await Navigator.pushNamed(
       context,
       '/fondo-inversion/liquidacion',
-      arguments: const {'mostrarSelectorFechas': true},
+      arguments: {
+        'mostrarSelectorFechas': true,
+        if (desde != null) 'desde': desde,
+        if (hasta != null) 'hasta': hasta,
+      },
     );
     if (result == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -323,6 +347,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
         ),
       );
       _cargar();
+      widget.onDatosCambiaron?.call();
     }
   }
 
@@ -402,13 +427,17 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
     final errorFacturas = _errores['facturas'];
     final errorLiquidaciones = _errores['liquidaciones'];
 
+    // Una moneda: cifra grande + código. Varias: monto por moneda a la vista
+    // (nunca «N monedas» ni un total cruzado).
     final String valorDisponible;
     final String? monedaDisponible;
     if (disponible.length == 1) {
       valorDisponible = cifraMoneda(disponible.first.valor);
       monedaDisponible = disponible.first.moneda;
     } else if (disponible.length > 1) {
-      valorDisponible = '${disponible.length} monedas';
+      valorDisponible = disponible
+          .map((c) => '${cifraMoneda(c.valor)} ${c.moneda}')
+          .join('\n');
       monedaDisponible = null;
     } else {
       valorDisponible = kSinDato;
@@ -416,14 +445,13 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
     }
     final textoReservado = reservado.isEmpty
         ? null
-        : '${cifraMoneda(reservado.first.valor)} ${reservado.first.moneda} reservado';
-    final subtitleDisponible = disponible.length > 1
-        ? disponible
-              .map((c) => '${c.moneda} ${cifraMoneda(c.valor)}')
-              .join(' · ')
-        : [textoReservado, '${cuentasFondo(_caja)} cuentas']
-              .whereType<String>()
-              .join(' · ');
+        : reservado.length == 1
+        ? '${cifraMoneda(reservado.first.valor)} ${reservado.first.moneda} reservado'
+        : 'Reservado · ${reservado.map((c) => '${cifraMoneda(c.valor)} ${c.moneda}').join(' · ')}';
+    final subtitleDisponible = [
+      textoReservado,
+      '${cuentasFondo(_caja)} cuentas',
+    ].whereType<String>().join(' · ');
 
     final comprasAbiertas = _panel?.comprasAbiertas;
     final subtitlePendiente = pendientes.isEmpty
@@ -436,7 +464,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       ResumenKpiCard(
         label: 'Disponible del fondo',
         value: valorDisponible,
-        // Solo cuenta cuando hay una única moneda: «2 monedas» no es una cifra.
+        // Solo cuenta cuando hay una única moneda: varias no son una cifra.
         valor: disponible.length == 1 ? disponible.first.valor : null,
         formato: disponible.length == 1 ? cifraMoneda : null,
         valorMoneda: monedaDisponible,
@@ -447,6 +475,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
         cargando: _cargando && _caja == null,
         error: errorCaja,
         onReintentar: _cargar,
+        onTap: widget.onIrASaldos,
       ),
       ResumenKpiCard(
         label: 'Pendiente de recibir',
@@ -486,10 +515,20 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       ),
       ResumenKpiCard(
         label: 'Ganancia del período',
-        value: ganancia.vacio ? kSinDato : cifraMoneda(ganancia.cup),
-        valor: ganancia.vacio ? null : ganancia.cup,
-        formato: ganancia.vacio ? null : cifraMoneda,
-        valorMoneda: ganancia.vacio ? null : 'CUP',
+        value: ganancia.vacio
+            ? kSinDato
+            : ganancia.porMoneda.length == 1
+            ? cifraMoneda(ganancia.porMoneda.first.valor)
+            : ganancia.porMoneda
+                  .map((c) => '${cifraMoneda(c.valor)} ${c.moneda}')
+                  .join('\n'),
+        valor: ganancia.porMoneda.length == 1
+            ? ganancia.porMoneda.first.valor
+            : null,
+        formato: ganancia.porMoneda.length == 1 ? cifraMoneda : null,
+        valorMoneda: ganancia.porMoneda.length == 1
+            ? ganancia.porMoneda.first.moneda
+            : null,
         subtitle: ganancia.vacio
             ? (errorLiquidaciones == null
                   ? 'Sin liquidaciones en el período'
@@ -549,7 +588,15 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
 
   Widget _graficos(bool compact) {
     final saldos = saldoPorMoneda(_caja);
-    final monedaSaldo = saldos.isEmpty ? null : saldos.first.moneda;
+    final monedasDisponibles = [for (final s in saldos) s.moneda];
+    // Conserva la elección del usuario si sigue existiendo; si no, la dominante.
+    final monedaSaldo = () {
+      final elegida = _monedaGraficoSaldo;
+      if (elegida != null && monedasDisponibles.contains(elegida)) {
+        return elegida;
+      }
+      return monedasDisponibles.isEmpty ? null : monedasDisponibles.first;
+    }();
     final porciones = monedaSaldo == null
         ? const <PorcionFondo>[]
         : porcionesFondo(_caja, moneda: monedaSaldo);
@@ -592,20 +639,53 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
     );
 
     final tarjetaSaldo = ResumenSeccion(
-      titulo: 'Saldo por cuenta y medio',
-      subtitulo: monedaSaldo == null
-          ? 'Saldos del fondo'
-          : 'Saldos del fondo · $monedaSaldo',
+      titulo: 'Saldo por inversor y medio',
+      subtitulo: widget.onIrAInversores == null
+          ? (monedaSaldo == null
+                ? 'Saldos del fondo por inversor'
+                : 'Saldos del fondo · $monedaSaldo')
+          : 'Toca el título para ver inversores y cuentas'
+                '${monedaSaldo == null ? '' : ' · gráfico en $monedaSaldo'}',
       compact: compact,
       revealIndex: 6,
+      onTapCabecera: widget.onIrAInversores,
       child: _errores['caja'] != null
           ? ResumenEstado(texto: _errores['caja']!, onReintentar: _cargar)
           : _cargando && _caja == null
           ? const ResumenEstado(texto: 'Cargando saldos…', alto: 110)
-          : ResumenGraficoSaldo(
-              porciones: porciones,
-              moneda: monedaSaldo ?? '',
-              compact: compact,
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (monedasDisponibles.length > 1) ...[
+                  Text(
+                    'Moneda del gráfico',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final m in monedasDisponibles)
+                        ChoiceChip(
+                          label: Text(m),
+                          selected: m == monedaSaldo,
+                          onSelected: (_) =>
+                              setState(() => _monedaGraficoSaldo = m),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                ResumenGraficoSaldo(
+                  porciones: porciones,
+                  moneda: monedaSaldo ?? '',
+                  compact: compact,
+                ),
+              ],
             ),
     );
 
