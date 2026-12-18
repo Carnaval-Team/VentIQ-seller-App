@@ -43,7 +43,32 @@ abstract class HomeCatalogoGateway {
     List<int> idsCategorias = const <int>[],
     String? texto,
     bool soloDisponibles = false,
+    int? afterId,
   });
+
+  /// Estado de la última página devuelta por [productos].
+  ///
+  /// Con el bundle del Home la lista viene paginada; con las RPC antiguas
+  /// (fallback) no hay más páginas que pedir.
+  PaginaProductos get ultimaPagina;
+}
+
+/// Una página de productos del nivel actual.
+@immutable
+class PaginaProductos {
+  const PaginaProductos({this.hayMas = false, this.siguienteId});
+
+  const PaginaProductos.vacia() : hayMas = false, siguienteId = null;
+
+  /// `true` si el backend tiene más filas después de esta página.
+  final bool hayMas;
+
+  /// Id del último producto servido; es la clave para pedir la siguiente
+  /// página (keyset, no offset).
+  final int? siguienteId;
+
+  @override
+  String toString() => 'PaginaProductos(hayMas: $hayMas, siguiente: $siguienteId)';
 }
 
 /// Tope de categorías que se consultan de golpe al abrir un grupo.
@@ -54,6 +79,12 @@ abstract class HomeCatalogoGateway {
 /// tienda enseña los productos de las 8 primeras categorías y sigue siendo
 /// usable en vez de colgarse.
 const int kMaxCategoriasGrupo = 8;
+
+/// Filas por página del catálogo del Home.
+///
+/// 50 es lo que cabe en dos pantallas de móvil y lo que evita que una categoría
+/// de 825 productos (medido en producción) viaje entera de una vez.
+const int kTamanoPaginaProductos = 50;
 
 /// Implementación real: RPC de Supabase + caché en memoria + snapshot en disco.
 ///
@@ -96,6 +127,13 @@ class HomeCatalogService implements HomeCatalogoGateway {
   /// Cache local del modo offline. Solo se construye cuando hace falta.
   HomeOfflineSource get _offline =>
       _offlineInyectada ?? (_offlineCache ??= _HomeOfflineSourceCache());
+
+  /// Última página servida por [productos] (vacía si no hay más o si se usó la
+  /// ruta antigua, que no pagina).
+  PaginaProductos _ultimaPagina = const PaginaProductos.vacia();
+
+  @override
+  PaginaProductos get ultimaPagina => _ultimaPagina;
 
   /// Caché en memoria. Evita repetir la RPC al volver al Home desde otra
   /// pantalla, que es lo que pasa decenas de veces por turno.
@@ -241,9 +279,12 @@ class HomeCatalogService implements HomeCatalogoGateway {
     List<int> idsCategorias = const <int>[],
     String? texto,
     bool soloDisponibles = false,
+    int? afterId,
   }) async {
     final String? busqueda =
         (texto == null || texto.trim().isEmpty) ? null : texto.trim();
+
+    _ultimaPagina = const PaginaProductos.vacia();
 
     // Modo offline / full-offline: el cache local manda. No se enriquece con la
     // disponibilidad de elaborados porque eso también es una RPC.
@@ -257,6 +298,124 @@ class HomeCatalogService implements HomeCatalogoGateway {
       return locales;
     }
 
+    try {
+      // Camino nuevo: una sola llamada con página acotada y proyección mínima.
+      try {
+        return await _productosDesdeBundle(
+          contexto: contexto,
+          idsCategorias: idsCategorias,
+          busqueda: busqueda,
+          soloDisponibles: soloDisponibles,
+          afterId: afterId,
+        );
+      } catch (e) {
+        if (!esRpcNoDisponible(e)) rethrow;
+        debugPrint(
+          '⚠️ Home: bundle v1 no disponible ($e). Se usan las RPC de siempre.',
+        );
+      }
+      return await _productosLegado(
+        contexto: contexto,
+        idsCategorias: idsCategorias,
+        busqueda: busqueda,
+        soloDisponibles: soloDisponibles,
+      );
+    } catch (e) {
+      // Falla la red (o el modo offline se activó a media petición): se
+      // devuelve lo que haya en el cache local, que es lo que permite seguir
+      // vendiendo. Sin cache, lista vacía y log claro; nunca una excepción que
+      // tumbe el drawer.
+      debugPrint('❌ HomeCatalogService.productos: $e');
+
+      final List<HomeProducto> locales = await _productosDesdeCache(
+        idsCategorias: idsCategorias,
+        texto: busqueda,
+        soloDisponibles: soloDisponibles,
+      );
+      if (locales.isNotEmpty) {
+        debugPrint('📦 Productos desde cache offline: ${locales.length}');
+      } else {
+        debugPrint(
+          '⚠️ Sin red y sin productos en cache para categorías $idsCategorias: '
+          'el drawer mostrará el nivel vacío.',
+        );
+      }
+      return locales;
+    }
+  }
+
+  /// Pide una página al bundle v1 (una llamada para todo el grupo).
+  Future<List<HomeProducto>> _productosDesdeBundle({
+    required HomeContexto contexto,
+    required List<int> idsCategorias,
+    required String? busqueda,
+    required bool soloDisponibles,
+    required int? afterId,
+  }) async {
+    final dynamic respuesta = await withNetworkRetry(
+      () => _supabase.rpc(
+        'get_home_bundle_tpv_v1',
+        params: <String, dynamic>{
+          'p_tienda_id': contexto.idTienda,
+          'p_tpv_id': contexto.idTpv,
+          'p_id_categoria': null,
+          'p_ids_categorias':
+              idsCategorias.isEmpty
+                  ? null
+                  : idsCategorias.take(kMaxCategoriasGrupo).toList(),
+          'p_text_search': busqueda,
+          'p_solo_disponibles': soloDisponibles,
+          'p_limit': kTamanoPaginaProductos,
+          'p_after_id': afterId,
+        },
+      ),
+      description: 'Cargar productos (bundle)',
+    );
+
+    final ({List<HomeProducto> productos, PaginaProductos pagina}) leido =
+        parsearBundle((respuesta as Map).cast<String, dynamic>());
+    _ultimaPagina = leido.pagina;
+    return _conDisponibilidadElaborados(leido.productos, contexto);
+  }
+
+  /// Lee la respuesta del bundle. Pura y testeable sin red.
+  @visibleForTesting
+  static ({List<HomeProducto> productos, PaginaProductos pagina}) parsearBundle(
+    Map<String, dynamic> bundle,
+  ) {
+    final List<dynamic> filas =
+        (bundle['productos'] as List?) ?? const <dynamic>[];
+    final List<HomeProducto> productos =
+        filas
+            .whereType<Map>()
+            .map(
+              (Map<dynamic, dynamic> m) =>
+                  HomeProducto.fromJson(m.cast<String, dynamic>()),
+            )
+            .toList();
+
+    final Object? crudoSiguiente = bundle['siguiente_id'];
+    final int? siguiente =
+        crudoSiguiente is int
+            ? crudoSiguiente
+            : int.tryParse('$crudoSiguiente');
+
+    return (
+      productos: productos,
+      pagina: PaginaProductos(
+        hayMas: bundle['hay_mas'] == true && siguiente != null,
+        siguienteId: siguiente,
+      ),
+    );
+  }
+
+  /// Camino anterior: una RPC por categoría del grupo (hasta 8 viajes).
+  Future<List<HomeProducto>> _productosLegado({
+    required HomeContexto contexto,
+    required List<int> idsCategorias,
+    required String? busqueda,
+    required bool soloDisponibles,
+  }) async {
     // Sin ids: una sola llamada con categoría nula, que en la RPC significa
     // "todo el catálogo vendible del TPV". Es el camino de la búsqueda global.
     final List<int?> categorias =
@@ -271,8 +430,7 @@ class HomeCatalogService implements HomeCatalogoGateway {
       );
     }
 
-    try {
-      final List<List<HomeProducto>> partes = await Future.wait(
+    final List<List<HomeProducto>> partes = await Future.wait(
         categorias.map((int? idCategoria) async {
           final List<dynamic> filas = await withNetworkRetry(
             () async {
@@ -317,29 +475,7 @@ class HomeCatalogService implements HomeCatalogoGateway {
         }),
       );
 
-      return _conDisponibilidadElaborados(_unirPorId(partes), contexto);
-    } catch (e) {
-      // Falla la red (o el modo offline se activó a media petición): se
-      // devuelve lo que haya en el cache local, que es lo que permite seguir
-      // vendiendo. Sin cache, lista vacía y log claro; nunca una excepción que
-      // tumbe el drawer.
-      debugPrint('❌ HomeCatalogService.productos: $e');
-
-      final List<HomeProducto> locales = await _productosDesdeCache(
-        idsCategorias: idsCategorias,
-        texto: busqueda,
-        soloDisponibles: soloDisponibles,
-      );
-      if (locales.isNotEmpty) {
-        debugPrint('📦 Productos desde cache offline: ${locales.length}');
-      } else {
-        debugPrint(
-          '⚠️ Sin red y sin productos en cache para categorías $idsCategorias: '
-          'el drawer mostrará el nivel vacío.',
-        );
-      }
-      return locales;
-    }
+    return _conDisponibilidadElaborados(_unirPorId(partes), contexto);
   }
 
   /// `true` si toca leer del cache local. Tolerante: si no se puede saber

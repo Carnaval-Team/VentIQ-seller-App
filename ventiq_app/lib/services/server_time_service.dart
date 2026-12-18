@@ -95,6 +95,21 @@ class ServerTimeService {
   /// al iniciar la app o al recuperar conectividad, sin depender de que otro
   /// servicio dispare una request primero.
   Future<bool> refreshFromNetwork() async {
+    // Si el desfase es reciente no se gasta un viaje: en 2G cada petición
+    // cuesta ~2 s y en el arranque se llamaba dos veces seguidas.
+    final DateTime? ultimo = _lastSyncedAt;
+    if (ultimo != null &&
+        DateTime.now().difference(ultimo) < const Duration(minutes: 10)) {
+      return true;
+    }
+    return _refreshEnVuelo ??= _hacerRefresh().whenComplete(
+      () => _refreshEnVuelo = null,
+    );
+  }
+
+  Future<bool>? _refreshEnVuelo;
+
+  Future<bool> _hacerRefresh() async {
     try {
       final response = await http
           .get(

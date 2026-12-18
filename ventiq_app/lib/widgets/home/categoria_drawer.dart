@@ -612,6 +612,8 @@ class _CategoriaDrawerState extends State<CategoriaDrawer> {
                     },
                   ),
                 ),
+              if (!_c.cargandoNivel && _c.hayMasProductos)
+                SliverToBoxAdapter(child: _botonCargarMas()),
             ],
           ),
         ),
@@ -619,6 +621,39 @@ class _CategoriaDrawerState extends State<CategoriaDrawer> {
         // drawer y «Carrito» lleva al carrito con lo acumulado.
         _pieCarrito(),
       ],
+    );
+  }
+
+  /// «Cargar más» de la página siguiente del catálogo.
+  ///
+  /// Existe porque el bundle del Home devuelve 50 productos (antes venían los
+  /// 825 de una categoría grande en una sola respuesta de ~236 KB, que en 2G no
+  /// termina). El botón solo aparece si el backend dice que hay más.
+  Widget _botonCargarMas() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        VentiqHomeTheme.sectionPadding,
+        0,
+        VentiqHomeTheme.sectionPadding,
+        24,
+      ),
+      child: Center(
+        child:
+            _c.cargandoMas
+                ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  ),
+                )
+                : OutlinedButton.icon(
+                  onPressed: () => _c.cargarMasProductos(),
+                  icon: const Icon(Icons.expand_more_rounded, size: 18),
+                  label: const Text('Cargar más'),
+                ),
+      ),
     );
   }
 

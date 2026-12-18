@@ -3,7 +3,10 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../config/link_state.dart';
+import '../config/net_policy.dart';
 import '../config/supabase_config.dart';
+import 'net_telemetry.dart';
 import 'server_time_service.dart';
 
 /// Servicio para monitorear el estado de conectividad de la aplicación
@@ -30,11 +33,23 @@ class ConnectivityService {
 
   // Configuración
   static const Duration _checkInterval = Duration(seconds: 30);
-  static const Duration _timeoutDuration = Duration(seconds: 8);
+  static const Duration _checkIntervalLenta = Duration(seconds: 90);
   static String get _testUrl =>
       '${SupabaseConfig.supabaseUrl}/auth/v1/health';
 
   Timer? _periodicCheckTimer;
+
+  /// Decide con histéresis: un fallo aislado de la sonda no expulsa a nadie al
+  /// modo offline.
+  final EvaluadorEnlace _enlace = EvaluadorEnlace();
+
+  /// Cada cuánto se sondea. En 2G bajar a 30 s es gastar el poco ancho de banda
+  /// en nosotros mismos.
+  Duration get _intervaloSonda =>
+      NetPolicy.instance.esLenta ? _checkIntervalLenta : _checkInterval;
+
+  /// Corte de la sonda, adaptado a la clase de red (ver `NetPolicy`).
+  Duration get _timeoutSonda => NetPolicy.instance.timeoutSonda;
 
   /// Stream que emite el estado de conexión (true = conectado, false = desconectado)
   Stream<bool> get connectionStatusStream => _connectionStatusController.stream;
@@ -79,6 +94,10 @@ class ConnectivityService {
     // Iniciar verificación periódica
     _startPeriodicCheck();
 
+    // Si la clase de red cambia (wifi ↔ 2G), el intervalo de sondeo cambia:
+    // se recrea el temporizador en vez de esperar al siguiente ciclo largo.
+    NetPolicy.instance.clase.addListener(_onClaseRedCambiada);
+
     print('✅ Monitoreo de conectividad iniciado');
   }
 
@@ -94,6 +113,8 @@ class ConnectivityService {
 
     _periodicCheckTimer?.cancel();
     _periodicCheckTimer = null;
+
+    NetPolicy.instance.clase.removeListener(_onClaseRedCambiada);
 
     print('✅ Monitoreo de conectividad detenido');
   }
@@ -135,21 +156,48 @@ class ConnectivityService {
     );
 
     if (!hasConnection) {
-      await _updateConnectionStatus(false, 'Conexión de red perdida');
+      await _aplicarSonda(
+        hayEnlace: false,
+        sondaOk: false,
+        motivo: 'Conexión de red perdida',
+      );
     } else {
       // Verificar si realmente hay acceso a internet
       print('🔍 Verificando acceso real a internet...');
       final hasInternet = await _hasInternetConnection();
-
-      if (hasInternet) {
-        await _updateConnectionStatus(true, 'Conexión a internet restaurada');
-      } else {
-        await _updateConnectionStatus(
-          false,
-          'Red disponible pero sin acceso a internet',
-        );
-      }
+      await _aplicarSonda(
+        hayEnlace: true,
+        sondaOk: hasInternet,
+        motivo:
+            hasInternet
+                ? 'Conexión a internet restaurada'
+                : 'Red disponible pero sin acceso a internet',
+      );
     }
+  }
+
+  /// Pasa la observación por el evaluador con histéresis y solo cambia el
+  /// estado (y emite el evento) si de verdad cambió.
+  Future<void> _aplicarSonda({
+    required bool hayEnlace,
+    required bool sondaOk,
+    required String motivo,
+  }) async {
+    final bool cambio = _enlace.evaluar(
+      hayEnlace: hayEnlace,
+      sondaOk: sondaOk,
+      ahora: DateTime.now(),
+      intervalo: _intervaloSonda,
+      ultimoExitoApp: NetTelemetry.instance.ultimoExito,
+    );
+    if (!cambio) {
+      debugPrint(
+        '🌐 Sonda sin cambio de estado (fallos=${_enlace.fallosConsecutivos}, '
+        'sigue conectado=${_enlace.conectado})',
+      );
+      return;
+    }
+    await _updateConnectionStatus(_enlace.conectado, motivo);
   }
 
   /// Verificar si hay conexión real a internet
@@ -165,7 +213,7 @@ class ConnectivityService {
         headers: {
           'apikey': SupabaseConfig.supabaseAnonKey,
         },
-      ).timeout(_timeoutDuration);
+      ).timeout(_timeoutSonda);
       // Aprovechar esta respuesta para corregir el desfasaje de reloj del
       // dispositivo contra la hora real del servidor (header HTTP `Date`).
       // Así, fecha_apertura/fecha_cierre/fecha_creacion guardadas offline
@@ -289,7 +337,7 @@ class ConnectivityService {
   /// Iniciar verificación periódica
   void _startPeriodicCheck() {
     _periodicCheckTimer?.cancel();
-    _periodicCheckTimer = Timer.periodic(_checkInterval, (_) async {
+    _periodicCheckTimer = Timer.periodic(_intervaloSonda, (_) async {
       if (!_isMonitoring) return;
 
       try {
@@ -300,22 +348,26 @@ class ConnectivityService {
           (result) => result != ConnectivityResult.none,
         );
 
-        if (hasConnection) {
-          final hasInternet = await _hasInternetConnection();
-
-          if (_isConnected != hasInternet) {
-            await _updateConnectionStatus(
-              hasInternet,
+        final bool hasInternet =
+            hasConnection ? await _hasInternetConnection() : false;
+        await _aplicarSonda(
+          hayEnlace: hasConnection,
+          sondaOk: hasInternet,
+          motivo:
               hasInternet
                   ? 'Conexión verificada periódicamente'
                   : 'Pérdida de internet detectada periódicamente',
-            );
-          }
-        }
+        );
       } catch (e) {
         print('❌ Error en verificación periódica: $e');
       }
     });
+  }
+
+  void _onClaseRedCambiada() {
+    if (!_isMonitoring) return;
+    debugPrint('📶 ConnectivityService: clase de red cambió, reajustando sondeo');
+    _startPeriodicCheck();
   }
 
   /// Verificar conectividad manualmente

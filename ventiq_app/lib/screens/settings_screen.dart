@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -24,8 +25,10 @@ import '../widgets/app_drawer.dart';
 import '../widgets/sync_status_chip.dart';
 import '../widgets/selective_sync_dialog.dart';
 import '../services/connectivity_service.dart';
+import '../services/data_saver_service.dart';
 import '../services/smart_offline_manager.dart';
 import '../services/offline_license_service.dart';
+import 'debug/net_metrics_screen.dart';
 import 'dart:async';
 
 class SettingsScreen extends StatefulWidget {
@@ -722,6 +725,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     });
 
     await _userPreferencesService.setLimitDataUsage(value);
+    // Mantener la puerta única de las miniaturas al día: el resto de pantallas
+    // consulta `DataSaverService.permiteImagenesSync` en el build.
+    await DataSaverService.setAhorro(value);
 
     // Mostrar confirmación al usuario
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1464,6 +1470,10 @@ class _SettingsScreenState extends State<SettingsScreen>
               _buildSectionHeader('Uso de datos'),
               _buildSettingsCard([
                 _buildDataUsageSettingsTile(),
+                if (kDebugMode) ...[
+                  _buildDivider(),
+                  _buildNetMetricsTile(),
+                ],
                 _buildDivider(),
                 _buildOfflineModeSettingsTile(),
                 if (_isSmartServicesInitialized) ...[
@@ -1846,6 +1856,30 @@ class _SettingsScreenState extends State<SettingsScreen>
         onChanged: _onLimitDataUsageChanged,
         activeColor: VentiqHomeTheme.primary,
       ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    );
+  }
+
+  /// Diagnóstico de red: tabla de bytes y tiempos por petición. Solo debug.
+  ///
+  /// Existe para leer en el móvil, sin cables, lo que la app gasta de verdad
+  /// (plan red-2g, fase 0). No se monta en el APK de producción.
+  Widget _buildNetMetricsTile() {
+    return ListTile(
+      leading: _settingsIcon(Icons.speed_outlined),
+      title: const Text('Diagnóstico de red', style: _tileTitleStyle),
+      subtitle: Text(
+        'Bytes y tiempos por petición (solo debug)',
+        style: _tileSubtitleStyle,
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (BuildContext _) => const NetMetricsScreen(),
+          ),
+        );
+      },
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
     );
   }

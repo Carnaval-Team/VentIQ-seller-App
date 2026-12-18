@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../models/home_catalogo.dart';
 import '../../services/moneda_venta_service.dart';
 import '../../theme/ventiq_home_theme.dart';
+import '../common/product_thumb.dart';
 
 /// Fila de producto dentro del drawer.
 ///
@@ -192,42 +193,13 @@ class _Miniatura extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool hayFoto = !atenuar && url != null && url!.trim().isNotEmpty;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: SizedBox(
-        width: 48,
-        height: 48,
-        child:
-            hayFoto
-                ? Image.network(
-                  url!,
-                  fit: BoxFit.cover,
-                  cacheWidth: 96,
-                  loadingBuilder:
-                      (_, Widget child, ImageChunkEvent? p) =>
-                          p == null ? child : const _SinFoto(),
-                  errorBuilder: (_, __, ___) => const _SinFoto(),
-                )
-                : const _SinFoto(),
-      ),
-    );
-  }
-}
-
-class _SinFoto extends StatelessWidget {
-  const _SinFoto();
-
-  @override
-  Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: VentiqHomeTheme.surface,
-      child: Icon(
-        Icons.image_not_supported_outlined,
-        size: 18,
-        color: VentiqHomeTheme.textSecondary,
-      ),
+    // La descarga (y el "pídela tú") viven en `ProductThumb`: aquí solo se
+    // decide el tamaño.
+    return ProductThumb(
+      url: url,
+      atenuar: atenuar,
+      size: 48,
+      icono: Icons.image_not_supported_outlined,
     );
   }
 }

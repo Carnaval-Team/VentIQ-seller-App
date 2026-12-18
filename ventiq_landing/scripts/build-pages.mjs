@@ -39,6 +39,32 @@ const APK_UPDATED = {
   'superadmin.apk': '2026-09-23',
 };
 
+/**
+ * Archivo del APK -> slug de app, para que `data-track-app` quede explícito y
+ * las métricas sepan qué app se descargó (en vez de adivinarlo por el nombre).
+ */
+const APK_SLUG = {
+  'inventtia caja.apk': 'caja',
+  'vendedor admin.apk': 'admin',
+  'inventtia marketplace.apk': 'catalogo',
+  'inventtia catalogo.apk': 'catalogo',
+  'goreservas.apk': 'flow',
+  'flow.apk': 'flow',
+  'muevete.apk': 'muevete',
+  'carnaval_new.apk': 'carnaval',
+  'carnaval.apk': 'carnaval',
+  'carnaval-delivery.apk': 'carnaval-delivery',
+  'carnaval proveedores.apk': 'carnaval-proveedores',
+  'superadmin.apk': 'superadmin',
+};
+
+const slugForApk = (hrefOrFile = '') => {
+  const file = hrefOrFile.includes('/')
+    ? decodeURIComponent(hrefOrFile.split('/').pop() || '')
+    : hrefOrFile;
+  return APK_SLUG[file] || '';
+};
+
 /* ------------------------------------------------------------------ utils */
 
 const esc = (s = '') =>
@@ -72,7 +98,7 @@ const btnIcon = (kind) =>
 
 /* --------------------------------------------------------------- parciales */
 
-function head({ title, desc, canonical, base, jsonLd, ogImage }) {
+function head({ title, desc, canonical, base, jsonLd, ogImage, stats = false }) {
   const img = ogImage || `${SITE.url}/assets/images/inventtia_logo.jpg`;
   return `<!DOCTYPE html>
 <html lang="es">
@@ -121,7 +147,7 @@ ${jsonLd ? `\n    <script type="application/ld+json">\n${JSON.stringify(jsonLd, 
     <link rel="stylesheet" href="${base}assets/css/responsive.css">
     <link rel="stylesheet" href="${base}assets/css/apps.css">
     <link rel="stylesheet" href="${base}assets/css/fixes.css">
-</head>`;
+${stats ? `    <link rel="stylesheet" href="${base}assets/css/stats.css">\n` : ''}</head>`;
 }
 
 const NAV_ITEMS = [
@@ -218,6 +244,7 @@ ${appLinks}
                         <li><a href="${base}descargas.html">Descargar apps</a></li>
                         <li><a href="${base}sales.html">Servicios IT</a></li>
                         <li><a href="${base}tutorials.html">Tutoriales</a></li>
+                        <li><a href="${base}estadisticas.html">Estadísticas del sitio</a></li>
                         <li><a href="${base}contact.html">Contacto</a></li>
                         <li><a href="${base}privacy.html">Privacidad</a></li>
                         <li><a href="${base}data-safety.html">Seguridad de datos</a></li>
@@ -246,10 +273,10 @@ ${appLinks}
     </footer>`;
 }
 
-function scripts(base) {
+function scripts(base, { stats = false } = {}) {
   return `    <script src="${base}assets/js/supabase.min.js" defer></script>
     <script src="${base}assets/js/tracking.js" defer></script>
-    <script src="${base}assets/js/premium-v3.js" defer></script>
+${stats ? `    <script src="${base}assets/js/landing-stats.js" defer></script>\n` : ''}    <script src="${base}assets/js/premium-v3.js" defer></script>
     <script src="${base}assets/js/app-page.js" defer></script>`;
 }
 
@@ -257,14 +284,15 @@ const scrollProgress = `    <div class="v2-scroll-progress" aria-hidden="true"><
 
 /* --------------------------------------------------------------- botones */
 
-function actionBtn(dl, base, { ghost = false } = {}) {
+function actionBtn(dl, base, { ghost = false, app = '' } = {}) {
   const cls = ghost ? 'v2-btn v2-btn-ghost' : 'v2-btn v2-btn-primary';
   const ext = /^https?:/.test(dl.href);
   const attrs = [];
   if (dl.kind === 'apk') attrs.push('download');
   if (ext) attrs.push('target="_blank"', 'rel="noopener"');
   const track = dl.kind === 'apk' ? 'apk_download' : dl.kind === 'store' ? 'store_click' : 'web_app_click';
-  return `<a class="${cls}" href="${esc(resolve(dl.href, base))}" ${attrs.join(' ')} data-track-event="${track}">
+  const appAttr = app ? ` data-track-app="${esc(app)}"` : '';
+  return `<a class="${cls}" href="${esc(resolve(dl.href, base))}" ${attrs.join(' ')} data-track-event="${track}"${appAttr}>
                     <i class="fas ${btnIcon(dl.kind)}" aria-hidden="true"></i>
                     ${esc(dl.label)}
                 </a>`;
@@ -293,7 +321,7 @@ function appCard(app, base) {
                           (app.downloads.find((d) => d.primary) || app.downloads[0])
                             ? `<a class="v2-btn v2-btn-primary" href="${esc(
                                 resolve((app.downloads.find((d) => d.primary) || app.downloads[0]).href, base),
-                              )}" ${/^https?:/.test((app.downloads.find((d) => d.primary) || app.downloads[0]).href) ? 'target="_blank" rel="noopener"' : ''} ${(app.downloads.find((d) => d.primary) || app.downloads[0]).kind === 'apk' ? 'download' : ''} data-track-event="apk_download">
+                              )}" ${/^https?:/.test((app.downloads.find((d) => d.primary) || app.downloads[0]).href) ? 'target="_blank" rel="noopener"' : ''} ${(app.downloads.find((d) => d.primary) || app.downloads[0]).kind === 'apk' ? 'download' : ''} data-track-event="apk_download" data-track-app="${esc(app.slug)}">
                                     <i class="fas ${btnIcon((app.downloads.find((d) => d.primary) || app.downloads[0]).kind)}" aria-hidden="true"></i>
                                     Descargar
                                 </a>`
@@ -478,8 +506,8 @@ ${app.shots
   const dlActions =
     primary || secondary
       ? [
-          primary ? actionBtn(primary, base) : '',
-          secondary ? actionBtn(secondary, base, { ghost: true }) : '',
+          primary ? actionBtn(primary, base, { app: app.slug }) : '',
+          secondary ? actionBtn(secondary, base, { ghost: true, app: app.slug }) : '',
           app.downloads.length > 2
             ? `<a class="v2-btn v2-btn-ghost" href="${base}descargas.html"><i class="fas fa-list" aria-hidden="true"></i> Todas las descargas</a>`
             : '',
@@ -539,8 +567,8 @@ ${app.badges.map((b) => `                        <li class="app-badge"><i class=
                     </ul>
 
                     <div class="app-hero-actions">
-                        ${primary ? actionBtn(primary, base) : ''}
-                        ${secondary ? actionBtn(secondary, base, { ghost: true }) : ''}
+                        ${primary ? actionBtn(primary, base, { app: app.slug }) : ''}
+                        ${secondary ? actionBtn(secondary, base, { ghost: true, app: app.slug }) : ''}
                     </div>
                     <p class="app-hero-note">${
                       primary && primary.meta ? esc(primary.meta) : 'Descarga directa, sin intermediarios.'
@@ -790,14 +818,14 @@ function downloadsPage() {
 
     const actions = [
       apkDl
-        ? `<a class="v2-btn v2-btn-primary" href="${esc(apkDl.href)}" download data-track-event="apk_download"><i class="fas fa-download" aria-hidden="true"></i> APK</a>`
+        ? `<a class="v2-btn v2-btn-primary" href="${esc(apkDl.href)}" download data-track-event="apk_download" data-track-app="${esc(app.slug)}"><i class="fas fa-download" aria-hidden="true"></i> APK</a>`
         : '',
       webDl
-        ? `<a class="v2-btn v2-btn-ghost" href="${esc(webDl.href)}" target="_blank" rel="noopener" data-track-event="web_app_click"><i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i> Web</a>`
+        ? `<a class="v2-btn v2-btn-ghost" href="${esc(webDl.href)}" target="_blank" rel="noopener" data-track-event="web_app_click" data-track-app="${esc(app.slug)}"><i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i> Web</a>`
         : '',
       ...stores.map(
         (s) =>
-          `<a class="v2-btn v2-btn-primary" href="${esc(s.href)}" target="_blank" rel="noopener" data-track-event="store_click"><i class="fab ${
+          `<a class="v2-btn v2-btn-primary" href="${esc(s.href)}" target="_blank" rel="noopener" data-track-event="store_click" data-track-app="${esc(app.slug)}"><i class="fab ${
             /apple/.test(s.href) ? 'fa-apple' : 'fa-google-play'
           }" aria-hidden="true"></i> ${esc(s.label)}</a>`,
       ),
@@ -838,7 +866,7 @@ function downloadsPage() {
                             <p>${esc(x.note)} · ${esc(x.size)}</p>
                         </div>
                         <div class="dl-row-actions">
-                            <a class="v2-btn v2-btn-ghost" href="${esc(apk(x.file))}" download data-track-event="apk_download"><i class="fas fa-download" aria-hidden="true"></i> APK</a>
+                            <a class="v2-btn v2-btn-ghost" href="${esc(apk(x.file))}" download data-track-event="apk_download" data-track-app="${esc(slugForApk(x.file))}"><i class="fas fa-download" aria-hidden="true"></i> APK</a>
                         </div>
                     </div>`,
   ).join('\n');
@@ -912,7 +940,7 @@ ${carnaval.map(row).join('\n')}
                                 <p>App del repartidor · Android 8+ · 58,5 MB · subido 26/10/2026</p>
                             </div>
                             <div class="dl-row-actions">
-                                <a class="v2-btn v2-btn-primary" href="${esc(apk('carnaval-delivery.apk'))}" download data-track-event="apk_download"><i class="fas fa-download" aria-hidden="true"></i> APK</a>
+                                <a class="v2-btn v2-btn-primary" href="${esc(apk('carnaval-delivery.apk'))}" download data-track-event="apk_download" data-track-app="carnaval-delivery"><i class="fas fa-download" aria-hidden="true"></i> APK</a>
                             </div>
                         </div>
                         <div class="dl-row">
@@ -922,7 +950,7 @@ ${carnaval.map(row).join('\n')}
                                 <p>App del comercio · Android 8+ · 85,4 MB · subido 16/02/2026</p>
                             </div>
                             <div class="dl-row-actions">
-                                <a class="v2-btn v2-btn-primary" href="${esc(apk('carnaval proveedores.apk'))}" download data-track-event="apk_download"><i class="fas fa-download" aria-hidden="true"></i> APK</a>
+                                <a class="v2-btn v2-btn-primary" href="${esc(apk('carnaval proveedores.apk'))}" download data-track-event="apk_download" data-track-app="carnaval-proveedores"><i class="fas fa-download" aria-hidden="true"></i> APK</a>
                             </div>
                         </div>
                     </div>
@@ -997,6 +1025,207 @@ ${scripts(base)}
 `;
 }
 
+/* --------------------------------------------------------------- estadísticas */
+
+function statsPage() {
+  const base = '';
+  const canonical = `${SITE.url}/estadisticas.html`;
+
+  return `${head({
+    title: 'Estadísticas del sitio · Inventtia',
+    desc: 'Datos reales de inventtia.com: visitas, descargas por aplicación, contactos y de dónde llega la gente. Sin cifras inventadas.',
+    canonical,
+    base,
+    stats: true,
+  })}
+<body class="v2">
+
+    <a class="skip-link" href="#contenido">Saltar al contenido</a>
+${scrollProgress}
+
+${nav(base, 'estadisticas.html')}
+
+    <header class="app-hero">
+        <div class="v2-shell">
+            <nav class="crumbs" aria-label="Ruta de navegación">
+                <a href="index.html">Inventtia</a>
+                <span class="sep" aria-hidden="true">/</span>
+                <span aria-current="page">Estadísticas</span>
+            </nav>
+
+            <div class="app-hero-grid">
+                <div style="grid-column:1/-1;max-width:66ch">
+                    <span class="app-kicker">Transparencia</span>
+                    <h1>El sitio, <em>en números</em>.</h1>
+                    <p class="app-hero-sub">
+                        Esto no es una diapositiva de marketing: son los eventos reales que registra
+                        este sitio en nuestra base de datos. Se actualiza solo, sin intervención manual
+                        y sin cifras redondeadas a favor.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main id="contenido">
+        <section class="app-section" aria-labelledby="resumen-h">
+            <div class="v2-shell">
+                <div class="app-head">
+                    <span class="app-kicker">Últimos 30 días</span>
+                    <h2 id="resumen-h">Resumen</h2>
+                    <p data-stats-desde>Cargando…</p>
+                </div>
+
+                <div class="vs" data-stats="pagina" data-stats-dias="30">
+                    <div class="vs-kpis">
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="visitantes">—</span>
+                            <span class="vs-kpi-label">Visitantes únicos</span>
+                            <span class="vs-kpi-nota">Personas distintas que entraron</span>
+                        </div>
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="visitas">—</span>
+                            <span class="vs-kpi-label">Páginas vistas</span>
+                            <span class="vs-kpi-nota">Una por página y sesión</span>
+                        </div>
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="descargas">—</span>
+                            <span class="vs-kpi-label">Descargas de APK</span>
+                            <span class="vs-kpi-nota"><span data-stat="tasa">—</span> de los visitantes</span>
+                        </div>
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="contactos">—</span>
+                            <span class="vs-kpi-label">Contactos iniciados</span>
+                            <span class="vs-kpi-nota">Formulario enviado</span>
+                        </div>
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="clics_tienda">—</span>
+                            <span class="vs-kpi-label">Clics a tiendas</span>
+                            <span class="vs-kpi-nota">Google Play y App Store</span>
+                        </div>
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="tiempo">—</span>
+                            <span class="vs-kpi-label">Tiempo medio</span>
+                            <span class="vs-kpi-nota">Por página, de media</span>
+                        </div>
+                    </div>
+
+                    <div class="vs-panel vs-panel--ancho">
+                        <div class="vs-panel-head">
+                            <h3>Visitas por día</h3>
+                            <span>30 días</span>
+                        </div>
+                        <div class="vs-grafico" data-grafico="visitas"></div>
+                        <div class="vs-eje"><span>hace 30 días</span><span>hoy</span></div>
+                    </div>
+
+                    <div class="vs-paneles">
+                        <div class="vs-panel">
+                            <div class="vs-panel-head"><h3>Descargas por app</h3><span>APK</span></div>
+                            <ul class="vs-lista" data-lista="apps"></ul>
+                        </div>
+                        <div class="vs-panel">
+                            <div class="vs-panel-head"><h3>De dónde llega la gente</h3><span>fuente</span></div>
+                            <ul class="vs-lista" data-lista="fuente"></ul>
+                        </div>
+                        <div class="vs-panel">
+                            <div class="vs-panel-head"><h3>Plataforma</h3><span>dispositivo</span></div>
+                            <ul class="vs-lista" data-lista="plataforma"></ul>
+                        </div>
+                        <div class="vs-panel">
+                            <div class="vs-panel-head"><h3>Páginas más vistas</h3><span>visitas</span></div>
+                            <ul class="vs-lista" data-lista="pagina"></ul>
+                        </div>
+                        <div class="vs-panel">
+                            <div class="vs-panel-head"><h3>Secciones que se ven</h3><span>sesiones</span></div>
+                            <ul class="vs-lista" data-lista="seccion"></ul>
+                        </div>
+                        <div class="vs-panel">
+                            <div class="vs-panel-head"><h3>Salidas del sitio</h3><span>clics</span></div>
+                            <ul class="vs-lista" data-lista="enlace"></ul>
+                        </div>
+                        <div class="vs-panel">
+                            <div class="vs-panel-head"><h3>Campañas</h3><span>utm</span></div>
+                            <ul class="vs-lista" data-lista="campana"></ul>
+                        </div>
+                    </div>
+
+                    <div class="vs-error" data-stats-error hidden>
+                        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+                        <span data-error-texto>No se pudieron cargar las estadísticas.</span>
+                        <button type="button" class="vs-boton-reintentar" data-error-reintentar>Reintentar</button>
+                    </div>
+
+                    <p class="vs-nota">
+                        Solo se guardan datos agregados de navegación: ruta, fuente, plataforma y tipo de
+                        evento. No se guardan nombres, correos, mensajes ni direcciones IP.
+                        <a href="privacy.html">Ver la política de privacidad</a>.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <section class="app-section app-section--tint" aria-labelledby="hist-h">
+            <div class="v2-shell">
+                <div class="app-head">
+                    <span class="app-kicker">Acumulado</span>
+                    <h2 id="hist-h">Desde el primer día</h2>
+                    <p>Lo mismo, pero sin recortar a 30 días.</p>
+                </div>
+                <div class="vs" data-stats="pagina" data-stats-dias="365">
+                    <div class="vs-kpis">
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="historico_visitantes">—</span>
+                            <span class="vs-kpi-label">Visitantes totales</span>
+                        </div>
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="historico_visitas">—</span>
+                            <span class="vs-kpi-label">Páginas vistas totales</span>
+                        </div>
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="historico_descargas">—</span>
+                            <span class="vs-kpi-label">Descargas totales</span>
+                        </div>
+                        <div class="vs-kpi">
+                            <span class="vs-kpi-valor" data-stat="historico_contactos">—</span>
+                            <span class="vs-kpi-label">Contactos totales</span>
+                        </div>
+                    </div>
+
+                    <div class="vs-error" data-stats-error hidden>
+                        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+                        <span data-error-texto>No se pudieron cargar las estadísticas.</span>
+                        <button type="button" class="vs-boton-reintentar" data-error-reintentar>Reintentar</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="app-section" aria-labelledby="metodo-h">
+            <div class="v2-shell">
+                <div class="app-head">
+                    <span class="app-kicker">Método</span>
+                    <h2 id="metodo-h">Cómo se cuentan estas cifras</h2>
+                </div>
+                <ol class="steps-inline">
+                    <li><span><b>Visitante único</b>: un identificador aleatorio que el navegador guarda de forma local. Si borras los datos del navegador, vuelves a contar como nuevo.</span></li>
+                    <li><span><b>Página vista</b>: una por página y sesión. Recargar o volver atrás no infla el número.</span></li>
+                    <li><span><b>Descarga</b>: el clic en el botón del APK. No podemos ver si la instalación terminó: el navegador no lo informa.</span></li>
+                    <li><span><b>Contacto</b>: el formulario se envió con datos válidos. Puede que después no se llegue a enviar el mensaje por WhatsApp o correo.</span></li>
+                    <li><span><b>Tiempo y scroll</b>: se miden en el navegador y se envían al salir de la página.</span></li>
+                </ol>
+            </div>
+        </section>
+    </main>
+
+${footer(base)}
+
+${scripts(base, { stats: true })}
+</body>
+</html>
+`;
+}
+
 /* ------------------------------------------------------------------ sitemap */
 
 function sitemap() {
@@ -1004,6 +1233,7 @@ function sitemap() {
     { loc: `${SITE.url}/`, pr: '1.0', cf: 'weekly', lm: HOY },
     { loc: `${SITE.url}/apps/`, pr: '0.9', cf: 'weekly', lm: HOY },
     { loc: `${SITE.url}/descargas.html`, pr: '0.9', cf: 'weekly', lm: HOY },
+    { loc: `${SITE.url}/estadisticas.html`, pr: '0.6', cf: 'weekly', lm: HOY },
     ...APPS.map((a) => ({ loc: `${SITE.url}/apps/${a.slug}.html`, pr: '0.8', cf: 'monthly', lm: HOY })),
     { loc: `${SITE.url}/sales.html`, pr: '0.8', cf: 'monthly', lm: HOY },
     /* Fichas orientadas a Google Play (hand-written, ver play/README.md) */
@@ -1051,6 +1281,7 @@ const written = [];
 APPS.forEach((app, i) => written.push(write(`apps/${app.slug}.html`, appPage(app, i))));
 written.push(write('apps/index.html', appsIndexPage()));
 written.push(write('descargas.html', downloadsPage()));
+written.push(write('estadisticas.html', statsPage()));
 written.push(write('sitemap.xml', sitemap()));
 
 console.log('Generado:');

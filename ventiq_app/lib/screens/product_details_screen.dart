@@ -17,6 +17,7 @@ import '../services/preview_rebalanceo_service.dart';
 import '../services/home_extras_service.dart';
 import '../services/price_list_cache_service.dart';
 import '../utils/price_utils.dart';
+import '../utils/imagen_thumb.dart';
 import '../utils/precio_efectivo.dart';
 import '../utils/presentacion_cadena_local.dart';
 import '../utils/desarme_bulto_local.dart';
@@ -2158,7 +2159,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     return Hero(
       tag: 'prod-${producto.id}',
       child: Image.network(
-        _compressImageUrl(foto!),
+        _urlHero(foto!),
         fit: BoxFit.cover,
         loadingBuilder: (
           BuildContext context,
@@ -3511,11 +3512,23 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     );
   }
 
-  bool _hasValidProductImage(String? url) {
-    if (url == null || url.trim().isEmpty) return false;
-    if (url.contains('unsplash.com')) return false;
-    return true;
+bool _hasValidProductImage(String? url) {
+  if (url == null || url.trim().isEmpty) return false;
+  if (url.contains('unsplash.com')) return false;
+  return true;
+}
+
+/// URL de la foto grande de la ficha.
+///
+/// Supabase Storage: se sirve transformada a 600 px (una captura de pantalla
+/// guardada como PNG pesa cientos de KB y aquí se ve una sola, pero en 2G se
+/// nota). Unsplash y otros CDN: se mantiene el compresor de siempre.
+String _urlHero(String url) {
+  if (tieneTransformacion(url)) {
+    return urlMiniatura(url, px: 600) ?? url;
   }
+  return _compressImageUrl(url);
+}
 
   String _compressImageUrl(String url) {
     if (url.contains('images.unsplash.com') ||

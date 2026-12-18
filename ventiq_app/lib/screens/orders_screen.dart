@@ -44,6 +44,8 @@ import '../widgets/bill_count_dialog.dart';
 import '../services/bank_sms_service.dart';
 import '../widgets/transfer_sms_confirmation_banner.dart';
 import '../widgets/order_product_summary.dart';
+import '../services/data_saver_service.dart';
+import '../widgets/common/product_thumb.dart';
 import '../models/product.dart';
 import '../services/category_service.dart';
 import '../services/product_service.dart';
@@ -3058,25 +3060,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   final url = fotosExtras[i];
                   return GestureDetector(
                     onTap: () => _showFullImage(url),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        url,
-                        width: 80,
-                        height: 80,
-                        fit: BoxFit.cover,
-                        errorBuilder:
-                            (_, __, ___) => Container(
-                              width: 80,
-                              height: 80,
-                              color: Colors.grey[100],
-                              child: Icon(
-                                Icons.broken_image_outlined,
-                                color: Colors.grey[400],
-                                size: 24,
-                              ),
-                            ),
-                      ),
+                    // Las fotos extra de una orden son una tira con varias:
+                    // entran por la misma puerta de ahorro que las listas.
+                    child: ProductThumb(
+                      url: url,
+                      size: 80,
+                      radio: 8,
+                      atenuar: !DataSaverService.permiteImagenesSync,
+                      icono: Icons.broken_image_outlined,
                     ),
                   );
                 },

@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/net_policy.dart';
+import 'escrituras_en_vuelo.dart';
 import 'user_preferences_service.dart';
 import 'puntos_local_service.dart';
 import 'category_service.dart';
@@ -51,6 +54,9 @@ class AutoSyncService {
 
   Timer? _syncTimer;
   bool _isRunning = false;
+
+  /// Fuente del jitter del intervalo. En una instancia, no `Random()` por uso.
+  final Random _azar = Random();
   // Toda escritura contra el servidor o la cola local pasa por [_enExclusiva]:
   // dos pasadas simultáneas subían la misma venta o cerraban un turno antes
   // de que llegaran sus ventas.
@@ -67,6 +73,22 @@ class AutoSyncService {
 
   // Configuración
   static const Duration _syncInterval = Duration(minutes: 1); // Cada 1 minuto
+
+  /// Intervalo de la sync de fondo según la red.
+  ///
+  /// En 2G una pasada puede ocupar el enlace minutos: sondear cada minuto es
+  /// gastar el ancho de banda en nosotros mismos. En wifi/4G se mantiene el
+  /// minuto de siempre.
+  Duration get _intervaloSync =>
+      NetPolicy.instance.esLenta
+          ? const Duration(minutes: 5)
+          : _syncInterval;
+
+  /// Variación aleatoria del intervalo (hacia arriba o hacia abajo).
+  ///
+  /// Sin ella, tres cajas que abren a la misma hora sincronizan en lockstep y
+  /// pican al servidor a la vez.
+  static const double _jitterFraccion = 0.15;
   static const Duration _syncTimeout = Duration(
     minutes: 5,
   ); // Timeout de 5 minutos
@@ -224,8 +246,31 @@ class AutoSyncService {
 
   void _startPeriodicSyncTimer() {
     _syncTimer?.cancel();
-    _syncTimer = Timer.periodic(_syncInterval, (_) async {
+    _programarSiguienteSync();
+  }
+
+  /// Programa la próxima pasada con jitter.
+  ///
+  /// `Timer.periodic` no sirve aquí: el periodo es fijo y queremos variarlo por
+  /// clase de red y desincronizarlo entre dispositivos. Se reagenda cada vez.
+  void _programarSiguienteSync() {
+    _syncTimer?.cancel();
+    final Duration base = _intervaloSync;
+    final double variacion = (_azar.nextDouble() * 2 - 1) * _jitterFraccion;
+    final Duration espera = Duration(
+      milliseconds: (base.inMilliseconds * (1 + variacion)).round(),
+    );
+
+    _syncTimer = Timer(espera, () async {
       if (!_isRunning) return;
+
+      // Prioridad al cobro: no arrancar una pasada de catálogo mientras hay una
+      // venta en vuelo. Se reintenta en el siguiente turno del temporizador.
+      if (EscriturasEnVuelo.hayEscritura) {
+        print('⏸️ Sync aplazada: hay una venta en vuelo');
+        _programarSiguienteSync();
+        return;
+      }
 
       if (!await _canRunSync('timer')) {
         await stopAutoSync();
@@ -233,6 +278,7 @@ class AutoSyncService {
       }
 
       await _performSync();
+      if (_isRunning) _programarSiguienteSync();
     });
   }
 

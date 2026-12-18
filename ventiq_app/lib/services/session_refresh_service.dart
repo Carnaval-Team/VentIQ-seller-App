@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../utils/session_expiry.dart';
 
+import '../config/net_policy.dart';
 import 'reauthentication_service.dart';
 import 'server_time_service.dart';
 import 'user_preferences_service.dart';
@@ -79,7 +80,28 @@ class SessionRefreshService {
   }
 
   /// Margen antes de la expiración en el que se dispara el refresh.
-  static const Duration _refreshMargin = Duration(minutes: 2);
+  ///
+  /// En 2G un refresh puede tardar 10-20 s: si el margen sigue siendo de 2 min
+  /// se llega al vencimiento con el token en la mano. Se refresca antes.
+  static const Duration _refreshMarginNormal = Duration(minutes: 2);
+  static const Duration _refreshMarginLenta = Duration(minutes: 10);
+  Duration get _refreshMargin =>
+      NetPolicy.instance.esLenta ? _refreshMarginLenta : _refreshMarginNormal;
+
+  /// Cuánto se espera antes de reintentar un refresh fallido.
+  Duration get _esperaTrasFallo =>
+      NetPolicy.instance.esLenta
+          ? const Duration(minutes: 5)
+          : const Duration(minutes: 2);
+
+  /// Margen que se está aplicando ahora mismo (para pruebas y diagnóstico).
+  @visibleForTesting
+  Duration get margenRefreshEnUso => _refreshMargin;
+
+  /// Espera tras un refresh fallido que se está aplicando ahora mismo.
+  @visibleForTesting
+  Duration get esperaTrasFalloEnUso => _esperaTrasFallo;
+
   static const Duration _checkInterval = Duration(seconds: 60);
 
   void start() {
@@ -241,7 +263,7 @@ class SessionRefreshService {
         }),
       );
       if (isTransientAuthFailure(e)) {
-        _retryAfter = ServerTimeService().now().add(const Duration(minutes: 2));
+        _retryAfter = ServerTimeService().now().add(_esperaTrasFallo);
         if (client.auth.currentSession == null &&
             _explicitSignOutVersion == signOutVersion &&
             expiresAt != null &&
@@ -264,7 +286,7 @@ class SessionRefreshService {
     } catch (e) {
       // Típicamente error de red: se reintenta en el próximo tick.
       print('⚠️ Refresh de sesión falló (se reintenta): $e');
-      _retryAfter = ServerTimeService().now().add(const Duration(minutes: 2));
+      _retryAfter = ServerTimeService().now().add(_esperaTrasFallo);
       return false;
     }
   }

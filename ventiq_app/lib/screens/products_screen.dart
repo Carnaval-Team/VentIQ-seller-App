@@ -9,6 +9,8 @@ import '../services/order_service.dart';
 import '../models/order.dart' show OrderItem;
 import '../utils/desarme_bulto_local.dart';
 import '../widgets/cocina_chip.dart';
+import '../services/data_saver_service.dart';
+import '../widgets/common/product_thumb.dart';
 import '../widgets/moneda_venta_chip.dart';
 import '../services/product_service.dart';
 import '../services/price_list_cache_service.dart';
@@ -1206,47 +1208,18 @@ class _PlayStoreProductCardState extends State<_PlayStoreProductCard> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child:
-                    widget.isLimitDataUsageEnabled
-                        ? Image.asset(
-                          'assets/no_image.png',
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              color: VentiqHomeTheme.border,
-                              child: Icon(
-                                Icons.shopping_bag,
-                                size: 24,
-                                color: Colors.grey[400],
-                              ),
-                            );
-                          },
-                        )
-                        : Image.network(
-                          widget.product.foto ?? '',
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              color: VentiqHomeTheme.border,
-                              child: Icon(
-                                Icons.shopping_bag,
-                                size: 24,
-                                color: Colors.grey[400],
-                              ),
-                            );
-                          },
-                          loadingBuilder: (context, child, loadingProgress) {
-                            if (loadingProgress == null) return child;
-                            return Container(
-                              color: VentiqHomeTheme.border,
-                              child: const Center(
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                // Con ahorro de datos no baja la foto: sale un marcador que el
+                // vendedor puede tocar para pedirla. Antes se cambiaba por
+                // `assets/no_image.png`, que además de feo mentía (parecía que
+                // el producto no tenía foto).
+                child: ProductThumb(
+                  url: widget.product.foto,
+                  atenuar:
+                      widget.isLimitDataUsageEnabled ||
+                      !DataSaverService.permiteImagenesSync,
+                  radio: 8,
+                  icono: Icons.shopping_bag,
+                ),
               ),
             ),
             const SizedBox(width: 16),

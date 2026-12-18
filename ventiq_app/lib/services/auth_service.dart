@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/supabase_config.dart';
+import '../config/net_policy.dart';
 import 'admin_access_service.dart';
 import 'moneda_venta_service.dart';
+import 'net_http_client.dart';
 import 'price_list_cache_service.dart';
 import 'subscription_guard_service.dart';
 import 'user_preferences_service.dart';
@@ -25,9 +27,14 @@ class AuthService {
   static Future<void> initialize() async {
     await ServerTimeService().loadPersistedOffset();
     await ServerTimeService().refreshFromNetwork();
+    // Instrumentación de red (plan red-2g, fase 0): clasificador + cliente
+    // medido. Todos los `rpc()` de la app pasan por este cliente, así que aquí
+    // se cuenta cada petición una sola vez.
+    NetPolicy.instance.iniciar();
     await Supabase.initialize(
       url: SupabaseConfig.supabaseUrl,
       anonKey: SupabaseConfig.supabaseAnonKey,
+      httpClient: NetHttpClient.instance,
     );
 
     // Rotación automática del token: refresca antes de expirar, mantiene el

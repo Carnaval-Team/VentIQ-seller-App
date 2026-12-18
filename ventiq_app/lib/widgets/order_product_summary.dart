@@ -3,44 +3,30 @@ import '../models/order.dart';
 import '../money/ticket_v1.dart';
 import '../services/moneda_venta_service.dart';
 import '../utils/price_utils.dart';
+import 'common/product_thumb.dart';
 
 class OrderProductThumbnail extends StatelessWidget {
   final String? url;
   final double size;
+  final bool atenuar;
 
-  const OrderProductThumbnail({super.key, this.url, this.size = 40});
+  const OrderProductThumbnail({
+    super.key,
+    this.url,
+    this.size = 40,
+    this.atenuar = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = ColoredBox(
-      color: const Color(0xFFF1F5F9),
-      child: Center(
-        child: Icon(
-          Icons.image_not_supported_outlined,
-          size: size > 80 ? 40 : 20,
-          color: const Color(0xFF64748B),
-        ),
-      ),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: SizedBox.square(
-        dimension: size,
-        child:
-            url == null || url!.trim().isEmpty
-                ? placeholder
-                : Image.network(
-                  url!.trim(),
-                  fit: BoxFit.cover,
-                  cacheWidth:
-                      (size * MediaQuery.devicePixelRatioOf(context)).round(),
-                  excludeFromSemantics: true,
-                  loadingBuilder:
-                      (_, child, progress) =>
-                          progress == null ? child : placeholder,
-                  errorBuilder: (_, __, ___) => placeholder,
-                ),
-      ),
+    // Las líneas de una orden son muchas: en 2G esta foto se multiplica por
+    // fila, así que pasa por la misma puerta que las demás listas.
+    return ProductThumb(
+      url: url,
+      size: size,
+      radio: 10,
+      atenuar: atenuar,
+      icono: Icons.image_not_supported_outlined,
     );
   }
 }
