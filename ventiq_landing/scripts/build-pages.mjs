@@ -147,7 +147,7 @@ ${jsonLd ? `\n    <script type="application/ld+json">\n${JSON.stringify(jsonLd, 
     <link rel="stylesheet" href="${base}assets/css/responsive.css">
     <link rel="stylesheet" href="${base}assets/css/apps.css">
     <link rel="stylesheet" href="${base}assets/css/fixes.css">
-${stats ? `    <link rel="stylesheet" href="${base}assets/css/stats.css">\n` : ''}</head>`;
+${stats ? `    <link rel="stylesheet" href="${base}assets/css/stats.css?v=2">\n` : ''}</head>`;
 }
 
 const NAV_ITEMS = [

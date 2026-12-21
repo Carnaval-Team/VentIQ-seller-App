@@ -205,6 +205,13 @@
 }
 
 /* -------------------------------------------------------------------- estados -- */
+/* El atributo `hidden` debe ganar a cualquier display de autor (el bloque de
+   error usa flex y, sin esto, se ve aunque no haya error). */
+.vs [hidden],
+.vs-error[hidden] {
+    display: none !important;
+}
+
 .vs-error {
     display: flex;
     flex-wrap: wrap;
