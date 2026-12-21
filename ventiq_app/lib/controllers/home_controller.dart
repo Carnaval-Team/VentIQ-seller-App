@@ -187,6 +187,20 @@ class HomeController extends ChangeNotifier {
   List<HomeProducto> _productosNivel = const <HomeProducto>[];
   List<HomeProducto> get productosNivel => _productosNivel;
 
+  /// `true` si el backend tiene más productos después de esta página.
+  ///
+  /// Con el bundle del Home la lista viene paginada (50 por página). Con las
+  /// RPC antiguas (fallback) el gateway dice que no hay más y todo se comporta
+  /// como antes.
+  bool _hayMasProductos = false;
+  bool get hayMasProductos => _hayMasProductos;
+
+  /// Clave keyset de la página siguiente (id del último producto servido).
+  int? _siguienteProductoId;
+
+  bool _cargandoMas = false;
+  bool get cargandoMas => _cargandoMas;
+
   bool _cargandoNivel = false;
   bool get cargandoNivel => _cargandoNivel;
 
@@ -567,11 +581,57 @@ class HomeController extends ChangeNotifier {
                   .toList();
 
       _productosNivel = _ordenarProductos(_productosNivel);
+
+      // Paginación: solo se ofrece cuando el nivel no está filtrado por
+      // subcategoría en el cliente (ahí la página traería filas que se
+      // descartan y el "cargar más" mentiría).
+      final PaginaProductos pagina = _gateway.ultimaPagina;
+      _hayMasProductos = sub == null && pagina.hayMas;
+      _siguienteProductoId = _hayMasProductos ? pagina.siguienteId : null;
     } catch (e) {
       debugPrint('❌ HomeController.productos: $e');
       _errorNivel = 'No se pudieron cargar los productos.';
     } finally {
       _cargandoNivel = false;
+      _avisar();
+    }
+  }
+
+  /// Pide la siguiente página del nivel actual y la añade a la lista.
+  Future<void> cargarMasProductos() async {
+    if (_cargandoMas || !_hayMasProductos) return;
+    final int? siguiente = _siguienteProductoId;
+    final HomeContexto? c = _contexto;
+    final HomePasoDrawer? paso = pasoActual;
+    final HomeCategoria? categoria = paso?.categoria;
+    if (siguiente == null || c == null || paso == null || categoria == null) {
+      return;
+    }
+
+    _cargandoMas = true;
+    _avisar();
+    try {
+      final List<HomeProducto> mas = await _gateway.productos(
+        contexto: c,
+        idsCategorias: categoria.idsConsulta,
+        afterId: siguiente,
+      );
+
+      final Set<int> yaPresentes =
+          _productosNivel.map((HomeProducto p) => p.id).toSet();
+      _productosNivel = _ordenarProductos(<HomeProducto>[
+        ..._productosNivel,
+        ...mas.where((HomeProducto p) => !yaPresentes.contains(p.id)),
+      ]);
+
+      final PaginaProductos pagina = _gateway.ultimaPagina;
+      _hayMasProductos = pagina.hayMas;
+      _siguienteProductoId = pagina.siguienteId;
+    } catch (e) {
+      debugPrint('❌ HomeController.cargarMasProductos: $e');
+      _errorNivel = 'No se pudieron cargar más productos.';
+    } finally {
+      _cargandoMas = false;
       _avisar();
     }
   }

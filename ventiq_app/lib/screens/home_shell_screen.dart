@@ -10,6 +10,7 @@ import '../models/changelog.dart';
 import '../models/home_catalogo.dart';
 import '../models/product.dart';
 import '../services/changelog_service.dart';
+import '../services/data_saver_service.dart';
 import '../services/home_catalog_service.dart';
 import '../services/home_extras_service.dart';
 import '../money/politica_moneda_store.dart';
@@ -227,7 +228,13 @@ class _HomeShellScreenState extends State<HomeShellScreen>
     unawaited(_iniciarNotificaciones());
     // El tutorial manda: si arranca, no encadenamos el changelog encima.
     final bool tutorial = await _quizasTutorial();
-    if (!tutorial) unawaited(_mostrarNovedadesSiAplican());
+    if (!tutorial) {
+      await _mostrarNovedadesSiAplican();
+      // El aviso de ahorro va **el último y en serie**: cuando se lanzaba en
+      // paralelo con el tutorial, el tutorial se montaba encima y el diálogo se
+      // cerraba solo, sin que el vendedor pudiera contestar.
+      await _quizasAvisarAhorroDatos();
+    }
   }
 
   /// Carga la **moneda de venta** de este teléfono y deja el formateador listo.
@@ -323,6 +330,9 @@ class _HomeShellScreenState extends State<HomeShellScreen>
   Future<void> _cargarAjustes() async {
     try {
       final bool ahorro = await _prefs.isLimitDataUsageEnabled();
+      // El resto de pantallas consulta el ahorro de forma síncrona durante el
+      // build (no puede hacer `await` por celda): aquí se deja primado.
+      await DataSaverService.prime();
       final bool sku = await _prefs.isShowSkuEnabled();
       if (!mounted) return;
       setState(() {
@@ -332,6 +342,55 @@ class _HomeShellScreenState extends State<HomeShellScreen>
     } catch (e) {
       debugPrint('⚠️ No se pudieron leer los ajustes del Home: $e');
     }
+  }
+
+  /// Pregunta una sola vez si el vendedor quiere ahorrar datos.
+  ///
+  /// En 2G una foto de producto cuesta más que toda la pantalla que la rodea.
+  /// El aviso se muestra una vez; después, el interruptor vive en Ajustes.
+  Future<void> _quizasAvisarAhorroDatos() async {
+    if (!await DataSaverService.debeAvisar()) return;
+    if (!mounted) return;
+    // Defensa: si otra pantalla ya está encima, no se abre el diálogo debajo.
+    // La causa real de que "saliera y se quitara solo" fue lanzarlo en paralelo
+    // con el tutorial; esto evita que vuelva a pasar por cualquier otro camino.
+    final ModalRoute<dynamic>? ruta = ModalRoute.of(context);
+    if (ruta != null && !ruta.isCurrent) {
+      debugPrint('⏭️ Aviso de ahorro aplazado: hay otra pantalla encima');
+      return;
+    }
+    await DataSaverService.marcarAvisoMostrado();
+    if (!mounted) return;
+
+    final bool? ahorrar = await showDialog<bool>(
+      context: context,
+      builder:
+          (BuildContext ctx) => AlertDialog(
+            title: const Text('¿Ahorrar datos?'),
+            content: const Text(
+              'Con el ahorro activo la app no descarga fotos de producto: '
+              'pinta un marcador y solo baja la que pidas tocándola.\n\n'
+              'Si tu conexión es lenta, esto hace que el catálogo cargue mucho '
+              'más rápido. Puedes cambiarlo cuando quieras en '
+              'Ajustes → Uso de datos.',
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cargar fotos'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Sí, ahorrar'),
+              ),
+            ],
+          ),
+    );
+    if (ahorrar == null) return;
+
+    await DataSaverService.setAhorro(ahorrar);
+    if (!mounted) return;
+    setState(() => _ahorroDeDatos = ahorrar);
   }
 
   /// Una sesión de solo inventario no vende: va al panel de administración.

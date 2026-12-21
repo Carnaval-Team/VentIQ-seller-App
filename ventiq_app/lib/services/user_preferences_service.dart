@@ -91,6 +91,7 @@ class UserPreferencesService {
 
   // Data usage keys
   static const String _limitDataUsageKey = 'limit_data_usage';
+  static const String _avisoAhorroVistoKey = 'red_2g_aviso_ahorro_visto';
 
   // Fluid mode keys
   static const String _fluidModeKey = 'fluid_mode_enabled';
@@ -1257,6 +1258,21 @@ class UserPreferencesService {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_limitDataUsageKey) ??
         false; // Por defecto deshabilitado
+  }
+
+  /// Si ya se enseñó el aviso de ahorro de datos de la red 2G.
+  ///
+  /// Va aparte de [isLimitDataUsageEnabled] a propósito: quien acepta el aviso
+  /// activa el ahorro, pero quien ya lo tenía activado de antes no tiene por qué
+  /// volver a verlo.
+  Future<bool> getAvisoAhorroVisto() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_avisoAhorroVistoKey) ?? false;
+  }
+
+  Future<void> setAvisoAhorroVisto() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_avisoAhorroVistoKey, true);
   }
 
   // ==================== MODO FLUIDO ====================

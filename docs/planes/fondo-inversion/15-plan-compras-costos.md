@@ -97,8 +97,12 @@ solo cambia el bruto derivado, nunca el neto ya declarado.
 - **D3 · la base de importadora por defecto es el valor recibido en esa recepción**, editable; si se
   cambia, se avisa. El reembolso no puede superar el bruto.
 - **D4 · el ajuste global se reparte siempre por cantidad.** Se retira el selector de reparto del alta; el
-  reparto por valor/ peso queda como deuda documentada. El origen se deriva del modo: `fondo` → `fondo`
-  (entra en `total_financiado`); `inversores` → `externo` (capitaliza, no lo paga el fondo).
+  reparto por valor/ peso queda como deuda documentada. **Actualizado 2026-12-17 (decisión del dueño):** el
+  origen es `fondo` en los dos modos — «`fondo`» significa «lo financia la fuente de la compra»: el fondo en
+  modo `fondo` y los aportes en `inversores`. Antes `inversores` derivaba `externo`, y entonces el adicional
+  no entraba en `total_financiado`: los inversores cubrían 50.000 y la liquidación les descontaba 55.000
+  (medido en la compra 115). Migración: `20_ajustes_compra_financiados.sql` (+ 21 para reparar datos).
+  El cargo de la **recepción** sigue sin poder declararse `fondo`.
 - **D5 · conceptos de costo por tienda con respaldo global.** `app_cont_tipo_costo.id_tienda` nullable:
   NULL = global (los 4 sembrados), con tienda = propio. El listado muestra propios + globales; el
   concepto «Importadora» se resuelve primero por tienda y luego global. Dueño/gerente administran los de
@@ -156,12 +160,13 @@ explican bruto y reembolso sin haber cambiado un centavo.
   - `fn_fdi_compra_crear/editar`: `numero_factura` no vacío (22023 con mensaje claro);
   - si `p_tasa_factura` es NULL y la moneda es CUP: resolver la tasa activa de la tienda
     (`tasa_cambio_extraoficial` USD→CUP, `usar_precio_toque = false`) y usarla; si no hay, error;
-  - `p_ajustes`: forzar `reparto = 'cantidad'`; `origen_pago` según `modo_liquidacion`;
+  - `p_ajustes`: forzar `reparto = 'cantidad'`; `origen_pago = 'fondo'` en los dos modos (ver D4);
   - `fn_fdi_compra_ajuste_agregar`: mismo reparto por cantidad y misma derivación de origen (ya deriva
     origen; falta el reparto);
   - `fn_fdi_compra_crear` valida que el tipo de costo pertenezca a la tienda o sea global.
 - `verify/12_compra_contrato.sql`: factura vacía rechazada, CUP sin tasa usa 850 (tienda 4), ajuste con
-  `reparto` distinto se normaliza, modo inversores deja `externo`.
+  `reparto` distinto se normaliza. **Corregir el cheque «modo inversores deja `externo`»**: desde 20 deja
+  `fondo` (pendiente de regenerar el verify en el pase).
 
 **Salida:** crear una compra CUP sin tasa explícita la deja con 850; sin factura, no crea.
 
@@ -351,5 +356,4 @@ La fase 1 arranca en `newa` sin tocar main.
 
 Los promedios se limpiaron con `fn_reset_costo_promedio_producto` (2 filas de historial). El respaldo
 permite volver atrás con un `INSERT ... SELECT` desde las tablas `bkp`.
-
 

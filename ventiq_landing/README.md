@@ -27,22 +27,25 @@ ventiq_landing/
 │   └── superadmin.html      Super Admin (interno)                 ← generado
 ├── tutorials.html · sales.html · contact.html · privacy.html
 ├── data-safety.html · delete-account.html · r.html
+├── estadisticas.html       Datos reales del sitio                  ← generado
 ├── assets/
 │   ├── css/
 │   │   ├── premium-v3.css   Base de diseño (tokens, nav, botones, mockups)
 │   │   ├── responsive.css   Correcciones responsive (móvil real)
 │   │   ├── apps.css         Componentes de fichas de app y descargas
+│   │   ├── stats.css        Tarjetas, barras y gráfico de estadísticas
 │   │   └── fixes.css        Legibilidad de titulares (énfasis sin recortes)
 │   ├── js/
 │   │   ├── premium-v3.js    Nav, drawer, reveals, stack, tilt
 │   │   ├── app-page.js      Barra de descarga fija + acordeón FAQ
 │   │   ├── aurora-bg.js     Fondo animado del home
-│   │   ├── tracking.js      Métricas (Supabase) + gtag
+│   │   ├── tracking.js      Métricas del sitio → Supabase
+│   │   ├── landing-stats.js Pinta las métricas (home y estadisticas.html)
 │   │   └── supabase.min.js
 │   └── images/              Logos, capturas y tutoriales
 └── scripts/
     ├── apps.data.mjs        ← FUENTE ÚNICA: apps, precios, APK, textos
-    ├── build-pages.mjs      Genera apps/*.html, descargas.html y sitemap.xml
+    ├── build-pages.mjs      Genera apps/*.html, descargas.html, estadisticas.html y sitemap.xml
     └── verify.mjs           Valida enlaces, HTML, CSS y APK
 ```
 
@@ -91,6 +94,52 @@ Builds alternativas (`flow.apk`, `inventtia catalogo.apk`, `carnaval.apk`) se li
 final de `descargas.html` por si soporte las pide. El APK antiguo `vendedor cuba.apk` sigue
 en el bucket pero ya no se enlaza: era el mismo binario que `inventtia caja.apk`.
 
+## Analítica del sitio
+
+El sitio mide su propio uso y lo guarda en el Supabase de producción. Los datos
+se ven en `estadisticas.html` y, resumidos, en el bloque «En números» del home.
+
+| Pieza | Qué hace |
+|---|---|
+| `assets/js/tracking.js` | Registra los eventos. No depende de `supabase.min.js`. |
+| `assets/js/landing-stats.js` | Pide los agregados y pinta la página y el home. |
+| `assets/css/stats.css` | Estilos de las tarjetas, barras y gráfico. |
+| `estadisticas.html` | Generado por `build-pages.mjs` (no editar a mano). |
+| `../sql_updates/landing_analytics.sql` | Tabla, RPC de ingesta y RPC de agregados. |
+
+**Requisito antes de desplegar:** aplicar `sql_updates/landing_analytics.sql` en
+el proyecto Supabase. Sin eso, `fn_landing_track` responde 404, el home no muestra
+el bloque y `estadisticas.html` muestra el aviso de error con reintento. No hay
+cifras de relleno en ningún caso.
+
+### Qué se registra
+
+Visitas (`page_view`, una por página y sesión), secciones vistas, descargas de APK
+con su app, clics a Google Play / App Store, clics a la versión web, salidas
+(WhatsApp, correo, teléfono, redes), envío del formulario de contacto, scroll y
+tiempo en página. También la fuente de entrada (host del referrer) y los UTM.
+
+No se guardan IP, nombres, correos ni el texto del mensaje. El `visitante_id` es
+un UUID aleatorio del navegador.
+
+### Convenciones al tocar el HTML
+
+- Todo enlace de descarga lleva `data-track-event="apk_download"`.
+- Si el archivo del APK no está en el mapa `APK_A_SLUG` de `tracking.js`, añade
+  `data-track-app="<slug>"` al enlace. En las páginas generadas lo pone
+  `build-pages.mjs` solo, a partir de `APK_SLUG`.
+- Las secciones con `id` se cuentan automáticamente; no hay que marcar nada.
+
+### En local
+
+`tracking.js` no envía nada desde `localhost`, `127.0.0.1` ni `file://`, para no
+ensuciar las métricas reales. Para probar: `?analytics_debug=1` en la URL.
+
+### Retención
+
+`fn_landing_purgar_eventos(días)` borra lo anterior al periodo indicado (mínimo
+30 días). Solo `service_role` puede llamarla; conviene programarla una vez al mes.
+
 ## Por qué existe `responsive.css`
 
 `premium-v3.css` está escrito desktop-first y tenía cuatro fallos que rompían el
@@ -118,7 +167,8 @@ táctiles de 44–50 px y `text-wrap: balance` en titulares.
 - **Precios**: salen de la base de datos de Inventtia (`app_suscripciones_plan`,
   `muevete.configuracion_tarifas`). Si cambian allí, se actualizan en
   `apps.data.mjs` y se regenera.
-- **APK**: siempre con `download` y `data-track-event="apk_download"`.
+- **APK**: siempre con `download` y `data-track-event="apk_download"` (más
+  `data-track-app` si el nombre del archivo no está en el mapa de `tracking.js`).
 - **Accesibilidad**: `alt` en todas las imágenes, skip-link, foco visible,
   `aria-current` en la navegación, FAQ con `<details>`.
 

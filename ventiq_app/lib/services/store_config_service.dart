@@ -3,7 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../money/politica_moneda.dart';
 import '../utils/uuid_generator.dart';
 import 'user_preferences_service.dart';
-import 'connectivity_service.dart';
+import 'single_flight_cache.dart';
 
 bool _rpcAusente(Object error, String functionName) {
   final text = error.toString().toLowerCase();
@@ -24,10 +24,31 @@ class StoreConfigService {
   static final _supabase = Supabase.instance.client;
   static final _userPreferencesService = UserPreferencesService();
 
+  /// Cache de la fila de configuracion.
+  ///
+  /// Medido en la linea base: 36 lecturas de `app_dat_configuracion_tienda` en
+  /// 6 minutos, todas de la misma fila. En 2G eso son ~80 s de espera.
+  static final SingleFlightCache _cacheConfig = SingleFlightCache(
+    ttlPorDefecto: const Duration(minutes: 5),
+  );
+
+  /// Metricas de la cache (para diagnostico y pruebas).
+  static SingleFlightCache get cacheConfig => _cacheConfig;
+
   /// Obtiene la configuración de la tienda desde Supabase
   static Future<Map<String, dynamic>?> getStoreConfigFromSupabase(
     int storeId,
-  ) async {
+    {
+    bool fuerza = false,
+  }) {
+    return _cacheConfig.obtener<Map<String, dynamic>?>(
+      'store_config:$storeId',
+      () => _leerConfigRemota(storeId),
+      fuerza: fuerza,
+    );
+  }
+
+  static Future<Map<String, dynamic>?> _leerConfigRemota(int storeId) async {
     try {
       print(
         '🔧 Obteniendo configuración de tienda desde Supabase para ID: $storeId',
@@ -151,33 +172,18 @@ class StoreConfigService {
         return await getStoreConfigFromCache();
       }
 
-      final connectivityService = ConnectivityService();
-      final hasRealConnection = await connectivityService.checkConnectivity();
+      // Ya no se sondea la red antes de leer: la sonda costaba una petición
+      // extra por cada lectura (medido: 36 lecturas y sus 36 sondas en una
+      // sesión) y en 2G añadía ~2 s. Si la lectura falla, se cae al cache.
+      print('🌐 Leyendo configuración de tienda $storeId');
+      final config = await getStoreConfigFromSupabase(storeId);
 
-      print('🔍 Estado de conexión:');
-      print('  • Modo offline activado: $isOfflineMode');
-      print('  • Conectividad real: $hasRealConnection');
-
-      if (hasRealConnection) {
-        print(
-          '🌐 Conexión real detectada - Cargando configuración desde Supabase...',
-        );
-
-        final config = await getStoreConfigFromSupabase(storeId);
-
-        if (config != null) {
-          await saveStoreConfigToCache(config);
-          return config;
-        } else {
-          print('🔄 Fallback: Intentando cargar desde cache offline...');
-          return await getStoreConfigFromCache();
-        }
-      } else {
-        print(
-          '📵 Sin conexión - Cargando configuración desde cache...',
-        );
-        return await getStoreConfigFromCache();
+      if (config != null) {
+        await saveStoreConfigToCache(config);
+        return config;
       }
+      print('🔄 Fallback: Intentando cargar desde cache offline...');
+      return await getStoreConfigFromCache();
     } catch (e) {
       print('❌ Error al obtener configuración de tienda: $e');
 
@@ -744,6 +750,8 @@ class StoreConfigService {
   /// Refresca el cache local después de un update parcial.
   static Future<void> _refreshStoreConfigCache(int storeId) async {
     try {
+      // Tras escribir, la fila que hay en memoria ya no es de fiar.
+      _cacheConfig.invalidar('store_config:$storeId');
       final config = await getStoreConfigFromSupabase(storeId);
       if (config != null) {
         await saveStoreConfigToCache(config);

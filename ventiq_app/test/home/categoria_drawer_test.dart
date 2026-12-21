@@ -82,12 +82,16 @@ class _GatewayFake implements HomeCatalogoGateway {
     List<int> idsCategorias = const <int>[],
     String? texto,
     bool soloDisponibles = false,
+    int? afterId,
   }) async {
     llamadasProductos++;
     ultimosIdsProductos = idsCategorias;
     if (fallaProductos != null) throw fallaProductos!;
     return productosFijos;
   }
+
+  @override
+  PaginaProductos get ultimaPagina => const PaginaProductos.vacia();
 }
 
 // ── Datos de apoyo ─────────────────────────────────────────────────────────

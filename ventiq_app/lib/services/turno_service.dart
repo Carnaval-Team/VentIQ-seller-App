@@ -9,6 +9,7 @@ import '../utils/uuid_generator.dart';
 import 'currency_service.dart';
 import 'rpc_m01.dart';
 import 'payment_method_service.dart';
+import 'single_flight_cache.dart';
 
 /// Tipo de fallo al ejecutar una operación de turno.
 enum TurnoErrorKind {
@@ -99,6 +100,54 @@ bool _isRpcUnavailable(Object error, String functionName) {
 class TurnoService {
   static final SupabaseClient _supabase = Supabase.instance.client;
   static final UserPreferencesService _userPrefs = UserPreferencesService();
+
+  /// Cache de la fila remota del turno abierto.
+  ///
+  /// Medido: 32 lecturas de `app_dat_caja_turno` en 6 minutos. Cachear el
+  /// **método** `getTurnoAbierto()` entero seria un error: dentro hay
+  /// comprobaciones locales de cierre en cola y un turno recien cerrado podria
+  /// seguir viendose abierto (venta duplicada). Aqui solo se cachea la fila,
+  /// y con TTL corto.
+  static final SingleFlightCache _cacheTurno = SingleFlightCache(
+    ttlPorDefecto: const Duration(seconds: 15),
+  );
+
+  static const String _prefijoTurnoAbierto = 'turno_abierto:';
+
+  /// Tira la fila cacheada del turno abierto (tras abrir, cerrar o marcar
+  /// cierre solicitado).
+  static void invalidarCacheTurnoAbierto() {
+    _cacheTurno.invalidarPrefijo(_prefijoTurnoAbierto);
+  }
+
+  /// Metricas de la cache de turno (diagnostico y pruebas).
+  static SingleFlightCache get cacheTurno => _cacheTurno;
+
+  /// Fila remota del turno abierto de ese TPV y vendedor, con cache corta.
+  static Future<Map<String, dynamic>?> _turnoAbiertoRemoto({
+    required dynamic idTpv,
+    required dynamic idSeller,
+  }) {
+    return _cacheTurno.obtener<Map<String, dynamic>?>(
+      '$_prefijoTurnoAbierto$idTpv:$idSeller',
+      () async {
+        final List<dynamic> response =
+            await _supabase
+                .from('app_dat_caja_turno')
+                .select('*')
+                .eq('id_tpv', idTpv)
+                .eq('id_vendedor', idSeller)
+                .eq('estado', 1)
+                // Un turno con cierre ya solicitado (cola offline de otro
+                // dispositivo) tampoco es vendible, aunque estado siga en 1.
+                .isFilter('cierre_solicitado_at', null)
+                .order('fecha_apertura', ascending: false, nullsFirst: false)
+                .limit(1);
+        if (response.isEmpty) return null;
+        return Map<String, dynamic>.from(response.first as Map);
+      },
+    );
+  }
 
   /// Primera variante de una RPC que el backend tenga aplicada.
   ///
@@ -347,22 +396,14 @@ class TurnoService {
         '🔍 Searching for open shift with TPV ID: $idTpv and Seller ID: $idSeller',
       );
 
-      final response = await _supabase
-          .from('app_dat_caja_turno')
-          .select('*')
-          .eq('id_tpv', idTpv)
-          .eq('id_vendedor', idSeller)
-          .eq('estado', 1)
-          // Un turno con cierre ya solicitado (cola offline de otro
-          // dispositivo) tampoco es vendible, aunque estado siga en 1.
-          .isFilter('cierre_solicitado_at', null)
-          .order('fecha_apertura', ascending: false, nullsFirst: false)
-          .limit(1);
+      final Map<String, dynamic>? remoto = await _turnoAbiertoRemoto(
+        idTpv: idTpv,
+        idSeller: idSeller,
+      );
+      print('📊 Open shift: $remoto');
 
-      print('📊 Open shift query response: $response');
-
-      if (response.isNotEmpty) {
-        final turno = response.first as Map<String, dynamic>;
+      if (remoto != null) {
+        final turno = remoto;
         final serverId = _parseTurnoId(turno['id']);
         // Si el cierre ya está en cola local, NO tratarlo como turno
         // abierto operativo (el servidor puede seguir en estado=1 hasta
@@ -484,6 +525,8 @@ class TurnoService {
     required int serverTurnoId,
     required DateTime fechaCierre,
   }) async {
+    // Marcar el cierre cambia si el turno sigue siendo vendible.
+    invalidarCacheTurnoAbierto();
     try {
       try {
         await _supabase.rpc(
@@ -717,6 +760,8 @@ class TurnoService {
           };
       final monedas = _monedasNormalizadas(realPorDivisa);
 
+      // Un cierre cambia si el turno sigue abierto.
+      invalidarCacheTurnoAbierto();
       final userUuid = await _userPrefs.getUserId();
       final workerProfile = await _userPrefs.getWorkerProfile();
       final idTpv = workerProfile['idTpv'];
@@ -1017,6 +1062,8 @@ class TurnoService {
         (clientUuid != null && clientUuid.isNotEmpty)
             ? clientUuid
             : UuidGenerator.v4();
+    // Abrir turno cambia la fila que devuelve la lectura cacheada.
+    invalidarCacheTurnoAbierto();
     try {
       final inicialPorDivisa =
           efectivoInicialPorDivisa ??

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/net_policy.dart';
 import '../models/notification_model.dart';
 import '../utils/uuid_generator.dart';
 import '../widgets/aviso_producto_agotado.dart';
@@ -47,6 +48,15 @@ class NotificationService {
   // Suscripción a realtime
   RealtimeChannel? _realtimeChannel;
 
+  /// Sondeo que sustituye al websocket cuando la red es lenta.
+  Timer? _sondeo;
+
+  /// Cada cuanto se sondean las notificaciones en 2G.
+  static const Duration _intervaloSondeo2g = Duration(minutes: 5);
+
+  /// Evita registrar el escucha de la clase de red mas de una vez.
+  bool _escuchandoClaseRed = false;
+
   /// Obtener notificaciones actuales
   List<NotificationModel> get notifications =>
       List.unmodifiable(_notifications);
@@ -75,7 +85,8 @@ class NotificationService {
       await loadNotifications();
 
       // Suscribirse a cambios en tiempo real
-      _subscribeToRealtimeUpdates(user.id);
+      // Realtime o sondeo, segun la red.
+      _aplicarEstrategiaNotificaciones(user.id);
 
       print('✅ NotificationService inicializado correctamente');
     } catch (e) {
@@ -192,6 +203,39 @@ class NotificationService {
   }
 
   /// Suscribirse a actualizaciones en tiempo real
+  /// En 2G un websocket permanente es una tormenta de reconexiones: se cambia
+  /// por un sondeo espaciado. Medido en la linea base: 2,2 s por viaje.
+  void _aplicarEstrategiaNotificaciones(String userId) {
+    if (!_escuchandoClaseRed) {
+      _escuchandoClaseRed = true;
+      NetPolicy.instance.clase.addListener(() {
+        _aplicarEstrategiaNotificaciones(userId);
+      });
+    }
+
+    final ClaseRed clase = NetPolicy.instance.claseActual;
+    final bool lenta = clase == ClaseRed.movil2g || clase == ClaseRed.sinRed;
+
+    if (lenta) {
+      if (_realtimeChannel != null) {
+        print('Red lenta ($clase): se cierra el websocket de notificaciones');
+        _realtimeChannel?.unsubscribe();
+        _realtimeChannel = null;
+      }
+      _sondeo?.cancel();
+      _sondeo = Timer.periodic(_intervaloSondeo2g, (_) {
+        loadNotifications();
+      });
+      return;
+    }
+
+    _sondeo?.cancel();
+    _sondeo = null;
+    if (_realtimeChannel == null) {
+      _subscribeToRealtimeUpdates(userId);
+    }
+  }
+
   void _subscribeToRealtimeUpdates(String userId) {
     try {
       print('📡 Suscribiéndose a notificaciones en tiempo real...');
@@ -540,7 +584,10 @@ class NotificationService {
   void dispose() {
     print('🔌 Cerrando NotificationService...');
     AvisoProductoAgotado.ocultarTodo();
+    _sondeo?.cancel();
+    _sondeo = null;
     _realtimeChannel?.unsubscribe();
+    _realtimeChannel = null;
     _notificationsController.close();
     _unreadCountController.close();
   }
