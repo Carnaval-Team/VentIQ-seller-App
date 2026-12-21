@@ -1,9 +1,12 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_colors.dart';
+import '../models/price_list.dart';
 import '../services/costos_adicionales_service.dart';
 import '../services/currency_service.dart';
+import '../services/price_list_service.dart';
 import '../services/product_service.dart';
+import '../services/store_config_service.dart';
 import '../services/user_preferences_service.dart';
 import '../widgets/admin_bottom_navigation.dart';
 import '../utils/navigation_guard.dart';
@@ -36,6 +39,7 @@ class _PreciosProductosScreenState extends State<PreciosProductosScreen> {
   _MarginCompare? _filterMarginCompare;
   double? _filterMarginPercent;
   double _usdRate = 0.0;
+  String _metodoRedondeo = 'NO_REDONDEAR';
   bool _filterExpanded = false;
   bool _canViewGanancias = false;
   final TextEditingController _searchController = TextEditingController();
@@ -81,6 +85,14 @@ class _PreciosProductosScreenState extends State<PreciosProductosScreen> {
         if (_usdRate <= 0) _usdRate = 440.0;
       } catch (_) {
         _usdRate = 440.0;
+      }
+
+      // Cargar método de redondeo activo de la tienda
+      try {
+        _metodoRedondeo =
+            await StoreConfigService.getMetodoRedondeoPrecioVenta(storeId);
+      } catch (_) {
+        _metodoRedondeo = 'NO_REDONDEAR';
       }
 
       // RPC optimizado: productos + precios + presentaciones + stock
@@ -172,7 +184,41 @@ class _PreciosProductosScreenState extends State<PreciosProductosScreen> {
     if (ventaUsd == null || ventaUsd <= 0) return null;
 
     final gananciaUsd = ventaUsd - costoUsdVal;
-    return (gananciaUsd / ventaUsd) * 100;
+    return (gananciaUsd / costoUsdVal) * 100;
+  }
+
+  /// Aplica el redondeo configurado en la tienda garantizando que en CUP
+  /// siempre sea un número entero.
+  static double _aplicarRedondeoCup(double precio, String metodo) {
+    switch (metodo) {
+      case 'REDONDEAR_POR_DEFECTO':
+        return precio.roundToDouble();
+      case 'REDONDEAR_POR_EXCESO':
+        return precio.ceilToDouble();
+      case 'REDONDEAR_A_MULT_5_POR_DEFECTO':
+        return (precio / 5).round() * 5.0;
+      case 'REDONDEAR_A_MULT_5_POR_EXCESO':
+        return (precio / 5).ceil() * 5.0;
+      case 'NO_REDONDEAR':
+      default:
+        return precio.roundToDouble();
+    }
+  }
+
+  static String _etiquetaRedondeo(String metodo) {
+    switch (metodo) {
+      case 'REDONDEAR_POR_DEFECTO':
+        return 'Redondear por defecto';
+      case 'REDONDEAR_POR_EXCESO':
+        return 'Redondear por exceso';
+      case 'REDONDEAR_A_MULT_5_POR_DEFECTO':
+        return 'Múltiplo de 5 (por defecto)';
+      case 'REDONDEAR_A_MULT_5_POR_EXCESO':
+        return 'Múltiplo de 5 (por exceso)';
+      case 'NO_REDONDEAR':
+      default:
+        return 'Entero CUP';
+    }
   }
 
   bool _productMatchesMarginFilter(Map<String, dynamic> producto) {
@@ -393,8 +439,20 @@ class _PreciosProductosScreenState extends State<PreciosProductosScreen> {
       return;
     }
 
-    final success = await ProductService.updateBasePriceVenta(
+    await _guardarPrecioVentaBase(
       productId: producto['id'] as int,
+      newCup: newCup,
+      newUsd: newUsd,
+    );
+  }
+
+  Future<void> _guardarPrecioVentaBase({
+    required int productId,
+    required double newCup,
+    double? newUsd,
+  }) async {
+    final success = await ProductService.updateBasePriceVenta(
+      productId: productId,
       newPrice: newCup,
       newPriceUsd: newUsd,
     );
@@ -408,7 +466,6 @@ class _PreciosProductosScreenState extends State<PreciosProductosScreen> {
         ),
       );
       // Recargar solo el producto modificado (último precio = mayor id)
-      final productId = producto['id'] as int;
       final precioVentaList = await _supabase
           .from('app_v_precio_venta_base_vigente')
           .select('id, precio_venta_cup, precio_venta_usd')
@@ -422,15 +479,25 @@ class _PreciosProductosScreenState extends State<PreciosProductosScreen> {
       final precioVentaId = latest?['id'] as int?;
 
       if (mounted) {
+        String nombreProducto = 'Producto #$productId';
         setState(() {
           final index = _productos.indexWhere((p) => p['id'] == productId);
           if (index != -1) {
+            nombreProducto =
+                (_productos[index]['denominacion'] ?? nombreProducto)
+                    .toString();
             _productos[index]['precio_venta'] = precioVenta;
             _productos[index]['precio_venta_usd'] = precioVentaUsd;
             _productos[index]['precio_venta_id'] = precioVentaId;
             _applyFilter();
           }
         });
+        await _revisarListasPrecioProducto(
+          productId: productId,
+          nombreProducto: nombreProducto,
+          nuevoCupGeneral: precioVenta ?? newCup,
+          nuevoUsdGeneral: precioVentaUsd ?? newUsd,
+        );
       }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -440,6 +507,603 @@ class _PreciosProductosScreenState extends State<PreciosProductosScreen> {
         ),
       );
     }
+  }
+
+  /// Si el producto pertenece a una o más listas de precios, muestra un diálogo
+  /// para revisar y actualizar su precio USD en esas listas sin salir de aquí.
+  Future<void> _revisarListasPrecioProducto({
+    required int productId,
+    required String nombreProducto,
+    required double nuevoCupGeneral,
+    double? nuevoUsdGeneral,
+  }) async {
+    List<PriceListProductEntry> listas;
+    try {
+      listas = await PriceListService.porProducto(productId);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || listas.isEmpty) return;
+
+    final usdGeneral =
+        nuevoUsdGeneral ??
+        (_usdRate > 0 ? double.parse((nuevoCupGeneral / _usdRate).toStringAsFixed(2)) : null);
+    final controllers = <int, TextEditingController>{
+      for (final l in listas)
+        l.idLista: TextEditingController(text: l.usd.toStringAsFixed(2)),
+    };
+
+    var guardando = false;
+    String? errorDialogo;
+
+    final actualizadas = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        final size = MediaQuery.sizeOf(dialogContext);
+        final isCompact = size.width < 480;
+        return StatefulBuilder(
+          builder: (dialogContext, setS) {
+            Future<void> guardarCambios() async {
+              final porActualizar = <(PriceListProductEntry, double)>[];
+              for (final l in listas) {
+                final raw = controllers[l.idLista]!.text.trim().replaceAll(',', '.');
+                final valor = double.tryParse(raw);
+                if (valor == null || valor <= 0) {
+                  setS(() {
+                    errorDialogo =
+                        'Precio USD inválido en la lista «${l.nombre}».';
+                  });
+                  return;
+                }
+                if ((valor - l.usd).abs() > 0.0001) {
+                  porActualizar.add((l, valor));
+                }
+              }
+              if (porActualizar.isEmpty) {
+                Navigator.pop(dialogContext, 0);
+                return;
+              }
+              setS(() {
+                guardando = true;
+                errorDialogo = null;
+              });
+              try {
+                for (final (lista, nuevoUsd) in porActualizar) {
+                  await PriceListService.guardarItems(
+                    lista.idLista,
+                    [PriceListItemPatch(idProducto: productId, usd: nuevoUsd)],
+                  );
+                }
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext, porActualizar.length);
+                }
+              } on PriceListException catch (e) {
+                if (dialogContext.mounted) {
+                  setS(() {
+                    guardando = false;
+                    errorDialogo = e.mensaje;
+                  });
+                }
+              } catch (e) {
+                if (dialogContext.mounted) {
+                  setS(() {
+                    guardando = false;
+                    errorDialogo = 'No se pudieron actualizar las listas: $e';
+                  });
+                }
+              }
+            }
+
+            return Dialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isCompact ? 16 : 32,
+                vertical: 24,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 560,
+                  maxHeight: size.height * 0.85,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Cabecera
+                    Container(
+                      padding: EdgeInsets.fromLTRB(
+                        isCompact ? 16 : 20,
+                        16,
+                        12,
+                        14,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(
+                          bottom: BorderSide(color: AppColors.border),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.warning.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.price_change_outlined,
+                              color: AppColors.warning,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Producto en listas de precios',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '$nombreProducto · General: '
+                                  '₱${_formatMoney(nuevoCupGeneral)} CUP'
+                                  '${usdGeneral != null ? ' (\$${usdGeneral.toStringAsFixed(2)} USD)' : ''}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Cerrar',
+                            onPressed: guardando
+                                ? null
+                                : () => Navigator.pop(dialogContext),
+                            icon: const Icon(
+                              Icons.close,
+                              size: 20,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Contenido
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.all(isCompact ? 16 : 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppColors.warning.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: AppColors.warning.withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Text(
+                                'Este producto está en ${listas.length} '
+                                '${listas.length == 1 ? 'lista' : 'listas'} de precios. '
+                                'Los TPV asignados usan el precio de la lista, no el general.',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (errorDialogo != null) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                errorDialogo!,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            for (final l in listas) ...[
+                              Builder(
+                                builder: (_) {
+                                  final ctrl = controllers[l.idLista]!;
+                                  final valorEditado = double.tryParse(
+                                    ctrl.text.trim().replaceAll(',', '.'),
+                                  );
+                                  final tasaLista = l.tasa ?? _usdRate;
+                                  final cupEstimado =
+                                      valorEditado != null &&
+                                          valorEditado > 0 &&
+                                          tasaLista > 0
+                                      ? _aplicarRedondeoCup(
+                                          valorEditado * tasaLista,
+                                          _metodoRedondeo,
+                                        )
+                                      : null;
+                                  final tpvTexto = l.tpvs.isEmpty
+                                      ? 'Sin TPV asignado'
+                                      : 'TPV: ${l.tpvs.map((t) => t.denominacion).join(', ')}';
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: AppColors.border,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                l.nombre,
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    (l.esActiva
+                                                            ? AppColors.success
+                                                            : Colors.grey)
+                                                        .withValues(
+                                                          alpha: 0.12,
+                                                        ),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: Text(
+                                                l.esActiva
+                                                    ? 'Activa'
+                                                    : 'Inactiva',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: l.esActiva
+                                                      ? AppColors.success
+                                                      : Colors.grey[700],
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          tpvTexto,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: TextField(
+                                                controller: ctrl,
+                                                enabled: !guardando,
+                                                keyboardType:
+                                                    const TextInputType.numberWithOptions(
+                                                      decimal: true,
+                                                    ),
+                                                onChanged: (_) => setS(() {}),
+                                                decoration: InputDecoration(
+                                                  labelText: 'Precio USD en lista',
+                                                  prefixText: '\$ ',
+                                                  isDense: true,
+                                                  border:
+                                                      const OutlineInputBorder(),
+                                                  helperText: cupEstimado != null
+                                                      ? '≈ ₱${_formatMoney(cupEstimado)} CUP'
+                                                      : null,
+                                                ),
+                                              ),
+                                            ),
+                                            if (usdGeneral != null) ...[
+                                              const SizedBox(width: 8),
+                                              TextButton(
+                                                onPressed: guardando
+                                                    ? null
+                                                    : () {
+                                                        ctrl.text = usdGeneral
+                                                            .toStringAsFixed(2);
+                                                        setS(() {});
+                                                      },
+                                                child: Text(
+                                                  'Usar \$${usdGeneral.toStringAsFixed(2)}',
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // Pie
+                    Container(
+                      padding: EdgeInsets.fromLTRB(
+                        isCompact ? 16 : 20,
+                        12,
+                        isCompact ? 16 : 20,
+                        16,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(
+                          top: BorderSide(color: AppColors.border),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: guardando
+                                ? null
+                                : () => Navigator.pop(dialogContext),
+                            child: const Text('Omitir'),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton(
+                            onPressed: guardando ? null : guardarCambios,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                            ),
+                            child: guardando
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Text('Actualizar listas'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    for (final c in controllers.values) {
+      c.dispose();
+    }
+
+    if (actualizadas != null && actualizadas > 0 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Precio actualizado en $actualizadas '
+            '${actualizadas == 1 ? 'lista de precios' : 'listas de precios'}',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    }
+  }
+
+  Future<void> _establecerPorcentajeGanancia(
+    Map<String, dynamic> producto,
+    Map<String, dynamic> pres,
+  ) async {
+    final rawCosto = pres['precio_promedio'];
+    final costoUsd = rawCosto is num
+        ? rawCosto.toDouble()
+        : double.tryParse(rawCosto?.toString() ?? '') ?? 0.0;
+    if (costoUsd <= 0 || _usdRate <= 0) return;
+
+    final actualPct = _marginPercentForPresentation(producto, pres);
+    final pctController = TextEditingController(
+      text: actualPct != null ? actualPct.toStringAsFixed(1) : '',
+    );
+
+    ({double cup, double usd, double pctReal, double gananciaUsd})? calcular(
+      String texto,
+    ) {
+      final pct = double.tryParse(texto.trim().replaceAll(',', '.'));
+      if (pct == null || pct < 0) return null;
+      final ventaUsdObjetivo = costoUsd * (1 + pct / 100);
+      final ventaCup = _aplicarRedondeoCup(
+        ventaUsdObjetivo * _usdRate,
+        _metodoRedondeo,
+      );
+      if (ventaCup <= 0) return null;
+      final ventaUsdReal = ventaCup / _usdRate;
+      final ventaUsdGuardado = double.parse(ventaUsdReal.toStringAsFixed(2));
+      final ganancia = ventaUsdReal - costoUsd;
+      final pctReal = (ganancia / costoUsd) * 100;
+      return (
+        cup: ventaCup,
+        usd: ventaUsdGuardado,
+        pctReal: pctReal,
+        gananciaUsd: ganancia,
+      );
+    }
+
+    final result = await showDialog<Map<String, double>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final preview = calcular(pctController.text);
+
+          void confirmar() {
+            if (preview == null) return;
+            Navigator.pop(ctx, {'cup': preview.cup, 'usd': preview.usd});
+          }
+
+          return AlertDialog(
+            title: const Text('Establecer % de ganancia'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    producto['denominacion'] as String,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Costo: \$${costoUsd.toStringAsFixed(2)} USD · '
+                    'Tasa: ${_usdRate.toStringAsFixed(0)} CUP/USD · '
+                    'Redondeo: ${_etiquetaRedondeo(_metodoRedondeo)}',
+                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: pctController,
+                    autofocus: true,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => confirmar(),
+                    onChanged: (_) => setS(() {}),
+                    decoration: const InputDecoration(
+                      labelText: '% de ganancia sobre costo',
+                      suffixText: '%',
+                      border: OutlineInputBorder(),
+                      hintText: 'Ej: 20',
+                    ),
+                  ),
+                  if (preview != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Nuevo precio de venta',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey[700],
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Text(
+                                '₱${_formatMoney(preview.cup)} CUP',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                '\$${preview.usd.toStringAsFixed(2)} USD',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.blue[700],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Ganancia final tras redondeo: '
+                            '\$${preview.gananciaUsd.toStringAsFixed(2)} USD '
+                            '(${preview.pctReal.toStringAsFixed(1)}%)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.green[700],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: preview == null ? null : confirmar,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Aplicar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    pctController.dispose();
+
+    if (result == null || !mounted) return;
+    await _guardarPrecioVentaBase(
+      productId: producto['id'] as int,
+      newCup: result['cup']!,
+      newUsd: result['usd'],
+    );
   }
 
   // ── construcción de sección de costos ───────────────────────
@@ -1932,7 +2596,47 @@ title: const Text(
               // Stock por presentación a la izquierda
               _buildStockBadge(stockTotal),
               const Spacer(),
-              // Ganancia alineada a la derecha
+              // Ganancia alineada a la derecha + botón Establecer %
+              if (_canViewGanancias && tieneCosto && _usdRate > 0)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: InkWell(
+                    onTap: () => _establecerPorcentajeGanancia(producto, pres),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.percent,
+                            size: 13,
+                            color: AppColors.primary,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Establecer %',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (_canViewGanancias && gananciaUsd != null)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

@@ -88,6 +88,7 @@ class FdiLiquidacionDetalleDialog extends StatefulWidget {
 class _FdiLiquidacionDetalleDialogState
     extends State<FdiLiquidacionDetalleDialog> {
   final _fmt = NumberFormat('#,##0.##');
+  String _fmtEspacio(num v) => _fmt.format(v).replaceAll(',', ' ');
   late Future<({
     List<Map<String, dynamic>> capital,
     List<Map<String, dynamic>> ganancia,
@@ -99,7 +100,7 @@ class _FdiLiquidacionDetalleDialogState
     _carga = widget.cargarDistribucion();
   }
 
-  String _monto(num value, String moneda) => '${_fmt.format(value)} $moneda';
+  String _monto(num value, String moneda) => '${_fmtEspacio(value)} $moneda';
 
   Widget _dato(String label, String value) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,

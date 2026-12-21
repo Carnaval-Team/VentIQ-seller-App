@@ -383,6 +383,11 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
           ),
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.pop(ctx, const {'_crear_producto': true}),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Crear producto'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cerrar'),
@@ -391,6 +396,12 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       ),
     );
     if (producto == null || !mounted) return;
+    if (producto['_crear_producto'] == true) {
+      await Navigator.pushNamed(context, '/add-product');
+      if (!mounted) return;
+      await _agregarProducto();
+      return;
+    }
 
     final idCrudo = producto['id_producto'] ?? producto['id'];
     final id = idCrudo is num ? idCrudo.toInt() : int.tryParse('$idCrudo');
@@ -717,13 +728,11 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
       }
       if (!mounted) return;
 
-      // Modo inversores: el paso 2 continúa con el registro de aportes.
-      if (!creditoCubrio &&
-          _modoLiquidacion == 'inversores' &&
-          idCompra != null) {
+      // Modo inversores: paso 2 siempre (crédito parcial/total + aportes).
+      if (_modoLiquidacion == 'inversores' && idCompra != null) {
         setState(() {
           _idCompraCreada = idCompra;
-          _estadoCompraCreada = 'creada';
+          _estadoCompraCreada = creditoCubrio ? 'pagada' : 'creada';
           _pasoCreacion = 1;
         });
         _snack(avisoReserva ?? _mensajeGuardado('Compra creada', r));
@@ -1141,6 +1150,22 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                     children: [
                       _indicadorPasos(),
                       const SizedBox(height: 8),
+                      if (_usarCredito) ...[
+                        avisoCompras(
+                          _estadoCompraCreada == 'pagada'
+                              ? 'El crédito del proveedor cubrió el total. '
+                                    'Quedó atribuido a cada inversor según su %. '
+                                    'Revisa la participación y finaliza.'
+                              : 'Se aplicó crédito del proveedor. Abajo ves '
+                                    'cuánto crédito quedó aplicado y cuánto '
+                                    'falta cubrir con aportes en efectivo. '
+                                    'El crédito se reparte por el % de cada '
+                                    'inversor para poder devolverlo después.',
+                          icono: Icons.account_balance_wallet_outlined,
+                          color: AppColors.secondary,
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       Expanded(
                         child: _idTienda == null
                             ? avisoCompras(
@@ -1155,7 +1180,20 @@ class _CompraFormScreenState extends State<CompraFormScreen> {
                                 modoLiquidacion: 'inversores',
                                 idTienda: _idTienda!,
                                 accionesFijas: true,
-                                onCambio: () {},
+                                pagarAlCompletar: true,
+                                onCambio: () async {
+                                  // Tras el pago automático al completar aportes.
+                                  try {
+                                    final d = await _service.detalle(
+                                      _idCompraCreada!,
+                                    );
+                                    if (!mounted) return;
+                                    setState(
+                                      () => _estadoCompraCreada =
+                                          d.compra.estado,
+                                    );
+                                  } catch (_) {}
+                                },
                               ),
                       ),
                     ],

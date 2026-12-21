@@ -365,7 +365,11 @@ class _Resumen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             BarraFlujoCantidad(
-              flujo: flujoCantidadDe(tramo, existencias: existencias),
+              flujo: flujoCantidadDe(
+                tramo,
+                existencias: existencias,
+                precioUsd: precioUsd,
+              ),
             ),
             const SizedBox(height: 16),
             BarraRecuperacion(

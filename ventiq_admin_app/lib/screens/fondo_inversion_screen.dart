@@ -24,7 +24,6 @@ class FondoInversionScreen extends StatefulWidget {
 class _FondoInversionScreenState extends State<FondoInversionScreen>
     with SingleTickerProviderStateMixin {
   final _service = FondoInversionService();
-  final _fmt = NumberFormat('#,##0.00');
   late final TabController _tabs;
 
   int? _idTienda;
@@ -314,7 +313,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
   // ==========================================================================
 
   /// Miles con espacio (`1 234.50`), igual que el resumen del Fondo.
-  String _fmtEspacio(double value) {
+  String _fmtEspacio(num value) {
     final negativo = value < 0;
     final texto = value.abs().toStringAsFixed(2);
     final partes = texto.split('.');
@@ -443,8 +442,6 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
           ],
         ),
         const SizedBox(height: _gapSection),
-        _resumenPagosSaldos(),
-        const SizedBox(height: _gapSection),
         _fdiSeccion('Por inversor'),
         const SizedBox(height: 4),
         _fdiMeta(
@@ -459,6 +456,8 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
             if (i > 0) const SizedBox(height: 12),
             _cardSaldoInversor(grupos[i]),
           ],
+        const SizedBox(height: _gapSection),
+        _resumenPagosSaldos(),
       ],
     );
   }
@@ -1199,7 +1198,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
               ),
               const SizedBox(width: 12),
               Text(
-                '${neg ? '' : '+'}${_fmt.format(m.monto)}',
+                '${neg ? '' : '+'}${_fmtEspacio(m.monto)}',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -1235,7 +1234,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
           ),
         ),
         Text(
-          '${_fmt.format(valor)} $moneda',
+          '${_fmtEspacio(valor)} $moneda',
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w700,
@@ -1342,7 +1341,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
                         'Diferencia de ganancia: '
-                        '${_fmt.format(l.diferenciaGanancia!)} CUP'
+                        '${_fmtEspacio(l.diferenciaGanancia!)} CUP'
                         '${l.confirmadaConDiferencia ? ' (confirmada)' : ''}',
                         style: const TextStyle(
                           fontSize: 12,
@@ -1417,19 +1416,19 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
                 children: [
                   _fdiMonto(
                     'Salieron',
-                    '${_fmt.format(t.montoTotalOrigen)} ${t.monedaOrigen}',
+                    '${_fmtEspacio(t.montoTotalOrigen)} ${t.monedaOrigen}',
                   ),
                   _fdiMonto(
                     'Llegaron',
-                    '${_fmt.format(t.montoDestino)} ${t.monedaDestino}',
+                    '${_fmtEspacio(t.montoDestino)} ${t.monedaDestino}',
                     color: AppColors.primary,
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               _fdiMeta(
-                'Base ${_fmt.format(t.montoBaseOrigen)} + comisión ${_fmt.format(t.montoComision)}'
-                '${t.porcentajeCosto > 0 ? ' (${_fmt.format(t.porcentajeCosto)}%)' : ''}',
+                'Base ${_fmtEspacio(t.montoBaseOrigen)} + comisión ${_fmtEspacio(t.montoComision)}'
+                '${t.porcentajeCosto > 0 ? ' (${_fmtEspacio(t.porcentajeCosto)}%)' : ''}',
               ),
               if (t.observacion != null && t.observacion!.isNotEmpty) ...[
                 const SizedBox(height: 4),
@@ -1535,7 +1534,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  '$label disponible: ${_fmt.format(v)} ${moneda ?? ''}',
+                  '$label disponible: ${_fmtEspacio(v)} ${moneda ?? ''}',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1718,9 +1717,9 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Sale: ${_fmt.format(base + comi)} ${moOri ?? ''} '
-                    '(base ${_fmt.format(base)} + com. ${_fmt.format(comi)})\n'
-                    'Llega: ${_fmt.format(montoD)} ${moDes ?? ''}',
+                    'Sale: ${_fmtEspacio(base + comi)} ${moOri ?? ''} '
+                    '(base ${_fmtEspacio(base)} + com. ${_fmtEspacio(comi)})\n'
+                    'Llega: ${_fmtEspacio(montoD)} ${moDes ?? ''}',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ],
@@ -1900,7 +1899,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
             children: [
               Text(
                 '${saldo.cuenta} · ${saldo.medioPago} · ${saldo.moneda}. '
-                'Disponible ${_fmt.format(saldo.saldo)}.',
+                'Disponible ${_fmtEspacio(saldo.saldo)}.',
                 style: _configAyuda,
               ),
               const SizedBox(height: 12),

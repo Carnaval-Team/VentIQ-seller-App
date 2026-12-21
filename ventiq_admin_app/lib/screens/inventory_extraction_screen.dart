@@ -16,7 +16,18 @@ import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
 
 class InventoryExtractionScreen extends StatefulWidget {
-  const InventoryExtractionScreen({super.key});
+  const InventoryExtractionScreen({
+    super.key,
+    this.motivoInicialDenominacion,
+    this.bloquearMotivo = false,
+  });
+
+  /// Si se indica, selecciona automáticamente el motivo cuya denominación
+  /// coincida (sin distinguir mayúsculas/minúsculas).
+  final String? motivoInicialDenominacion;
+
+  /// Si es `true`, el usuario no puede cambiar el motivo preseleccionado.
+  final bool bloquearMotivo;
 
   @override
   State<InventoryExtractionScreen> createState() =>
@@ -219,173 +230,362 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text(
-          'Confirmar Extracción',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Ubicación origen
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.warning.withOpacity(0.3)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.location_on,
-                      color: AppColors.warning.withOpacity(0.7),
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Zona de Origen:',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
-                            ),
-                          ),
-                          Text(
-                            _selectedSourceLocation?.name ?? 'No seleccionada',
-                            style: const TextStyle(fontSize: 14),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
+      builder: (dialogContext) {
+        final size = MediaQuery.sizeOf(dialogContext);
+        final isCompact = size.width < 480;
+        final horizontalInset = isCompact ? 16.0 : 32.0;
 
-              // Lista de productos
-              const Text(
-                'Productos a Extraer:',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              const SizedBox(height: 8),
-              ..._selectedProducts.map((productData) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.warning.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: AppColors.warning.withOpacity(0.3),
+        return Dialog(
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: horizontalInset,
+            vertical: 24,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 560,
+              maxHeight: size.height * 0.85,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Cabecera fija
+                Container(
+                  padding: EdgeInsets.fromLTRB(
+                    isCompact ? 16 : 20,
+                    16,
+                    12,
+                    14,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    border: Border(
+                      bottom: BorderSide(color: AppColors.border),
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(
-                        productData['denominacion'] ??
-                            productData['nombre_producto'] ??
-                            'Sin nombre',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      if (productData['variante'] != null &&
-                          productData['variante'].toString().isNotEmpty)
-                        Text(
-                          'Variante: ${productData['variante']}',
-                          style: TextStyle(
-                            color: AppColors.warning.withOpacity(0.6),
-                            fontSize: 12,
-                          ),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                      if (_presentationLabel(productData) != null)
-                        Text(
-                          'Presentación: ${_presentationLabel(productData)}',
-                          style: TextStyle(
-                            color: AppColors.warning.withOpacity(0.6),
-                            fontSize: 12,
-                          ),
+                        child: const Icon(
+                          Icons.outbox_outlined,
+                          color: AppColors.warning,
+                          size: 20,
                         ),
-                      Text(
-                        'Cantidad: ${productData['cantidad']}'
-                        '${_presentationLabel(productData) != null ? ' ${_presentationLabel(productData)}' : ''}',
-                        style: const TextStyle(fontWeight: FontWeight.w500),
                       ),
-                      Text(
-                        'Zona: ${productData['zona_nombre']}',
-                        style: TextStyle(
-                          color: AppColors.warning.withOpacity(0.6),
-                          fontSize: 12,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Confirmar extracción',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              '${_selectedProducts.length} '
+                              '${_selectedProducts.length == 1 ? 'producto' : 'productos'}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Cerrar',
+                        onPressed: () => Navigator.pop(dialogContext),
+                        icon: const Icon(
+                          Icons.close,
+                          size: 20,
+                          color: AppColors.textSecondary,
                         ),
                       ),
                     ],
                   ),
-                );
-              }).toList(),
-              const SizedBox(height: 16),
-
-              // Motivo y autorizado por
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.warning.withOpacity(0.3)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+
+                // Contenido desplazable
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(isCompact ? 16 : 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.info_outline,
-                          color: AppColors.warning.withOpacity(0.7),
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Información Adicional:',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
+                        // Zona de origen + motivo + autorizado
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.background,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _dialogInfoRow(
+                                Icons.location_on_outlined,
+                                'Zona de origen',
+                                _selectedSourceLocation?.name ??
+                                    'No seleccionada',
+                              ),
+                              const Divider(height: 16),
+                              _dialogInfoRow(
+                                Icons.label_outline,
+                                'Motivo',
+                                _selectedMotivo?['denominacion']?.toString() ??
+                                    'No seleccionado',
+                              ),
+                              const SizedBox(height: 8),
+                              _dialogInfoRow(
+                                Icons.person_outline,
+                                'Autorizado por',
+                                _autorizadoPorController.text.trim().isEmpty
+                                    ? 'No especificado'
+                                    : _autorizadoPorController.text.trim(),
+                              ),
+                            ],
                           ),
                         ),
+                        const SizedBox(height: 16),
+
+                        // Lista de productos
+                        const Text(
+                          'Productos a extraer',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ..._selectedProducts.map((productData) {
+                          final presentacion = _presentationLabel(productData);
+                          final variante = productData['variante']?.toString();
+                          final zona = productData['zona_nombre']?.toString();
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        productData['denominacion'] ??
+                                            productData['nombre_producto'] ??
+                                            'Sin nombre',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                      if (variante != null &&
+                                          variante.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 2,
+                                          ),
+                                          child: Text(
+                                            'Variante: $variante',
+                                            style: const TextStyle(
+                                              color: AppColors.textSecondary,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      if (presentacion != null)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 2,
+                                          ),
+                                          child: Text(
+                                            'Presentación: $presentacion',
+                                            style: const TextStyle(
+                                              color: AppColors.textSecondary,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      if (zona != null && zona.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 2,
+                                          ),
+                                          child: Text(
+                                            'Zona: $zona',
+                                            style: const TextStyle(
+                                              color: AppColors.textSecondary,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.warning.withValues(
+                                      alpha: 0.12,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    '${productData['cantidad']}'
+                                    '${presentacion != null ? ' $presentacion' : ''}',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Motivo: ${_selectedMotivo?['denominacion'] ?? 'No seleccionado'}',
+                  ),
+                ),
+
+                // Pie fijo con acciones responsivas
+                Container(
+                  padding: EdgeInsets.fromLTRB(
+                    isCompact ? 16 : 20,
+                    12,
+                    isCompact ? 16 : 20,
+                    16,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    border: Border(
+                      top: BorderSide(color: AppColors.border),
                     ),
-                    Text(
-                      'Autorizado por: ${_autorizadoPorController.text.isEmpty ? 'No especificado' : _autorizadoPorController.text}',
-                    ),
-                  ],
+                  ),
+                  child: isCompact
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ElevatedButton(
+                              onPressed: () async {
+                                Navigator.pop(dialogContext);
+                                if (!await _validateExtractionForm()) return;
+                                await _submitExtraction();
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.warning,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                              ),
+                              child: const Text('Confirmar extracción'),
+                            ),
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogContext),
+                              child: const Text('Cancelar'),
+                            ),
+                          ],
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dialogContext),
+                              child: const Text('Cancelar'),
+                            ),
+                            const SizedBox(width: 8),
+                            ElevatedButton(
+                              onPressed: () async {
+                                Navigator.pop(dialogContext);
+                                if (!await _validateExtractionForm()) return;
+                                await _submitExtraction();
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.warning,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 12,
+                                ),
+                              ),
+                              child: const Text('Confirmar extracción'),
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _dialogInfoRow(IconData icon, String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: AppColors.textSecondary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            children: [
+              Text(
+                '$label:',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
                 ),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              if (!await _validateExtractionForm()) return;
-              await _submitExtraction();
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.warning),
-            child: const Text('Confirmar Extracción'),
-          ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -534,6 +734,16 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
   Future<void> _loadMotivoOptions() async {
     try {
       _motivoOptions = await InventoryService.getMotivoExtraccionOptions();
+      final objetivo = widget.motivoInicialDenominacion?.trim().toLowerCase();
+      if (objetivo != null && objetivo.isNotEmpty) {
+        for (final m in _motivoOptions) {
+          final denom = (m['denominacion']?.toString() ?? '').trim().toLowerCase();
+          if (denom == objetivo) {
+            _selectedMotivo = m;
+            break;
+          }
+        }
+      }
       if (mounted) setState(() {});
     } catch (e) {
       print('Error loading motivo options: $e');
@@ -558,9 +768,12 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
               key: _motivoKey,
               child: DropdownButtonFormField<Map<String, dynamic>>(
                 value: _selectedMotivo,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Motivo *',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
+                  helperText: widget.bloquearMotivo
+                      ? 'Motivo fijado automáticamente'
+                      : null,
                 ),
                 items: _motivoOptions.map((motivo) {
                   return DropdownMenuItem(
@@ -568,9 +781,11 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
                     child: Text(motivo['denominacion'] ?? ''),
                   );
                 }).toList(),
-                onChanged: (motivo) {
-                  setState(() => _selectedMotivo = motivo);
-                },
+                onChanged: widget.bloquearMotivo
+                    ? null
+                    : (motivo) {
+                        setState(() => _selectedMotivo = motivo);
+                      },
                 validator: (value) {
                   if (value == null) return 'Campo requerido';
                   return null;

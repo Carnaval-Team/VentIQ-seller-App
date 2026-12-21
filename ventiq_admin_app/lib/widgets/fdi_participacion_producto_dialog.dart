@@ -5,6 +5,68 @@ import '../services/fondo_inversion_service.dart';
 import '../services/permissions_service.dart';
 import '../services/user_preferences_service.dart';
 
+/// Junta las `filas[].inversores` de `fn_fdi_participacion_producto` en una
+/// entrada por inversor. El RPC devuelve una fila por aporte de compra y otra
+/// por cada costo de recepción pagado (`via = recepcion`, sin unidades), así
+/// que sin agrupar el mismo inversor sale repetido con 0 %. El % se recalcula
+/// sobre la suma de `cantidad_restante` de las filas recibidas, para que dos
+/// líneas de compra del mismo tanque cuenten juntas.
+List<Map<String, dynamic>> agruparInversoresParticipacion(
+  Iterable<Map<String, dynamic>> filas,
+) {
+  var restante = 0.0;
+  final porInversor = <Object, Map<String, dynamic>>{};
+  for (final fila in filas) {
+    restante += (fila['cantidad_restante'] as num?)?.toDouble() ?? 0;
+    for (final raw in (fila['inversores'] as List?) ?? const []) {
+      final inv = Map<String, dynamic>.from(raw as Map);
+      final clave = inv['id_inversor'] ?? inv['nombre'] ?? '';
+      final acc = porInversor.putIfAbsent(
+        clave,
+        () => {
+          'id_inversor': inv['id_inversor'],
+          'nombre': inv['nombre'],
+          'unidades': 0.0,
+          'compra': <String, double>{},
+          'recepcion': <String, double>{},
+        },
+      );
+      acc['unidades'] =
+          (acc['unidades'] as double) +
+          ((inv['unidades'] as num?)?.toDouble() ?? 0);
+      final moneda = (inv['moneda_total'] ?? inv['moneda'] ?? '').toString();
+      void sumar(String destino, String campo) {
+        final monto = (inv[campo] as num?)?.toDouble() ?? 0;
+        if (monto <= 0) return;
+        final mapa = acc[destino] as Map<String, double>;
+        mapa[moneda] = (mapa[moneda] ?? 0) + monto;
+      }
+
+      sumar('compra', 'equivalente_compra');
+      sumar('recepcion', 'equivalente_recepcion');
+    }
+  }
+  final resultado = [
+    for (final acc in porInversor.values)
+      {
+        ...acc,
+        'pct_linea': restante > 0
+            ? (acc['unidades'] as double) / restante * 100
+            : 0.0,
+      },
+  ];
+  resultado.sort(
+    (a, b) => (b['unidades'] as double).compareTo(a['unidades'] as double),
+  );
+  return resultado;
+}
+
+String _montosPorMoneda(Map<String, double> montos) => [
+  for (final e in montos.entries)
+    '${e.value.toStringAsFixed(e.value == e.value.roundToDouble() ? 0 : 2)} ${e.key}'
+        .trim(),
+].join(' · ');
+
 /// Lo que queda de un producto, atribuido a cada inversor.
 class FdiParticipacionProductoDialog extends StatefulWidget {
   const FdiParticipacionProductoDialog({
@@ -132,8 +194,8 @@ class _FdiParticipacionProductoDialogState
                           color: AppColors.textSecondary,
                         ),
                       ),
-                      for (final raw in filas)
-                        _fila(Map<String, dynamic>.from(raw as Map), combustible),
+                      for (final grupo in _agruparFilas(filas, combustible).entries)
+                        _fila(grupo.key, grupo.value),
                     ],
                   ],
                 ),
@@ -174,23 +236,68 @@ class _FdiParticipacionProductoDialogState
     );
   }
 
-  Widget _fila(Map<String, dynamic> fila, bool combustible) {
-    final titulo = combustible
-        ? (fila['isotanque']?.toString() ?? 'Sin tanque')
-        : 'Línea ${fila['id_compra_linea']}';
-    final restante = (fila['cantidad_restante'] as num?)?.toDouble() ?? 0;
-    final duenos = (fila['inversores'] as List?) ?? const [];
+  /// Combustible: una entrada por isotanque (puede tener varias líneas de
+  /// compra). Resto: una entrada por línea de compra.
+  Map<String, List<Map<String, dynamic>>> _agruparFilas(
+    List filas,
+    bool combustible,
+  ) {
+    final grupos = <String, List<Map<String, dynamic>>>{};
+    for (final raw in filas) {
+      final fila = Map<String, dynamic>.from(raw as Map);
+      final titulo = combustible
+          ? (fila['isotanque']?.toString() ?? 'Sin tanque')
+          : 'Línea ${fila['id_compra_linea']}';
+      grupos.putIfAbsent(titulo, () => []).add(fila);
+    }
+    return grupos;
+  }
+
+  Widget _fila(String titulo, List<Map<String, dynamic>> filas) {
+    final restante = filas.fold<double>(
+      0,
+      (s, f) => s + ((f['cantidad_restante'] as num?)?.toDouble() ?? 0),
+    );
+    final duenos = agruparInversoresParticipacion(filas);
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$titulo · quedan ${restante.toStringAsFixed(2)}'),
-          for (final raw in duenos)
+          Text(
+            '$titulo · quedan '
+            '${restante.toStringAsFixed(restante == restante.roundToDouble() ? 0 : 2)}',
+          ),
+          for (final d in duenos) _duenoTanque(d),
+        ],
+      ),
+    );
+  }
+
+  Widget _duenoTanque(Map<String, dynamic> d) {
+    final compra = _montosPorMoneda(d['compra'] as Map<String, double>);
+    final recepcion = _montosPorMoneda(d['recepcion'] as Map<String, double>);
+    final detalle = [
+      if (compra.isNotEmpty) 'compra $compra',
+      if (recepcion.isNotEmpty) 'costos de recepción $recepcion',
+    ].join(' + ');
+    return Padding(
+      padding: const EdgeInsets.only(left: 8, top: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${d['nombre'] ?? ''} · '
+            '${(d['pct_linea'] as double).toStringAsFixed(1)} %',
+            style: const TextStyle(color: AppColors.textPrimary),
+          ),
+          if (detalle.isNotEmpty)
             Text(
-              '  ${(raw as Map)['nombre'] ?? ''} · '
-              '${((raw['pct_linea'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} %',
-              style: const TextStyle(color: AppColors.textSecondary),
+              detalle,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
             ),
         ],
       ),

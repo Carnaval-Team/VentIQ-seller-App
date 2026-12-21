@@ -47,6 +47,7 @@ class FdiLiquidacionScreen extends StatefulWidget {
 class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
   final _service = FondoInversionService();
   final _fmt = NumberFormat('#,##0.00');
+  String _fmtEspacio(num v) => _fmt.format(v).replaceAll(',', ' ');
   final _formKey = GlobalKey<FormState>();
 
   late DateTime _desde;
@@ -748,7 +749,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       final origen = conv?.monedaOrigen;
       final tasa = conv == null ? null : _RepartoMoneda.parse(conv.tasaCtrl.text);
       if (origen == null || tasa == null || tasa <= 0) {
-        return 'Faltan ${_fmt.format(falta)} $moneda. '
+        return 'Faltan ${_fmtEspacio(falta)} $moneda. '
             'Conviértelos desde otra moneda recaudada.';
       }
       final equivalente = double.parse((falta * tasa).toStringAsFixed(2));
@@ -757,7 +758,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     for (final entry in pedido.entries) {
       if (entry.value - _sobrante(entry.key) > 0.02) {
         return 'En ${entry.key} no alcanza para la conversión: '
-            'hacen falta ${_fmt.format(entry.value)} y sobran ${_fmt.format(_sobrante(entry.key))}.';
+            'hacen falta ${_fmtEspacio(entry.value)} y sobran ${_fmtEspacio(_sobrante(entry.key))}.';
       }
     }
     return null;
@@ -1170,7 +1171,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         return 'Los porcentajes de ${entry.key} deben sumar 100.';
       }
       if ((sumMonto - total).abs() > 0.02) {
-        return 'Los montos de ${entry.key} deben sumar ${_fmt.format(total)} ${entry.key}.';
+        return 'Los montos de ${entry.key} deben sumar ${_fmtEspacio(total)} ${entry.key}.';
       }
     }
     return null;
@@ -1310,9 +1311,9 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Diferencia de ganancia'),
         content: Text(
-          'La ganancia retirada equivalente (${_fmt.format(e)} CUP) no coincide '
-          'con la ganancia del reporte (${_fmt.format(g)} CUP).\n\n'
-          'Diferencia: ${_fmt.format(d)} CUP. ¿Continuar de todas formas?',
+          'La ganancia retirada equivalente (${_fmtEspacio(e)} CUP) no coincide '
+          'con la ganancia del reporte (${_fmtEspacio(g)} CUP).\n\n'
+          'Diferencia: ${_fmtEspacio(d)} CUP. ¿Continuar de todas formas?',
         ),
         actions: [
           TextButton(
@@ -1584,7 +1585,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
                 if (e.value > 0.009)
                   _importe(
                     e.key,
-                    _fmt.format(e.value),
+                    _fmtEspacio(e.value),
                     destacado: true,
                     color: AppColors.textPrimary,
                   ),
@@ -1741,7 +1742,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
           ),
           Expanded(
             child: Text(
-              disponible ? '${_fmt.format(value ?? 0)} $moneda' : '—',
+              disponible ? '${_fmtEspacio(value ?? 0)} $moneda' : '—',
               style: theme.textTheme.titleLarge?.copyWith(
                 color: color,
                 fontWeight: FontWeight.w700,
@@ -1826,7 +1827,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       final n = _RepartoMoneda.parse(_ctrlExtraer(tramo).text);
       if (n == null || n < 0 || n - tramo.monto > 0.009) {
         return 'La extracción de ${tramo.nombre} tiene que estar entre 0 y '
-            '${_fmt.format(tramo.monto)} ${tramo.moneda}.';
+            '${_fmtEspacio(tramo.monto)} ${tramo.moneda}.';
       }
     }
     return null;
@@ -1904,81 +1905,110 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
   Widget _filasInversion(List<_TramoInversion> tramos) {
     final theme = Theme.of(context);
     final error = _errorExtraccion();
+    final totalTramos = tramos.fold<double>(0, (s, t) => s + t.monto);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final tramo in tramos)
-          Padding(
+          Card(
             key: ValueKey('extraer-${tramo.idInversor}-${tramo.moneda}'),
-            padding: const EdgeInsets.only(top: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: Text(
-                  tramo.nombre,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-              Text(
-                _pctParticipacion(tramo.idInversor),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              Text(
-                '${_fmt.format(tramo.monto)} ${tramo.moneda}',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              _casillaFinal(
-                value: _extraerMarcados.contains(
-                  '${tramo.idInversor}|${tramo.moneda}',
-                ),
-                label: 'Extraer inversión',
-                onChanged: _confirming
-                    ? null
-                    : (v) => setState(() => _marcarExtraer(tramo, v)),
-              ),
-            ],
-          ),
-          if (_extraerMarcados.contains('${tramo.idInversor}|${tramo.moneda}'))
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
+            margin: const EdgeInsets.only(top: 10),
+            elevation: 0,
+            color: AppColors.background.withValues(alpha: 0.45),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.border, width: 1.2),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _campoReparto(
-                    label: 'Cantidad a extraer',
-                    controller: _ctrlExtraer(tramo),
-                    moneda: tramo.moneda,
-                    onEdited: () {
-                      _syncDestinoExtraccion(tramo.idInversor);
-                      _volcarExtraccion(tramo.moneda);
-                    },
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 14,
+                    runSpacing: 6,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 360),
+                        child: Text(
+                          tramo.nombre,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        totalTramos > 0
+                            ? _pct(tramo.monto, totalTramos)
+                            : _pctParticipacion(tramo.idInversor),
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Text(
+                        '${_fmtEspacio(tramo.monto)} ${tramo.moneda}',
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Queda en el fondo: ${_fmt.format(_alFondo(tramo))} ${tramo.moneda}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _casillaFinal(
+                      value: _extraerMarcados.contains(
+                        '${tramo.idInversor}|${tramo.moneda}',
+                      ),
+                      label: 'Extraer inversión',
+                      onChanged: _confirming
+                          ? null
+                          : (v) => setState(() => _marcarExtraer(tramo, v)),
                     ),
                   ),
+                  if (_extraerMarcados.contains(
+                    '${tramo.idInversor}|${tramo.moneda}',
+                  ))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10, bottom: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _campoReparto(
+                            label: 'Cantidad a extraer',
+                            controller: _ctrlExtraer(tramo),
+                            moneda: tramo.moneda,
+                            onEdited: () {
+                              _syncDestinoExtraccion(tramo.idInversor);
+                              _volcarExtraccion(tramo.moneda);
+                            },
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Queda en el fondo: ${_fmtEspacio(_alFondo(tramo))} ${tramo.moneda}',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
-            ),
-              ],
             ),
           ),
         if (error != null) ...[
@@ -2017,7 +2047,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                'No puede pasar de ${_fmt.format(r.inversionTotal)} ${r.moneda}.',
+                'No puede pasar de ${_fmtEspacio(r.inversionTotal)} ${r.moneda}.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.error,
                 ),
@@ -2060,7 +2090,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              'No puede pasar de ${_fmt.format(r.gananciaTotal)} ${r.moneda}.',
+              'No puede pasar de ${_fmtEspacio(r.gananciaTotal)} ${r.moneda}.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.error,
               ),
@@ -2143,8 +2173,8 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       '${_pctParticipacion(t.idInversor)} · '
-                      '${_fmt.format(t.monto)} ${t.moneda}'
-                      '${_extraerMarcados.contains('${t.idInversor}|${t.moneda}') ? ' · extrae ${_fmt.format(_montoExtraer(t))}' : ''}',
+                      '${_fmtEspacio(t.monto)} ${t.moneda}'
+                      '${_extraerMarcados.contains('${t.idInversor}|${t.moneda}') ? ' · extrae ${_fmtEspacio(_montoExtraer(t))}' : ''}',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -2182,15 +2212,15 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
             for (final tramo in tramos)
               _importe(
                 '${tramo.nombre} · ${_pctParticipacion(tramo.idInversor)}',
-                '${_fmt.format(tramo.monto)} ${tramo.moneda}',
+                '${_fmtEspacio(tramo.monto)} ${tramo.moneda}',
                 destacado: true,
                 color: AppColors.textPrimary,
               ),
             for (final moneda in vistas) ...[
               const SizedBox(height: 8),
               Text(
-                'Recaudado en $moneda: ${_fmt.format(_recaudado(moneda))}. '
-                'La inversión es ${_fmt.format(_debido(moneda))} $moneda.',
+                'Recaudado en $moneda: ${_fmtEspacio(_recaudado(moneda))}. '
+                'La inversión es ${_fmtEspacio(_debido(moneda))} $moneda.',
                 style: theme.textTheme.bodySmall,
               ),
               if (tramos
@@ -2222,7 +2252,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Faltan ${_fmt.format(falta)} $moneda.',
+            'Faltan ${_fmtEspacio(falta)} $moneda.',
             style: theme.textTheme.titleSmall?.copyWith(
               color: theme.colorScheme.error,
               fontWeight: FontWeight.w700,
@@ -2250,7 +2280,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
                   DropdownMenuItem(
                     value: origen,
                     child: Text(
-                      '$origen · sobran ${_fmt.format(_sobrante(origen))}',
+                      '$origen · sobran ${_fmtEspacio(_sobrante(origen))}',
                     ),
                   ),
               ],
@@ -2276,8 +2306,8 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
             if (equivalente != null) ...[
               const SizedBox(height: 6),
               Text(
-                'Se convierten ${_fmt.format(falta)} $moneda '
-                'desde ${_fmt.format(equivalente)} ${conv!.monedaOrigen}.',
+                'Se convierten ${_fmtEspacio(falta)} $moneda '
+                'desde ${_fmtEspacio(equivalente)} ${conv!.monedaOrigen}.',
                 style: theme.textTheme.bodySmall,
               ),
             ],
@@ -2376,45 +2406,81 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     final propias = _cuentasDe(id);
     final elegida = _cuentaCapital[id];
     final valor = propias.any((c) => c.id == elegida) ? elegida : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(nombre, style: Theme.of(context).textTheme.titleSmall),
-        for (final tramo in _tramosInversion())
-          if (tramo.idInversor == id)
+    final todosTramos = _tramosInversion();
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.border, width: 1.2),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Text(
-              '${_pctParticipacion(tramo.idInversor)} de la inversión · '
-              '${_fmt.format(tramo.monto)} ${tramo.moneda}',
-              style: Theme.of(context).textTheme.bodySmall,
+              nombre,
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
-        const SizedBox(height: 6),
-        if (propias.isEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: _confirming ? null : () => _crearCuentaDe(id, nombre),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Crear cuenta'),
-            ),
-          )
-        else
-          DropdownButtonFormField<int>(
-            initialValue: valor,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Su cuenta',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-            items: [
-              for (final c in propias)
-                DropdownMenuItem(value: c.id, child: Text(c.nombre)),
-            ],
-            onChanged: _confirming
-                ? null
-                : (v) => setState(() => _cuentaCapital[id] = v),
-          ),
-      ],
+            for (final tramo in todosTramos)
+              if (tramo.idInversor == id) ...[
+                const SizedBox(height: 4),
+                Builder(
+                  builder: (_) {
+                    final totMoneda = todosTramos
+                        .where((t) => t.moneda == tramo.moneda)
+                        .fold<double>(0, (s, t) => s + t.monto);
+                    final pct = totMoneda > 0
+                        ? _pct(tramo.monto, totMoneda)
+                        : _pctParticipacion(tramo.idInversor);
+                    return Text(
+                      '$pct de la inversión · '
+                      '${_fmtEspacio(tramo.monto)} ${tramo.moneda}',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    );
+                  },
+                ),
+              ],
+            const SizedBox(height: 10),
+            if (propias.isEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _confirming
+                      ? null
+                      : () => _crearCuentaDe(id, nombre),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Crear cuenta'),
+                ),
+              )
+            else
+              DropdownButtonFormField<int>(
+                initialValue: valor,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Su cuenta',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (final c in propias)
+                    DropdownMenuItem(value: c.id, child: Text(c.nombre)),
+                ],
+                onChanged: _confirming
+                    ? null
+                    : (v) => setState(() => _cuentaCapital[id] = v),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2439,7 +2505,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         const SizedBox(height: 12),
         for (final moneda in monedas) ...[
           Text(
-            '$moneda · ${_fmt.format(_repartos[moneda]!.gananciaAFondo)}',
+            '$moneda · ${_fmtEspacio(_repartos[moneda]!.gananciaAFondo)}',
             style: theme.textTheme.titleSmall?.copyWith(
               color: AppColors.success,
               fontWeight: FontWeight.w700,
@@ -2599,7 +2665,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     final theme = Theme.of(context);
     return Text(
       'Porcentajes: ${sumPct.toStringAsFixed(2)}% · '
-      'Montos: ${_fmt.format(sumMonto)} $moneda'
+      'Montos: ${_fmtEspacio(sumMonto)} $moneda'
       '${ok ? ' ✓' : ''}',
       style: theme.textTheme.bodySmall?.copyWith(
         color: ok ? AppColors.success : theme.colorScheme.error,
@@ -2729,11 +2795,11 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       return [
         const SizedBox(height: 8),
         Text('CUP', style: Theme.of(context).textTheme.titleSmall),
-        _importe('Vendido', '${_fmt.format(l.ventaTotal)} CUP'),
-        _importe('Inversión', '${_fmt.format(l.costoTotal)} CUP'),
+        _importe('Vendido', '${_fmtEspacio(l.ventaTotal)} CUP'),
+        _importe('Inversión', '${_fmtEspacio(l.costoTotal)} CUP'),
         _importe(
           'Ganancia',
-          '${_fmt.format(l.gananciaReporte)} CUP',
+          '${_fmtEspacio(l.gananciaReporte)} CUP',
           destacado: true,
         ),
       ];
@@ -2745,15 +2811,15 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         Text(moneda, style: Theme.of(context).textTheme.titleSmall),
         _importe(
           'Vendido',
-          '${_fmt.format(porMoneda[moneda]![0])} $moneda',
+          '${_fmtEspacio(porMoneda[moneda]![0])} $moneda',
         ),
         _importe(
           'Inversión',
-          '${_fmt.format(porMoneda[moneda]![1])} $moneda',
+          '${_fmtEspacio(porMoneda[moneda]![1])} $moneda',
         ),
         _importe(
           'Ganancia',
-          '${_fmt.format(porMoneda[moneda]![2])} $moneda',
+          '${_fmtEspacio(porMoneda[moneda]![2])} $moneda',
           destacado: true,
         ),
       ],

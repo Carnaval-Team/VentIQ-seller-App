@@ -31,7 +31,10 @@ import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
 
 class InventoryReceptionScreen extends StatefulWidget {
-  const InventoryReceptionScreen({super.key});
+  const InventoryReceptionScreen({super.key, this.idCompraInicial});
+
+  /// Si se abre desde el detalle de una compra, la preselecciona al cargar.
+  final int? idCompraInicial;
 
   @override
   State<InventoryReceptionScreen> createState() =>
@@ -98,6 +101,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   bool _isLoadingCompras = true;
   String? _errorCompras;
   CompraResumen? _compraSeleccionada;
+  bool _compraInicialAplicada = false;
   List<LineaPendiente> _lineasPendientes = [];
 
   /// Productos de la compra seleccionada marcados como combustible. El
@@ -137,6 +141,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   /// `_costosExtra` no está vacío y hay compra seleccionada.
   List<Map<String, dynamic>> _inversoresCosto = [];
   List<FdiCuenta> _cuentasCosto = [];
+  bool _costoExtraDesdeFondo = false;
   int? _idInversorCosto;
   int? _idCuentaCosto;
   bool _cargandoPagadoresCosto = false;
@@ -379,6 +384,13 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
             .where((c) => recepcionables.contains(c.estado))
             .toList();
       });
+      if (!_compraInicialAplicada && widget.idCompraInicial != null) {
+        _compraInicialAplicada = true;
+        final inicial = _compraPorId(widget.idCompraInicial);
+        if (inicial != null) {
+          await _seleccionarCompra(inicial);
+        }
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _errorCompras = 'No se pudieron cargar las compras: $e');
@@ -434,6 +446,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
         _tasaFacturaUsdController.clear();
       } else {
         _tasaFacturaUsdController.clear();
+        _costoExtraDesdeFondo = false;
         _idInversorCosto = null;
         _idCuentaCosto = null;
         _inversoresCosto = [];
@@ -869,7 +882,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       final r = await CompraService().registrarCostoFuentes(
         idCompraRecepcion: idLink,
         idInversor: _idInversorCosto!,
-        idCuenta: _idCuentaCosto,
+        idCuenta: _costoExtraDesdeFondo ? _idCuentaCosto : null,
         tiposCosto: tipos,
         moneda: 'USD',
         tasaARef: 1,
@@ -1432,14 +1445,20 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       return;
     }
     // C7: costos adicionales con compra → obligatorio quién pagó (FDI).
-    if (_conCompra &&
-        _costosExtra.any((c) => c.valor > 0) &&
-        _idInversorCosto == null) {
-      _showError(
-        'Indique quién pagó los costos adicionales de la recepción '
-        '(inversor o cuenta del fondo)',
-      );
-      return;
+    if (_conCompra && _costosExtra.any((c) => c.valor > 0)) {
+      if (_idInversorCosto == null) {
+        _showError(
+          'Indique el inversor que pagó los costos adicionales de la recepción',
+        );
+        return;
+      }
+      if (_costoExtraDesdeFondo && _idCuentaCosto == null) {
+        _showError(
+          'Seleccione la cuenta del fondo con la que se pagaron los costos '
+          'adicionales',
+        );
+        return;
+      }
     }
     setState(() => _isLoading = true);
 
@@ -1709,9 +1728,9 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                     const SizedBox(height: 24),
                     _buildProductSelectionSection(),
                     const SizedBox(height: 24),
-                    _buildSelectedProductsSection(),
-                    const SizedBox(height: 24),
                     _buildCostosExtraBlock(),
+                    const SizedBox(height: 24),
+                    _buildSelectedProductsSection(),
                     const SizedBox(height: 24),
                     _buildMargenCup(),
                   ],
@@ -1752,8 +1771,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
             const SizedBox(height: 4),
             Text(
               'Transporte, aduana, seguro… Se reparten por cantidad entre las '
-              'líneas y suben el costo unitario. No reemplazan el cargo de '
-              'importadora.',
+              'líneas y suben el costo unitario.',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
@@ -1788,6 +1806,8 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _agregarCostoExtra(),
                       decoration: const InputDecoration(
                         labelText: 'Total USD',
                         border: OutlineInputBorder(),
@@ -1883,8 +1903,34 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                     style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
                   )
                 else ...[
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment<bool>(
+                        value: false,
+                        icon: Icon(Icons.payments_outlined, size: 16),
+                        label: Text('Directo en efectivo'),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        icon: Icon(Icons.account_balance_outlined, size: 16),
+                        label: Text('Del fondo'),
+                      ),
+                    ],
+                    selected: {_costoExtraDesdeFondo},
+                    onSelectionChanged: (sel) {
+                      final desdeFondo = sel.first;
+                      setState(() {
+                        _costoExtraDesdeFondo = desdeFondo;
+                        if (!desdeFondo) {
+                          _idCuentaCosto = null;
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 10),
                   DropdownButtonFormField<int>(
-                    value: _idInversorCosto,
+                    key: ValueKey('inv_costo_$_idInversorCosto'),
+                    initialValue: _idInversorCosto,
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Inversor',
@@ -1915,44 +1961,43 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                       });
                     },
                   ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<int?>(
-                    value: _idCuentaCosto,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Cuenta (opcional)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('Sin cuenta específica'),
+                  if (_costoExtraDesdeFondo) ...[
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<int?>(
+                      key: ValueKey(
+                        'cta_costo_${_idInversorCosto}_$_idCuentaCosto',
                       ),
-                      for (final c in _cuentasCosto.where(
-                        (c) =>
-                            _idInversorCosto == null ||
-                            c.idInversor == _idInversorCosto,
-                      ))
-                        DropdownMenuItem<int?>(
-                          value: c.id,
-                          child: Text(c.nombre, overflow: TextOverflow.ellipsis),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      setState(() {
-                        _idCuentaCosto = v;
-                        if (v != null) {
-                          final cuenta = _cuentasCosto
-                              .where((c) => c.id == v)
-                              .firstOrNull;
-                          if (cuenta?.idInversor != null) {
-                            _idInversorCosto = cuenta!.idInversor;
-                          }
-                        }
-                      });
-                    },
-                  ),
+                      initialValue: _idInversorCosto == null
+                          ? null
+                          : _idCuentaCosto,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'Cuenta del fondo',
+                        hintText: _idInversorCosto == null
+                            ? 'Seleccione primero un inversor'
+                            : 'Seleccione una cuenta',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: _idInversorCosto == null
+                          ? const []
+                          : [
+                              for (final c in _cuentasCosto.where(
+                                (c) => c.idInversor == _idInversorCosto,
+                              ))
+                                DropdownMenuItem<int?>(
+                                  value: c.id,
+                                  child: Text(
+                                    c.nombre,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                      onChanged: _idInversorCosto == null
+                          ? null
+                          : (v) => setState(() => _idCuentaCosto = v),
+                    ),
+                  ],
                 ],
               ],
             ],
@@ -1989,8 +2034,8 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       final venta = id == null ? null : _precioVentaCup[id];
       if (venta == null || venta <= 0) continue;
       final precio = (p['precio_unitario'] as num?)?.toDouble() ?? 0;
-      final costo = costoUnitCup(precio);
-      final margen = venta - costo;
+      final costo = costoUnitCup(precio).roundToDouble();
+      final margen = venta.roundToDouble() - costo;
       filas.add(
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
@@ -2005,12 +2050,12 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                 ),
               ),
               Text(
-                '${_textoNumero(costo)} → ${_textoNumero(venta)}',
+                '${costo.toStringAsFixed(0)} → ${venta.toStringAsFixed(0)}',
                 style: const TextStyle(fontSize: 12),
               ),
               const SizedBox(width: 8),
               Text(
-                '${margen >= 0 ? '+' : ''}${_textoNumero(margen)} CUP',
+                '${margen >= 0 ? '+' : ''}${margen.toStringAsFixed(0)} CUP',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -2037,7 +2082,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
             const SizedBox(height: 4),
             Text(
               'Estimado por unidad después de esta recepción, con la tasa '
-              '1 USD = ${_textoNumero(_tasaCup)} CUP.',
+              '1 USD = ${_tasaCup.toStringAsFixed(0)} CUP.',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 8),
@@ -2145,144 +2190,12 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                     ? null
                     : (idCompra) => _seleccionarCompra(_compraPorId(idCompra)),
               ),
-            if (compra != null) ...[
+            if (compra != null && _requiereTasaFactura) ...[
               const SizedBox(height: 16),
-              const Divider(),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '#${compra.numeroCompra} · ${compra.proveedor}',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  Chip(
-                    label: Text(compra.estadoLegible),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ],
-              ),
-              Text(
-                'Factura: ${compra.numeroFactura ?? '—'} · '
-                'Total mercancía: '
-                '${compra.totalMercancia.toStringAsFixed(2)} '
-                '${compra.monedaTotal}',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 16),
-              _buildCargoImportadoraBlock(),
-              if (_requiereTasaFactura) ...[
-                const SizedBox(height: 16),
-                _buildTasaFacturaBlock(),
-              ],
-              const SizedBox(height: 16),
-              _buildCifrasRecepcion(),
+              _buildTasaFacturaBlock(),
             ],
           ],
         ),
-      ),
-    );
-  }
-
-  /// Adelanto en vivo de las cifras del aterrizaje. El número que manda es el
-  /// del servidor al confirmar (y el de `_v2` al capitalizar); aquí no se
-  /// convierte nada entre monedas: si la factura no es USD, el aterrizado por
-  /// línea lo calcula el servidor con su tasa.
-  Widget _buildCifrasRecepcion() {
-    final total = _montoRecepcion;
-    final cargo = _cargoImportadora;
-    final adicionales = _adicionalesSeleccionados;
-    final usd = _selectedCurrency == 'USD';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Cifras de recepción',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.info.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text(
-                    'estimado',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.info,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _filaCifra('Total recepción', total, _selectedCurrency),
-            if (_importadoraActiva)
-              _filaCifra('Cargo importadora', cargo, _selectedCurrency),
-            if (usd) _filaCifra('Adicionales', adicionales, 'USD'),
-            const Divider(height: 20),
-            if (usd)
-              _filaCifra(
-                'Costo aterrizado',
-                total + cargo + adicionales,
-                'USD',
-                destacada: true,
-              )
-            else
-              Text(
-                'Los adicionales se capturan en USD: el costo aterrizado por '
-                'línea lo calcula el servidor con la tasa de la factura.',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-            const SizedBox(height: 4),
-            Text(
-              'Se aplica al confirmar. El promedio lo recalcula el servidor.',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _filaCifra(
-    String etiqueta,
-    double valor,
-    String moneda, {
-    bool destacada = false,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              etiqueta,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-          Text(
-            '${valor.toStringAsFixed(2)} $moneda',
-            style: TextStyle(
-              fontSize: destacada ? 18 : 14,
-              fontWeight: destacada ? FontWeight.w700 : FontWeight.w600,
-              color: destacada ? AppColors.primary : AppColors.textPrimary,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -2321,214 +2234,6 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
             return null;
           },
         ),
-      ],
-    );
-  }
-
-  /// Cargo de importadora que se guarda con el vínculo. La RPC calcula
-  /// `base × % / 100 − reembolso`; aquí se muestra en vivo el mismo número.
-  Widget _buildCargoImportadoraBlock() {
-    final cargo = _cargoImportadora;
-    final negativo = cargo < 0;
-    final unidades = _totalUnidadesSeleccionadas;
-    final porUnidad = unidades > 0 ? cargo / unidades : 0.0;
-    final moneda = _compraSeleccionada?.monedaTotal ?? '';
-
-    String etiquetaOrigen(OrigenPagoAjuste origen) => switch (origen) {
-      OrigenPagoAjuste.walletImportadora => 'Wallet de la importadora',
-      OrigenPagoAjuste.walletProveedor => 'Wallet del proveedor',
-      OrigenPagoAjuste.externo => 'Lo pagué por fuera (no sale del fondo)',
-      OrigenPagoAjuste.fondo => 'Fondo (no disponible)',
-    };
-
-    final estiloAyuda = TextStyle(
-      fontSize: 12,
-      color: AppColors.textSecondary,
-      height: 1.3,
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                '¿La importadora cobra por esta carga?',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-              ),
-            ),
-            Switch(
-              value: _importadoraActiva,
-              onChanged: (v) => setState(() {
-                _importadoraActiva = v;
-                if (v && _baseImportadoraController.text.trim().isEmpty) {
-                  _sincronizarBaseImportadora();
-                }
-              }),
-            ),
-          ],
-        ),
-        if (!_importadoraActiva)
-          Text(
-            'Déjalo apagado si el proveedor te cobró todo y no hay importadora '
-            'de por medio.',
-            style: estiloAyuda,
-          )
-        else ...[
-          Text(
-            'Es el servicio de la importadora, no la factura del proveedor. '
-            'Se suma al costo de lo que estás recibiendo.',
-            style: estiloAyuda,
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _pctImportadoraController,
-                  decoration: const InputDecoration(
-                    labelText: '% que cobra',
-                    border: OutlineInputBorder(),
-                    suffixText: '%',
-                    isDense: true,
-                  ),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  controller: _baseImportadoraController,
-                  decoration: InputDecoration(
-                    labelText: 'Sobre cuánto',
-                    helperText: 'Se calcula con las líneas marcadas. Solo '
-                        'cámbialo si la importadora cobra sobre otro valor.',
-                    helperMaxLines: 2,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                    suffixIcon: IconButton(
-                      tooltip: 'Recalcular con las líneas',
-                      icon: const Icon(Icons.refresh, size: 18),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () {
-                        setState(() => _baseImportadoraManual = false);
-                        _sincronizarBaseImportadora();
-                        setState(() {});
-                      },
-                    ),
-                  ),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  onChanged: (_) =>
-                      setState(() => _baseImportadoraManual = true),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _reembolsoImportadoraController,
-                  decoration: const InputDecoration(
-                    labelText: 'Parte que te devuelve',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: DropdownButtonFormField<OrigenPagoAjuste>(
-                  key: ValueKey('origen_${_origenPagoImportadora.codigo}'),
-                  initialValue: _origenPagoImportadora,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: '¿Quién lo pagó?',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: [
-                    // El fondo ya pagó el total financiado de la compra: no
-                    // puede volver a pagar el cargo de la recepción.
-                    for (final origen in OrigenPagoAjuste.values)
-                      if (origen != OrigenPagoAjuste.fondo)
-                        DropdownMenuItem(
-                          value: origen,
-                          child: Text(
-                            etiquetaOrigen(origen),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                  ],
-                  onChanged: (valor) => setState(
-                    () => _origenPagoImportadora =
-                        valor ?? OrigenPagoAjuste.walletImportadora,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color:
-                  (negativo ? AppColors.error : AppColors.primary).withValues(
-                alpha: 0.08,
-              ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${_textoNumero(_baseImportadora)} × '
-                  '${_textoNumero(_pctImportadora)} % − '
-                  '${_textoNumero(_reembolsoImportadora)} = '
-                  '${_textoNumero(cargo)} $moneda',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: negativo ? AppColors.error : AppColors.primary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  unidades > 0
-                      ? '+${_textoNumero(porUnidad)} por unidad recibida '
-                          '(${_textoNumero(unidades)} u)'
-                      : 'Marca las líneas para ver cuánto sube por unidad.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: negativo
-                        ? AppColors.error
-                        : AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (negativo)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'La devolución supera el cargo: el servidor rechazaría el '
-                'vínculo.',
-                style: TextStyle(fontSize: 11, color: AppColors.error),
-              ),
-            ),
-        ],
       ],
     );
   }
@@ -3206,6 +2911,14 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   }
 
   Widget _buildBottomSection() {
+    // Las cifras del aterrizaje viven aquí, en «Datos de la recepción»,
+    // junto al total: no hay una segunda tarjeta que repita el mismo total.
+    // El número que manda es el del servidor al confirmar (y el de `_v2` al
+    // capitalizar); si la factura no es USD, el aterrizado por línea lo
+    // calcula el servidor con su tasa.
+    final usd = _selectedCurrency == 'USD';
+    final cargo = _cargoImportadora;
+    final adicionales = _adicionalesSeleccionados;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -3226,6 +2939,19 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
             totalAmount: _totalAmount,
             invoiceCurrency: _selectedCurrency,
             selectedProducts: _selectedProducts,
+            costosAdicionales: _conCompra
+                ? (usd ? cargo + adicionales : (cargo != 0 ? cargo : null))
+                : null,
+            costosAdicionalesMoneda: usd ? 'USD' : _selectedCurrency,
+            costoAterrizado: (_conCompra && usd)
+                ? _montoRecepcion + cargo + adicionales
+                : null,
+            costoAterrizadoMoneda: 'USD',
+            notaAdicionales: (_conCompra && !usd)
+                ? 'Los adicionales se capturan en USD: el costo aterrizado '
+                      'por línea lo calcula el servidor con la tasa de la '
+                      'factura.'
+                : null,
             onTotalConverted: (convertedAmount, currency) {
               print('Total convertido: $convertedAmount $currency');
             },

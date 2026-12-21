@@ -119,6 +119,10 @@ Actualizado el 2026-11-19: 922 en main y 1005 en newa en `public` (887 y 970 sin
 - [ ] En main: contabilización con una sola firma por función (con `p_id_tienda DEFAULT NULL`) y sin EXECUTE para `anon`; `fn_fdi_crear_liquidacion` solo con la firma de 11 parámetros; `trg_bloquear_operaciones_maria` intacto; `fn_desvincular_usuario_trabajador` sustituida por la de M01 al promover M01
 - [x] Baselines `md5` de los preflight M01 14, 17 y 56 regenerados contra main (2026-11-23)
 
+### Pendientes nuevos en newa → main
+
+- [ ] `ventiq_admin_app/lib/sql/devolucion_capital/11_liquidacion_general_mixta.sql` — aplicado en `newa` el 2026-12-19 (`fn_fdi_capital_general` incluye combustibles y no combustibles en la misma liquidación general). Pendiente en `main`.
+
 ## Risks
 
 - Activar RLS de configuración en main puede dejar al TPV sin flags si la política no cubre al vendedor o si el cliente lee con un rol que newa no probó. La tarea 2 no cierra sin esa lectura.

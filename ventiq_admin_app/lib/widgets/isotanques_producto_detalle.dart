@@ -12,7 +12,7 @@ import '../services/permissions_service.dart';
 import '../services/user_preferences_service.dart';
 import '../utils/combustible_acciones.dart';
 import '../utils/formato_combustible.dart';
-import 'combustible/combustible_mermar_dialog.dart';
+import '../screens/inventory_extraction_screen.dart';
 import 'fdi_participacion_producto_dialog.dart';
 import 'linea_recuperacion_inversion.dart';
 
@@ -60,6 +60,7 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
   /// Estudio y participación: solo dueño (`canViewGanancias`).
   bool _puedeVerInversion = false;
   Map<String, MarcaRecuperacion> _marcas = const {};
+  Map<String, FlujoCantidad> _flujos = const {};
   /// Participación por tanque (`pct_linea`), clave = isotanque normalizado.
   Map<String, List<Map<String, dynamic>>> _inversoresPorTanque = const {};
   String? _error;
@@ -159,29 +160,16 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
   }
 
   Future<void> _abrirMerma() async {
-    final producto = _producto;
-    final idTienda = _idTienda;
-    if (producto == null || idTienda == null) return;
-    final resultado = await showCombustibleMermarDialog(
-      context: context,
-      idTienda: idTienda,
-      producto: producto,
-      porProducto: true,
-    );
-    if (resultado == null || !mounted) return;
-    final atribucion = resultado['atribucion'];
-    final mensaje = resultado['mensaje']?.toString().trim();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          atribucion is List && atribucion.isNotEmpty
-              ? textoAtribucionMerma(atribucion)
-              : (mensaje == null || mensaje.isEmpty
-                  ? 'Merma registrada en el producto.'
-                  : mensaje),
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const InventoryExtractionScreen(
+          motivoInicialDenominacion: 'Merma',
+          bloquearMotivo: true,
         ),
       ),
     );
+    if (!mounted) return;
     await _cargar();
     if (!mounted) return;
     await widget.alRegistrarMerma?.call();
@@ -196,12 +184,16 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
       );
       if (!mounted) return;
       final marcas = <String, MarcaRecuperacion>{};
+      final flujos = <String, FlujoCantidad>{};
       for (final entrada in estudios.entries) {
         final marca = marcaRecuperacionDe(entrada.value);
         if (marca != null) marcas[entrada.key] = marca;
+        final flujo = flujoCantidadActualDe(entrada.value);
+        if (flujo != null) flujos[entrada.key] = flujo;
       }
       setState(() {
         _marcas = marcas;
+        _flujos = flujos;
         _cargandoEstudio = false;
       });
     } catch (_) {
@@ -217,17 +209,17 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
         idProducto: widget.idProducto,
       );
       if (!mounted) return;
-      final porTanque = <String, List<Map<String, dynamic>>>{};
+      final filasPorTanque = <String, List<Map<String, dynamic>>>{};
       for (final raw in (datos['filas'] as List?) ?? const []) {
         final fila = Map<String, dynamic>.from(raw as Map);
         final clave = _claveIsotanque(fila['isotanque']?.toString());
         if (clave.isEmpty) continue;
-        final inversores = [
-          for (final inv in (fila['inversores'] as List?) ?? const [])
-            Map<String, dynamic>.from(inv as Map),
-        ];
-        if (inversores.isEmpty) continue;
-        porTanque[clave] = inversores;
+        filasPorTanque.putIfAbsent(clave, () => []).add(fila);
+      }
+      final porTanque = <String, List<Map<String, dynamic>>>{};
+      for (final e in filasPorTanque.entries) {
+        final inversores = agruparInversoresParticipacion(e.value);
+        if (inversores.isNotEmpty) porTanque[e.key] = inversores;
       }
       setState(() => _inversoresPorTanque = porTanque);
     } catch (_) {
@@ -332,30 +324,86 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
 
   Widget _rejilla(List<CombustibleIsotanque> isotanques, String unidad) {
     final ordenados = [...isotanques]..sort(compararIsotanquesPorLlegada);
+    final activos = [
+      for (final t in ordenados)
+        if (t.existenciaTeorica > 0.0001) t,
+    ];
+    final completados = [
+      for (final t in ordenados)
+        if (t.existenciaTeorica <= 0.0001) t,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (activos.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              'No hay isotanques con existencia activa.',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+          )
+        else
+          _rejillaLista(activos, unidad),
+        if (completados.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 6),
+              visualDensity: VisualDensity.compact,
+              title: Text(
+                'Historial de isotanques (${completados.length})',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              subtitle: const Text(
+                'Isotanques completados (sin existencia).',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              children: [_rejillaLista(completados, unidad)],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _rejillaLista(List<CombustibleIsotanque> lista, String unidad) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final columnas = constraints.maxWidth >= 720 ? 2 : 1;
         if (columnas == 1) {
           return Column(
             children: [
-              for (var i = 0; i < ordenados.length; i++) ...[
+              for (var i = 0; i < lista.length; i++) ...[
                 if (i > 0) const SizedBox(height: 8),
-                _tanque(ordenados[i], unidad),
+                _tanque(lista[i], unidad),
               ],
             ],
           );
         }
         final filas = <Widget>[];
-        for (var i = 0; i < ordenados.length; i += 2) {
-          final derecha = i + 1 < ordenados.length ? ordenados[i + 1] : null;
+        for (var i = 0; i < lista.length; i += 2) {
+          final derecha = i + 1 < lista.length ? lista[i + 1] : null;
           filas.add(
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _tanque(ordenados[i], unidad)),
+                Expanded(child: _tanque(lista[i], unidad)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: derecha == null ? const SizedBox.shrink() : _tanque(derecha, unidad),
+                  child: derecha == null
+                      ? const SizedBox.shrink()
+                      : _tanque(derecha, unidad),
                 ),
               ],
             ),
@@ -418,6 +466,7 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
       isotanque: isotanque,
       unidad: unidad,
       marca: _puedeVerInversion ? _marcas[isotanque.isotanque] : null,
+      flujo: _puedeVerInversion ? _flujos[isotanque.isotanque] : null,
       cargandoEstudio: _puedeVerInversion &&
           _cargandoEstudio &&
           _marcas[isotanque.isotanque] == null,
@@ -434,6 +483,7 @@ class _Tanque extends StatelessWidget {
   final CombustibleIsotanque isotanque;
   final String unidad;
   final MarcaRecuperacion? marca;
+  final FlujoCantidad? flujo;
   final bool cargandoEstudio;
   final List<Map<String, dynamic>> inversores;
   final VoidCallback alAbrir;
@@ -442,6 +492,7 @@ class _Tanque extends StatelessWidget {
     required this.isotanque,
     required this.unidad,
     required this.marca,
+    required this.flujo,
     required this.cargandoEstudio,
     required this.inversores,
     required this.alAbrir,
@@ -576,6 +627,10 @@ class _Tanque extends StatelessWidget {
                             ),
                           ],
                         ),
+                        if (flujo != null && !flujo!.vacio) ...[
+                          const SizedBox(height: 8),
+                          BarraFlujoCantidad(flujo: flujo!),
+                        ],
                         const SizedBox(height: 8),
                         BarraRecuperacion(marca: marca!),
                       ],

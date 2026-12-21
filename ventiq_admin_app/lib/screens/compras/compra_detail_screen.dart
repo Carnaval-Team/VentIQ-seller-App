@@ -2,16 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../config/app_colors.dart';
+import '../../models/aportes_resumen.dart';
 import '../../models/compra.dart';
 import '../../services/compra_service.dart';
 import '../../services/financial_service.dart';
 import '../../widgets/admin_drawer.dart';
 import '../../widgets/compra_aportes_panel.dart';
+import '../../widgets/linea_recuperacion_inversion.dart';
 import 'compra_ayuda.dart';
 import 'compra_form_screen.dart';
 import 'compra_liquidacion_screen.dart';
 import 'compra_tutorial.dart';
 import 'compras_widgets.dart';
+import '../inventory_reception_screen.dart';
 
 /// Detalle de una compra (`fn_fdi_compra_detalle`).
 class CompraDetailScreen extends StatefulWidget {
@@ -29,6 +32,9 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   bool _cargando = true;
   bool _cancelando = false;
   double _saldoProveedor = 0;
+
+  /// Modo inversores: true cuando `fn_fdi_compra_aportes` deja pagar.
+  bool _aportesPuedePagar = false;
   String? _error;
   CompraDetalle? _detalle;
 
@@ -86,11 +92,22 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
       } catch (_) {
         saldo = 0;
       }
+      var aportesPuedePagar = false;
+      if (detalle.compra.modoLiquidacion == 'inversores' &&
+          detalle.compra.estado == 'creada') {
+        try {
+          final aportes = await _service.aportesCompra(widget.idCompra);
+          aportesPuedePagar = aportes['puede_pagar'] == true;
+        } catch (_) {
+          aportesPuedePagar = false;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _detalle = detalle;
         _costoResumen = costoResumen;
         _saldoProveedor = saldo;
+        _aportesPuedePagar = aportesPuedePagar;
         _cargando = false;
       });
       _avisarUnaVez();
@@ -162,6 +179,53 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     await _cargar();
   }
 
+  /// Pago en modo inversores (cobertura 100 % de aportes). Vive en Acciones.
+  Future<void> _pagarConAportes() async {
+    final detalle = _detalle;
+    if (detalle == null || !_aportesPuedePagar) return;
+    final c = detalle.compra;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pagar compra'),
+        content: SizedBox(
+          width: 420,
+          child: Text(
+            'Se paga la compra #${c.numeroCompra} con los aportes de los '
+            'inversores (${formatearImporteMoneda(c.totalFinanciado, c.monedaTotal)}). '
+            'No sale dinero del fondo.',
+            style: const TextStyle(fontSize: 13, height: 1.35),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Volver'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.payments, size: 18),
+            label: const Text('Pagar compra'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final r = await _service.pagar(widget.idCompra);
+      if (!mounted) return;
+      _snack(
+        r['duplicada'] == true
+            ? 'La compra ya estaba pagada.'
+            : 'Compra pagada con los aportes de los inversores.',
+      );
+      await _cargar();
+    } catch (e) {
+      if (!mounted) return;
+      _snack(_mensajeDe(e), error: true);
+    }
+  }
+
   Future<void> _liberar() async {
     final detalle = _detalle;
     if (detalle == null) return;
@@ -190,139 +254,109 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   Future<void> _anular() async {
     final detalle = _detalle;
     if (detalle == null) return;
-    final c = detalle.compra;
-    final r = await showDialog<Map<String, dynamic>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _DialogoMotivo(
-        titulo: 'Anular compra',
-        descripcion:
-            'Se anula la compra #${c.numeroCompra} y el importe pagado vuelve '
-            'al fondo. La anulación queda en el historial con el motivo.',
-        etiquetaConfirmar: 'Anular compra',
-        colorConfirmar: AppColors.error,
-        pista: 'Escribe el motivo de la anulación.',
-        accion: (motivo) => _service.anular(widget.idCompra, motivo),
-      ),
+    await _revertirCompra(
+      detalle: detalle,
+      anular: true,
+      titulo: 'Anular compra',
+      etiquetaConfirmar: 'Anular compra',
     );
-    if (r == null || !mounted) return;
-    if (r['duplicada'] == true) {
-      _snack('La compra ya estaba anulada.');
-    } else {
-      final devuelto = (r['devuelto'] as num?)?.toDouble() ?? 0;
-      _snack(
-        devuelto > 0
-            ? 'Compra anulada: '
-                  '${formatearImporteMoneda(devuelto, c.monedaTotal)} volvió al fondo.'
-            : 'Compra anulada.',
-      );
-    }
-    await _cargar();
   }
 
   Future<void> _cancelar() async {
     final detalle = _detalle;
     if (detalle == null || _cancelando) return;
-
-    final motivo = await _pedirMotivo(detalle);
-    if (motivo == null || !mounted) return;
-
     setState(() => _cancelando = true);
     try {
-      final r = await _service.cancelar(widget.idCompra, motivo);
-      if (!mounted) return;
-      if (r['duplicada'] == true) {
-        _snack('La compra ya estaba cancelada.');
-      } else {
-        _snack('Compra cancelada.');
-      }
-      await _cargar();
-    } catch (e) {
-      if (!mounted) return;
-      _snack(_mensajeDe(e), error: true);
+      await _revertirCompra(
+        detalle: detalle,
+        anular: false,
+        titulo: 'Cancelar compra',
+        etiquetaConfirmar: 'Cancelar compra',
+      );
     } finally {
       if (mounted) setState(() => _cancelando = false);
     }
   }
 
-  Future<String?> _pedirMotivo(CompraDetalle detalle) async {
-    final ctrl = TextEditingController();
-    String? error;
-    final motivo = await showDialog<String>(
+  /// Anular (pagada) o cancelar (creada/reservada). Si hay aportes vigentes,
+  /// pide confirmación, motivo de devolución, los devuelve y luego cierra.
+  Future<void> _revertirCompra({
+    required CompraDetalle detalle,
+    required bool anular,
+    required String titulo,
+    required String etiquetaConfirmar,
+  }) async {
+    final c = detalle.compra;
+    List<AporteInversor> vigentes = const [];
+    if (c.modoLiquidacion == 'inversores') {
+      try {
+        final json = await _service.aportesCompra(widget.idCompra);
+        vigentes = AportesResumen.fromJson(json).aportesVigentes;
+      } catch (e) {
+        if (!mounted) return;
+        _snack(_mensajeDe(e), error: true);
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    final r = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setEstadoDialogo) {
-            return AlertDialog(
-              title: const Text('Cancelar compra'),
-              content: SizedBox(
-                width: 440,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'La compra #${detalle.numeroCompra} quedará en estado '
-                        '«Cancelada». El motivo es obligatorio y queda en el historial.',
-                        style: const TextStyle(fontSize: 13, height: 1.35),
-                      ),
-                      if (detalle.tieneRecepciones) ...[
-                        const SizedBox(height: 10),
-                        avisoCompras(
-                          'Esta compra ya tiene ${detalle.recepciones.length} '
-                          '${detalle.recepciones.length == 1 ? 'recepción' : 'recepciones'}. '
-                          'El servidor rechazará la cancelación.',
-                          icono: Icons.warning_amber_outlined,
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: ctrl,
-                        autofocus: true,
-                        minLines: 2,
-                        maxLines: 4,
-                        decoration: InputDecoration(
-                          labelText: 'Motivo *',
-                          errorText: error,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Volver'),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.error,
-                  ),
-                  onPressed: () {
-                    final texto = ctrl.text.trim();
-                    if (texto.isEmpty) {
-                      setEstadoDialogo(
-                        () => error = 'Escribe el motivo de la cancelación.',
-                      );
-                      return;
-                    }
-                    Navigator.pop(ctx, texto);
-                  },
-                  child: const Text('Cancelar compra'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      barrierDismissible: false,
+      builder: (_) => _DialogoRevertirCompra(
+        titulo: titulo,
+        etiquetaConfirmar: etiquetaConfirmar,
+        compra: c,
+        anular: anular,
+        aportesVigentes: vigentes,
+        tieneRecepciones: detalle.tieneRecepciones,
+        cantidadRecepciones: detalle.recepciones.length,
+        accion: (motivo) async {
+          for (final a in vigentes) {
+            await _service.devolverAporte(idAporte: a.id, motivo: motivo);
+          }
+          if (anular) {
+            return _service.anular(widget.idCompra, motivo);
+          }
+          return _service.cancelar(widget.idCompra, motivo);
+        },
+      ),
     );
-    ctrl.dispose();
-    return motivo;
+    if (r == null || !mounted) return;
+
+    if (r['duplicada'] == true) {
+      _snack(
+        anular
+            ? 'La compra ya estaba anulada.'
+            : 'La compra ya estaba cancelada.',
+      );
+    } else if (anular) {
+      final devueltoFondo = (r['devuelto'] as num?)?.toDouble() ?? 0;
+      final nAportes = vigentes.length;
+      final partes = <String>['Compra anulada'];
+      if (nAportes > 0) {
+        partes.add(
+          '$nAportes aporte${nAportes == 1 ? '' : 's'} '
+          'devuelto${nAportes == 1 ? '' : 's'} a su origen',
+        );
+      }
+      if (devueltoFondo > 0) {
+        partes.add(
+          '${formatearImporteMoneda(devueltoFondo, c.monedaTotal)} volvió al fondo',
+        );
+      }
+      _snack('${partes.join(': ')}.');
+    } else {
+      final nAportes = vigentes.length;
+      _snack(
+        nAportes > 0
+            ? 'Compra cancelada: $nAportes aporte'
+                  '${nAportes == 1 ? '' : 's'} '
+                  'devuelto${nAportes == 1 ? '' : 's'} a su origen.'
+            : 'Compra cancelada.',
+      );
+    }
+    await _cargar();
   }
 
   // ==========================================================================
@@ -342,53 +376,39 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
             '«Creada» todavía puedes editarla.',
       ),
       PasoTutorialCompra(
+        clave: _claveLineasDetalle,
+        titulo: 'Productos y costo real',
+        icono: Icons.list_alt,
+        texto:
+            'Cada producto muestra el costo real (factura + adicionales). El '
+            'desglose de costos adicionales se abre en la fila del producto.',
+      ),
+      PasoTutorialCompra(
         clave: _claveCifras,
         titulo: 'Las cuatro cifras',
         icono: Icons.summarize_outlined,
         texto:
-            'Mercancía es lo que cuestan los productos. Costos adicionales es lo '
-            'que costó traerlos. Financiado es lo que puso el fondo. El '
-            'aterrizado del documento es mercancía + costos adicionales; los '
-            'cargos de la recepción se suman en el panel «Costo aterrizado». '
-            'Nunca se suman entre ellas.',
+            'Mercancía es lo de factura. Costos adicionales es lo que costó '
+            'traerlos. Financiado es lo del fondo. El aterrizado del documento '
+            'es mercancía + adicionales. Nunca se suman entre sí.',
       ),
-      PasoTutorialCompra(
-        clave: _claveTasa,
-        titulo: 'La tasa de la factura',
-        icono: Icons.currency_exchange,
-        texto:
-            'Cuántas unidades de la moneda de la factura equivalen a 1 USD. En '
-            'CUP se toma de la tasa configurada de la tienda y queda bloqueada; '
-            'el botón de editar permite corregirla y queda congelada en esta '
-            'compra.',
-      ),
-      PasoTutorialCompra(
-        clave: _claveLineasDetalle,
-        titulo: 'Productos en la compra',
-        icono: Icons.list_alt,
-        texto:
-            'Cada producto con lo pedido, lo recibido y lo que falta. El '
-            'pendiente es lo que aún no ha llegado; se calcula en el servidor y '
-            'manda sobre la recepción.',
-      ),
-      PasoTutorialCompra(
-        clave: _claveAjustesDetalle,
-        titulo: 'Costos adicionales',
-        icono: Icons.tune,
-        texto:
-            'Flete, aduana, seguro, importadora. Cada uno con cómo se calcula y '
-            'quién lo paga; se suman al costo y se reparten por cantidad de '
-            'unidades. Si alguno llegó después del pago, aquí aparece «Por '
-            'financiar» hasta que se cubra.',
-      ),
+      if (((_detalle?.compra.tasaFactura ?? 1) - 1).abs() > 0.0000001)
+        PasoTutorialCompra(
+          clave: _claveTasa,
+          titulo: 'La tasa de la factura',
+          icono: Icons.currency_exchange,
+          texto:
+              'Cuántas unidades de la moneda de la factura equivalen a 1 USD. '
+              'En monedas distintas de USD queda visible y congelada en esta '
+              'compra.',
+        ),
       PasoTutorialCompra(
         clave: _claveCostoAterrizado,
         titulo: 'Costo aterrizado',
         icono: Icons.calculate_outlined,
         texto:
-            'Valor recibido + cargo neto de importadora + ajustes aplicados. El '
-            'cargo bruto solo aparece si hubo devolución: no se suma dos veces. '
-            'El ⓘ del panel lo explica con tus propios números.',
+            'Costo de los productos ya recibidos, con los adicionales '
+            'incluidos. Solo aparece cuando hay recepción vinculada.',
       ),
       PasoTutorialCompra(
         clave: _claveRecepciones,
@@ -537,91 +557,76 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final tamano = comprasTamanoDe(constraints.maxWidth);
-        final conPanel = tamano == ComprasTamano.expandido;
+        final acciones = _accionesDisponibles(detalle);
+        final conLateral =
+            constraints.maxWidth >= comprasAnchoExpandido && acciones.isNotEmpty;
 
-        if (conPanel) {
-          return Padding(
+        final principal = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _panelCabecera(detalle),
+            _panelLineas(detalle, tamano),
+            const SizedBox(height: 12),
+            _panelTotales(detalle),
+            _panelAportes(detalle),
+            _panelAjustesPendientes(detalle),
+            KeyedSubtree(
+              key: _claveRecepciones,
+              child: _panelRecepciones(detalle),
+            ),
+            _panelHistorial(detalle),
+            const SizedBox(height: 16),
+          ],
+        );
+
+        // Columna derecha fija en viewport: las acciones siguen visibles al
+        // revisar. En angosto van arriba del contenido.
+        if (!conLateral) {
+          return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _panelCabecera(detalle),
-                        _panelLineas(detalle, tamano),
-                        _panelAjustes(detalle),
-                        KeyedSubtree(
-                          key: _claveRecepciones,
-                          child: _panelRecepciones(detalle),
-                        ),
-                        _panelHistorial(detalle),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                SizedBox(
-                  width: 380,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _panelTotales(detalle),
-                        _panelAportes(detalle),
-                        KeyedSubtree(
-                          key: _claveCostoAterrizado,
-                          child: _panelCostoAterrizado(detalle),
-                        ),
-                        const SizedBox(height: 12),
-                        _panelAcciones(detalle),
-                      ],
-                    ),
-                  ),
-                ),
+                if (acciones.isNotEmpty) ...[
+                  _cardAcciones(detalle, acciones, lateral: false),
+                  const SizedBox(height: 12),
+                ],
+                principal,
               ],
             ),
           );
         }
 
-        return SingleChildScrollView(
+        final alto = constraints.maxHeight;
+        return Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _panelCabecera(detalle),
-              _panelTotales(detalle),
-              _panelAportes(detalle),
-              KeyedSubtree(
-                          key: _claveCostoAterrizado,
-                          child: _panelCostoAterrizado(detalle),
-                        ),
-              const SizedBox(height: 12),
-              _panelLineas(detalle, tamano),
-              _panelAjustes(detalle),
-              KeyedSubtree(
-                          key: _claveRecepciones,
-                          child: _panelRecepciones(detalle),
-                        ),
-              _panelHistorial(detalle),
-              const SizedBox(height: 4),
-              _panelAcciones(detalle),
-              const SizedBox(height: 16),
-            ],
+          child: SizedBox(
+            height: alto.isFinite ? alto - 32 : null,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(child: principal),
+                ),
+                const SizedBox(width: 16),
+                SizedBox(
+                  width: 300,
+                  child: SingleChildScrollView(
+                    child: _cardAcciones(detalle, acciones, lateral: true),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
     );
   }
 
+  /// Solo avisos informativos; las acciones de crédito van en Acciones.
   Widget _avisoCredito(Compra c) {
     final hay = _saldoProveedor > 0;
-    final puedeDeclarar =
-        !c.cierreCredito &&
-        (c.estado == 'pagada' || c.estado == 'entrega_parcial');
-    if (!hay && !puedeDeclarar) return const SizedBox.shrink();
+    if (!hay && !c.cierreCredito) return const SizedBox.shrink();
     final moneda = c.monedaTotal.isEmpty ? '' : ' ${c.monedaTotal}';
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -637,46 +642,177 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
             const Text(
               'Esta compra quedó cerrada con crédito del proveedor: lo que falta no va a llegar.',
             ),
-          Wrap(
-            spacing: 8,
-            children: [
-              if (puedeDeclarar)
-                TextButton(
-                  onPressed: _cargando ? null : () => _declararCredito(c),
-                  child: const Text('Declarar crédito del faltante'),
-                ),
-              if (hay && c.estado == 'creada')
-                TextButton(
-                  onPressed: _cargando ? null : () => _usarCredito(c),
-                  child: const Text('Usar crédito en esta compra'),
-                ),
-            ],
-          ),
         ],
       ),
     );
   }
 
+  Future<void> _recepcionar(Compra c) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InventoryReceptionScreen(idCompraInicial: c.id),
+      ),
+    );
+    if (!mounted) return;
+    await _cargar();
+  }
+
   Future<void> _declararCredito(Compra c) async {
+    final detalle = _detalle;
+    if (detalle == null) return;
+
+    List<LineaPendiente> lineas;
+    try {
+      lineas = await _service.pendiente(c.id);
+    } catch (e) {
+      if (!mounted) return;
+      _snack(_mensajeDe(e), error: true);
+      return;
+    }
+    final pendientes = lineas.where((l) => l.tienePendiente).toList();
+    if (pendientes.isEmpty) {
+      _snack(
+        'No queda mercadería pendiente: no hay crédito que declarar.',
+        error: true,
+      );
+      return;
+    }
+
+    var valorRecibido = 0.0;
+    final rawRecibido = _costoResumen?['valor_recibido'];
+    if (rawRecibido is num) {
+      valorRecibido = rawRecibido.toDouble();
+    } else {
+      for (final r in detalle.recepciones) {
+        valorRecibido +=
+            ((r['valor_recibido'] ?? r['monto_valorizado']) as num?)
+                ?.toDouble() ??
+            0;
+      }
+    }
+    final montoCredito = redondear2(c.totalFinanciado - valorRecibido);
+    if (montoCredito <= 0) {
+      _snack('Lo recibido ya cubre lo pagado: no hay crédito.', error: true);
+      return;
+    }
+
+    if (!mounted) return;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Declarar crédito del faltante'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Lo que no llegó queda como crédito a favor con el '
+                  'proveedor. No se esperan más recepciones de esta compra.',
+                  style: TextStyle(fontSize: 13, height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                avisoCompras(
+                  'Pendiente de recibir',
+                  icono: Icons.inventory_2_outlined,
+                  color: AppColors.warning,
+                ),
+                const SizedBox(height: 8),
+                for (final l in pendientes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            (l.producto.trim().isEmpty)
+                                ? 'Producto #${l.idProducto}'
+                                : l.producto,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${formatearCantidad(l.pendiente)} u · '
+                          '${formatearImporteMoneda(l.valorPendiente, c.monedaTotal)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Divider(height: 20),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Crédito que quedará a favor',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      formatearImporteMoneda(montoCredito, c.monedaTotal),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                textoMetaCompras(
+                  'Pagado ${formatearImporteMoneda(c.totalFinanciado, c.monedaTotal)} − '
+                  'recibido ${formatearImporteMoneda(valorRecibido, c.monedaTotal)}.',
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirmar crédito'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
     try {
       final resp = await _service.declararCreditoProveedor(c.id);
       if (!mounted) return;
       final monto = resp['monto'];
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            monto == null
-                ? 'El crédito ya estaba declarado.'
-                : 'Crédito declarado: $monto ${c.monedaTotal}.',
-          ),
-        ),
+      _snack(
+        resp['duplicada'] == true
+            ? 'El crédito ya estaba declarado.'
+            : 'Crédito declarado: '
+                  '${monto ?? formatearImporte(montoCredito)} ${c.monedaTotal}.',
       );
       await _cargar();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_mensajeDe(e))),
-      );
+      _snack(_mensajeDe(e), error: true);
     }
   }
 
@@ -761,8 +897,10 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
               ],
             ),
             _avisoCredito(c),
-            const SizedBox(height: 12),
-            KeyedSubtree(key: _claveTasa, child: _chipTasa(c)),
+            if ((c.tasaFactura - 1).abs() > 0.0000001) ...[
+              const SizedBox(height: 12),
+              KeyedSubtree(key: _claveTasa, child: _chipTasa(c)),
+            ],
           ],
         ),
       ),
@@ -848,42 +986,184 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   Widget _panelTotales(CompraDetalle detalle) {
     final c = detalle.compra;
     final totales = TotalesCompra.de(c);
+    final resumen = _costoResumen;
+    final vinculos = (resumen?['vinculos'] as List?) ?? const [];
+    final tieneRecibido = resumen != null && vinculos.isNotEmpty;
+    final totalRecibido = tieneRecibido
+        ? (resumen['total_aterrizado'] is num
+              ? (resumen['total_aterrizado'] as num).toDouble()
+              : double.tryParse('${resumen['total_aterrizado']}') ?? 0.0)
+        : null;
+    final moneda = c.monedaTotal;
+
     return KeyedSubtree(
       key: _claveCifras,
-      child: panelCompras(
-        children: [
-          tituloSeccionCompras(
-            'Cifras',
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                pastillaCompras(
-                  c.monedaTotal.isEmpty ? '—' : c.monedaTotal,
-                  denso: true,
-                  icono: Icons.payments_outlined,
+      child: KeyedSubtree(
+        key: _claveCostoAterrizado,
+        child: panelCompras(
+          children: [
+            tituloSeccionCompras(
+              tieneRecibido
+                  ? 'Costo aterrizado (recibido)'
+                  : 'Costo de la compra',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  pastillaCompras(
+                    moneda.isEmpty ? '—' : moneda,
+                    denso: true,
+                    icono: Icons.payments_outlined,
+                  ),
+                  botonAyuda(
+                    tieneRecibido ? ayudaCostoAterrizado : ayudaCifrasCompra,
+                    tamano: 16,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.2),
                 ),
-                botonAyuda(ayudaCifrasCompra, tamano: 16),
-              ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tieneRecibido
+                              ? 'Total aterrizado de lo recibido'
+                              : 'Costo inicial de la factura (sin recepciones)',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        if (tieneRecibido)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: textoMetaCompras(
+                              '${vinculos.length} recepción(es) vinculada(s)',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    formatearImporteMoneda(
+                      tieneRecibido ? totalRecibido! : totales.aterrizado,
+                      moneda,
+                    ),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          bloqueTotalesCompra(
-            totales: totales,
-            moneda: c.monedaTotal,
-            apilado: true,
-            helperAterrizado:
-                'Mercancía + ajustes declarados. Los cargos de recepción se '
-                'suman en el panel «Costo aterrizado».',
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Los cuatro importes son cifras distintas: no se suman entre sí.',
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.textSecondary,
+            const SizedBox(height: 8),
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(top: 8),
+                title: const Text(
+                  'Ver detalle: factura inicial vs. aterrizado recibido',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
+                  ),
+                ),
+                children: [
+                  // 1. Costo inicial de la factura y sus costos adicionales
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.background.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          '1. Costo inicial de la factura y sus costos adicionales',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        bloqueTotalesCompra(
+                          totales: totales,
+                          moneda: moneda,
+                          apilado: true,
+                          helperAterrizado:
+                              'Mercancía + costos adicionales declarados en la compra.',
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Los cuatro importes son cifras distintas: no se suman entre sí.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // 2. Costo aterrizado de lo recibido
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.background.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          '2. Costo aterrizado de lo recibido',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (tieneRecibido)
+                          _detalleCostoAterrizado(detalle)
+                        else
+                          textoMetaCompras(
+                            'Todavía no hay recepciones vinculadas a esta compra.',
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -969,6 +1249,14 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   Future<void> _agregarAjuste() async {
     final detalle = _detalle;
     if (detalle == null) return;
+    if (detalle.compra.cierreCredito) {
+      _snack(
+        'Esta compra cerró con crédito del proveedor: no se pueden agregar '
+        'costos adicionales.',
+        error: true,
+      );
+      return;
+    }
     List<Map<String, dynamic>> tipos;
     try {
       tipos = await FinancialService().getCostTypes(
@@ -1053,7 +1341,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     }
   }
 
-  Widget _panelCostoAterrizado(CompraDetalle detalle) {
+  Widget _detalleCostoAterrizado(CompraDetalle detalle) {
     final resumen = _costoResumen;
     if (resumen == null) return const SizedBox.shrink();
     final moneda = detalle.compra.monedaTotal;
@@ -1077,6 +1365,23 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     final pctEf = opcional('pct_importadora_efectivo');
     final desvio = opcional('desvio_importadora');
     final ajustes = numero('ajustes_globales');
+
+    // Agrega los costos adicionales reales de las líneas recibidas por concepto
+    // (Transporte, Aduana, Importadora, etc.) en lugar de agrupar todo bajo
+    // «Cargo de importadora».
+    final costosPorConcepto = <String, double>{};
+    for (final raw in lineas) {
+      if (raw is! Map) continue;
+      for (final c in (raw['conceptos'] as List?) ?? const []) {
+        if (c is! Map) continue;
+        final den = (c['denominacion']?.toString() ?? '').trim();
+        final nombre = den.isEmpty ? 'Costo adicional' : den;
+        final monto = (c['monto'] as num?)?.toDouble() ?? 0;
+        if (monto == 0) continue;
+        costosPorConcepto[nombre] =
+            redondear2((costosPorConcepto[nombre] ?? 0) + monto);
+      }
+    }
 
     Widget fila(
       String etiqueta,
@@ -1110,29 +1415,29 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: panelCompras(
-        children: [
-          tituloSeccionCompras(
-            'Costo aterrizado',
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                botonAyuda(ayudaCostoAterrizado, tamano: 16),
-                const SizedBox(width: 4),
-                textoMetaCompras('${vinculos.length} recepción(es)'),
-              ],
-            ),
-          ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        textoMetaCompras(
+          'Costo de los productos ya recibidos. Los costos adicionales van '
+          'incluidos aquí y en el desglose de cada producto.',
+        ),
+        const SizedBox(height: 8),
           fila(
             'Valor recibido',
             formatearImporteMoneda(numero('valor_vinculado'), moneda),
           ),
-          fila(
-            'Cargo de importadora',
-            formatearImporteMoneda(numero('cargo_importadora'), moneda),
-          ),
+          if (costosPorConcepto.isNotEmpty) ...[
+            for (final entry in costosPorConcepto.entries)
+              fila(
+                entry.key,
+                formatearImporteMoneda(entry.value, moneda),
+              ),
+          ] else if (numero('cargo_importadora') > 0)
+            fila(
+              'Costos adicionales',
+              formatearImporteMoneda(numero('cargo_importadora'), moneda),
+            ),
           if (numero('reembolso_importadora') > 0) ...[
             fila(
               'Cargo bruto',
@@ -1191,17 +1496,11 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
             destacada: true,
           ),
           if (lineas.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            textoMetaCompras('Costo por línea recibida (${lineas.length})'),
-            const SizedBox(height: 4),
-            for (final linea in lineas.take(8))
-              _filaCostoLinea(linea as Map<String, dynamic>),
-            if (lineas.length > 8)
-              textoMetaCompras('… y ${lineas.length - 8} línea(s) más'),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             textoMetaCompras(
-              'Unidad: factura → aterrizado, en $moneda. El promedio del '
-              'producto lo capitaliza el servidor al completar la recepción.',
+              'El costo real por producto está en la lista de arriba. '
+              'Aquí solo el resumen de recepción (${lineas.length} línea(s) '
+              'recibida(s)).',
             ),
           ],
           if (vinculos.isNotEmpty) ...[
@@ -1250,7 +1549,6 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
               ),
           ],
         ],
-      ),
     );
   }
 
@@ -1258,75 +1556,55 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   // Líneas
   // ==========================================================================
 
-  Widget _filaCostoLinea(Map<String, dynamic> linea) {
-    num? n(String clave) {
-      final v = linea[clave];
-      if (v == null) return null;
-      if (v is num) return v;
-      return num.tryParse('$v');
+  /// Costo real por producto desde el resumen de recepción (si ya hay vínculo).
+  Map<int, _CostoRealProducto> _costosRealesPorProducto() {
+    final map = <int, _CostoRealProducto>{};
+    for (final raw in (_costoResumen?['lineas'] as List?) ?? const []) {
+      if (raw is! Map) continue;
+      final m = Map<String, dynamic>.from(raw);
+      final id = (m['id_producto'] as num?)?.toInt();
+      if (id == null) continue;
+      final actual = _CostoRealProducto.fromResumen(m);
+      final prev = map[id];
+      // Si hubo varias recepciones del mismo producto, queda la última.
+      if (prev == null || actual.tieneAterrizado) map[id] = actual;
     }
+    return map;
+  }
 
-    final factura = n('costo_factura_unit') ?? 0;
-    final aterrizado = n('costo_aterrizado_unit') ?? 0;
-    final venta = n('precio_venta_cup');
-    final costoCup = n('costo_aterrizado_cup');
-    final margen =
-        (venta != null && costoCup != null) ? venta - costoCup : null;
-    final conceptos = (linea['conceptos'] as List?) ?? const [];
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '${linea['producto'] ?? ''} · '
-              '${formatearCantidad(n('cantidad') ?? 0)}',
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${formatearImporte(factura)} → '
-                '${formatearImporte(aterrizado)}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              if (venta != null && margen != null)
-                Text(
-                  'venta ${formatearImporte(venta)} · '
-                  'margen ${formatearImporte(margen)}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: margen >= 0 ? AppColors.success : AppColors.error,
-                  ),
-                ),
-              if (conceptos.isNotEmpty)
-                Text(
-                  conceptos
-                      .map((c) {
-                        final m = c is Map ? c : const {};
-                        return '${m['denominacion'] ?? 'Costo'} '
-                            '${formatearImporte((m['monto'] as num?) ?? 0)}';
-                      })
-                      .join(' · '),
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
+  /// Costo real de una línea: aterrizado de recepción si existe; si no,
+  /// factura + parte proporcional de los costos adicionales del documento.
+  /// Los conceptos individuales solo se ven en «Ver desglose».
+  _CostoRealProducto _costoRealDe(CompraLinea l, Compra c) {
+    final deRecepcion = _costosRealesPorProducto()[l.idProducto];
+    if (deRecepcion != null && deRecepcion.tieneAterrizado) {
+      return deRecepcion;
+    }
+    final factura = l.costoUnitario;
+    final conceptos = <(String, double)>[];
+    var adicionalesUnit = 0.0;
+    if (c.totalMercancia > 0.009 && l.cantidad > 0) {
+      final share = l.costoLinea / c.totalMercancia;
+      final ajustes = _detalle?.ajustes ?? const <CompraAjuste>[];
+      for (final a in ajustes) {
+        if (!a.afectaInventario || a.montoCapitalizado.abs() < 0.0005) {
+          continue;
+        }
+        final parteLinea = a.montoCapitalizado * share;
+        if (parteLinea.abs() < 0.0005) continue;
+        conceptos.add((a.baseLegible, parteLinea));
+        adicionalesUnit += parteLinea / l.cantidad;
+      }
+      if (adicionalesUnit.abs() < 0.0005 && c.totalAjustes > 0.009) {
+        adicionalesUnit = (c.totalAjustes * share) / l.cantidad;
+      }
+    }
+    return _CostoRealProducto(
+      facturaUnit: factura,
+      adicionalesUnit: adicionalesUnit,
+      aterrizadoUnit: factura + adicionalesUnit,
+      conceptos: conceptos,
+      desdeRecepcion: false,
     );
   }
 
@@ -1340,7 +1618,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
         child: panelCompras(
           children: [
             tituloSeccionCompras(
-              'Productos en la compra',
+              'Productos',
               trailing: pastillaCompras(
                 '${detalle.lineas.length} '
                 '${detalle.lineas.length == 1 ? 'producto' : 'productos'}',
@@ -1353,10 +1631,10 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                 child: textoMetaCompras('La compra no tiene productos.'),
               )
             else if (compacto)
-              for (final l in detalle.lineas) _lineaTarjeta(l, c.monedaTotal)
+              for (final l in detalle.lineas) _lineaTarjeta(detalle, l, c)
             else ...[
               const Padding(
-                padding: EdgeInsets.only(bottom: 6),
+                padding: EdgeInsets.fromLTRB(14, 0, 14, 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -1364,7 +1642,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                       child: Text('Producto', style: _estiloCabeceraDetalle),
                     ),
                     SizedBox(
-                      width: 90,
+                      width: 130,
                       child: Text(
                         'Cantidad',
                         textAlign: TextAlign.right,
@@ -1372,17 +1650,17 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                       ),
                     ),
                     SizedBox(
-                      width: 120,
+                      width: 175,
                       child: Text(
-                        'Costo unit.',
+                        'Costo real /u',
                         textAlign: TextAlign.right,
                         style: _estiloCabeceraDetalle,
                       ),
                     ),
                     SizedBox(
-                      width: 130,
+                      width: 185,
                       child: Text(
-                        'Costo línea',
+                        'Costo real',
                         textAlign: TextAlign.right,
                         style: _estiloCabeceraDetalle,
                       ),
@@ -1390,24 +1668,13 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                   ],
                 ),
               ),
-              for (final l in detalle.lineas) _lineaFila(l),
+              for (final l in detalle.lineas) _lineaFila(detalle, l, c),
             ],
             const SizedBox(height: 6),
-            Row(
-              children: [
-                const Icon(
-                  Icons.lock_outline,
-                  size: 12,
-                  color: AppColors.textLight,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: textoMetaCompras(
-                    'El costo de línea lo calcula la base de datos '
-                    '(cantidad × costo unitario): es de solo lectura.',
-                  ),
-                ),
-              ],
+            textoMetaCompras(
+              'Costo real = factura + costos adicionales'
+              '${_costoResumen != null ? ' (y aterrizaje de recepción si aplica)' : ''}. '
+              'Abre el desglose en cada producto si lo necesitas.',
             ),
           ],
         ),
@@ -1421,85 +1688,85 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     final isotanque = normalizarIsotanque(l.isotanque);
     if (isotanque == null) return null;
     return Padding(
-      padding: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.only(top: 4),
       child: Text(
         'Isotanque: $isotanque',
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        style: const TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          color: AppColors.primary,
+        ),
       ),
     );
   }
 
-  Widget _lineaFila(CompraLinea l) {
-    final isotanque = _textoIsotanque(l);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
+  Widget _desgloseCosto(CompraLinea l, _CostoRealProducto costo) {
+    final tieneExtra =
+        costo.adicionalesUnit.abs() > 0.0005 || costo.conceptos.isNotEmpty;
+    if (!tieneExtra && !costo.desdeRecepcion) {
+      return const SizedBox.shrink();
+    }
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 4),
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        title: Text(
+          costo.conceptos.isEmpty
+              ? 'Ver desglose'
+              : 'Ver desglose (${costo.conceptos.length} costos adicionales)',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.primary,
+          ),
+        ),
         children: [
-          Expanded(
-            flex: 5,
+          Align(
+            alignment: Alignment.centerLeft,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  (l.producto ?? '').trim().isEmpty
-                      ? 'Producto #${l.idProducto}'
-                      : l.producto!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  'Factura: ${formatearImporte(costo.facturaUnit)} /u',
                   style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  'Producto #${l.idProducto}',
-                  style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: AppColors.textSecondary,
                   ),
                 ),
-                if (isotanque != null) isotanque,
-              ],
-            ),
-          ),
-          SizedBox(
-            width: 90,
-            child: Text(
-              formatearCantidad(l.cantidad),
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
-          SizedBox(
-            width: 120,
-            child: Text(
-              formatearImporte(l.costoUnitario),
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
-          SizedBox(
-            width: 130,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                const Icon(
-                  Icons.lock_outline,
-                  size: 12,
-                  color: AppColors.textLight,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    formatearImporte(l.costoLinea),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                if (costo.adicionalesUnit.abs() > 0.0005)
+                  Text(
+                    'Costos adicionales: '
+                    '${formatearImporte(costo.adicionalesUnit)} /u',
                     style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
                     ),
+                  ),
+                for (final c in costo.conceptos)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, top: 2),
+                    child: Text(
+                      '· ${c.$1}: ${formatearImporte(c.$2)} '
+                      '(línea)',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                Text(
+                  'Costo real: ${formatearImporte(costo.aterrizadoUnit)} /u · '
+                  'línea ${formatearImporte(costo.aterrizadoUnit * l.cantidad)}'
+                  '${costo.desdeRecepcion ? ' (recibido)' : ''}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ],
@@ -1510,15 +1777,125 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     );
   }
 
-  Widget _lineaTarjeta(CompraLinea l, String moneda) {
+  /// Estudio de inversión de la línea (solo Dueño, lo valida el widget).
+  /// Con isotanque se acota a ese tanque; sin él, es el estudio del producto
+  /// en la tienda. Solo se muestra una vez recepcionada la compra.
+  Widget _estudioInversionLinea(CompraDetalle detalle, CompraLinea l) {
+    if (!detalle.tieneRecepciones) return const SizedBox.shrink();
+    final nombre = (l.producto ?? '').trim().isEmpty
+        ? 'Producto #${l.idProducto}'
+        : l.producto!;
+    return LineaRecuperacionInversion(
+      idProducto: l.idProducto,
+      nombreProducto: nombre,
+      compacta: true,
+      isotanque: normalizarIsotanque(l.isotanque),
+      abrirAlTocar: true,
+    );
+  }
+
+  Widget _lineaFila(CompraDetalle detalle, CompraLinea l, Compra c) {
     final isotanque = _textoIsotanque(l);
+    final costo = _costoRealDe(l, c);
+    final costoLinea = costo.aterrizadoUnit * l.cantidad;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.background.withValues(alpha: 0.45),
+        border: Border.all(color: AppColors.border, width: 1.5),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                flex: 5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (l.producto ?? '').trim().isEmpty
+                          ? 'Producto #${l.idProducto}'
+                          : l.producto!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (isotanque != null) isotanque,
+                    Text(
+                      'Producto #${l.idProducto}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: 130,
+                child: Text(
+                  formatearCantidad(l.cantidad),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 23,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 175,
+                child: Text(
+                  formatearImporte(costo.aterrizadoUnit),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 185,
+                child: Text(
+                  formatearImporte(costoLinea),
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          _desgloseCosto(l, costo),
+          _estudioInversionLinea(detalle, l),
+        ],
+      ),
+    );
+  }
+
+  Widget _lineaTarjeta(CompraDetalle detalle, CompraLinea l, Compra c) {
+    final isotanque = _textoIsotanque(l);
+    final costo = _costoRealDe(l, c);
+    final costoLinea = costo.aterrizadoUnit * l.cantidad;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Container(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          border: Border.all(color: AppColors.border),
-          borderRadius: BorderRadius.circular(8),
+          color: AppColors.background.withValues(alpha: 0.45),
+          border: Border.all(color: AppColors.border, width: 1.5),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1527,7 +1904,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
               (l.producto ?? '').trim().isEmpty
                   ? 'Producto #${l.idProducto}'
                   : l.producto!,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
             ),
             if (isotanque != null) isotanque,
             const SizedBox(height: 4),
@@ -1536,22 +1913,24 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                 Expanded(
                   child: Text(
                     '${formatearCantidad(l.cantidad)} × '
-                    '${formatearImporte(l.costoUnitario)}',
+                    '${formatearImporte(costo.aterrizadoUnit)}',
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 22,
                       color: AppColors.textSecondary,
                     ),
                   ),
                 ),
                 Text(
-                  formatearImporteMoneda(l.costoLinea, moneda),
+                  formatearImporteMoneda(costoLinea, c.monedaTotal),
                   style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
             ),
+            _desgloseCosto(l, costo),
+            _estudioInversionLinea(detalle, l),
           ],
         ),
       ),
@@ -1562,7 +1941,13 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   // Ajustes
   // ==========================================================================
 
-  Widget _panelAjustes(CompraDetalle detalle) {
+  /// Solo costos posteriores pendientes de financiar. El resto del desglose
+  /// vive en cada producto («Ver desglose»).
+  Widget _panelAjustesPendientes(CompraDetalle detalle) {
+    if (detalle.compra.cierreCredito) return const SizedBox.shrink();
+    final pendientes =
+        detalle.ajustes.where((a) => a.estado == 'por_financiar').toList();
+    if (pendientes.isEmpty) return const SizedBox.shrink();
     final moneda = detalle.compra.monedaTotal;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -1571,146 +1956,42 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
         child: panelCompras(
           children: [
             tituloSeccionCompras(
-              'Costos adicionales',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  pastillaCompras(
-                    '${detalle.ajustes.length}',
-                    denso: true,
-                    icono: Icons.tune,
-                  ),
-                  botonAyuda(ayudaAjustes, tamano: 16),
-                ],
+              'Costos por financiar',
+              trailing: pastillaCompras(
+                '${pendientes.length}',
+                denso: true,
+                color: AppColors.warning,
+                icono: Icons.schedule,
               ),
             ),
-            if (detalle.ajustes.isEmpty)
+            textoMetaCompras(
+              'Costos adicionales que llegaron después del pago. El detalle '
+              'completo está en el desglose de cada producto.',
+            ),
+            const SizedBox(height: 8),
+            for (final a in pendientes)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: textoMetaCompras(
-                  'Sin costos adicionales: el aterrizado es igual a la mercancía.',
-                ),
-              )
-            else
-              for (final a in detalle.ajustes)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.border),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  pastillaCompras(
-                                    a.baseLegible,
-                                    denso: true,
-                                    icono: Icons.percent,
-                                  ),
-                                  pastillaCompras(
-                                    a.repartoLegible,
-                                    denso: true,
-                                    icono: Icons.call_split,
-                                  ),
-                                  pastillaCompras(
-                                    // «Fondo» aquí significa «lo financia la
-                                    // fuente de la compra»; en modo inversores
-                                    // esa fuente son los aportes.
-                                    a.origenPago ==
-                                                OrigenPagoAjuste.fondo.codigo &&
-                                            detalle.compra.modoLiquidacion ==
-                                                'inversores'
-                                        ? 'Aportes'
-                                        : a.origenPagoLegible,
-                                    denso: true,
-                                    icono:
-                                        Icons.account_balance_wallet_outlined,
-                                    color:
-                                        a.origenPago ==
-                                            OrigenPagoAjuste.fondo.codigo
-                                        ? AppColors.primary
-                                        : AppColors.secondary,
-                                  ),
-                                  if (!a.afectaInventario)
-                                    pastillaCompras(
-                                      'No capitaliza',
-                                      denso: true,
-                                      color: AppColors.warning,
-                                      icono: Icons.info_outline,
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  formatearImporteMoneda(
-                                    a.montoCapitalizado,
-                                    moneda,
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  'valor ${formatearCantidad(a.valor)}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${a.baseLegible} · '
+                        '${formatearImporteMoneda(a.montoCapitalizado, moneda)}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
-                        if (a.estado == 'por_financiar')
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Row(
-                              children: [
-                                pastillaCompras(
-                                  'Por financiar',
-                                  denso: true,
-                                  color: AppColors.warning,
-                                  icono: Icons.schedule,
-                                ),
-                                const Spacer(),
-                                if (detalle.compra.estado == 'completada')
-                                  TextButton(
-                                    onPressed: () => _financiarAjuste(a),
-                                    child: const Text('Financiar ahora'),
-                                  ),
-                              ],
-                            ),
-                          )
-                        else if (a.estado == 'financiado')
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: pastillaCompras(
-                              'Financiado',
-                              denso: true,
-                              color: AppColors.success,
-                              icono: Icons.check_circle_outline,
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
-                  ),
+                    if (detalle.compra.estado == 'completada')
+                      TextButton(
+                        onPressed: () => _financiarAjuste(a),
+                        child: const Text('Financiar ahora'),
+                      ),
+                  ],
                 ),
+              ),
           ],
         ),
       ),
@@ -1721,13 +2002,66 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   // Recepciones
   // ==========================================================================
 
+  /// Último estado de la operación de cada recepción vinculada, por
+  /// `id_compra_recepcion` (`fn_fdi_compra_costo_resumen.vinculos`).
+  Map<int, int> _estadosRecepcion() {
+    final mapa = <int, int>{};
+    for (final raw in (_costoResumen?['vinculos'] as List?) ?? const []) {
+      if (raw is! Map) continue;
+      final id = (raw['id_compra_recepcion'] as num?)?.toInt();
+      final estado = (raw['estado_operacion'] as num?)?.toInt();
+      if (id != null && estado != null) mapa[id] = estado;
+    }
+    return mapa;
+  }
+
+  Widget _chipEstadoRecepcion(int? estado) {
+    final (texto, color) = switch (estado) {
+      1 => ('Pendiente', AppColors.warning),
+      2 => ('Completada', AppColors.success),
+      3 || 4 => ('Cancelada', AppColors.textSecondary),
+      5 => ('Anulada', AppColors.error),
+      _ => (null, AppColors.textSecondary),
+    };
+    if (texto == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: pastillaCompras(texto, denso: true, color: color),
+    );
+  }
+
   Widget _panelRecepciones(CompraDetalle detalle) {
     if (!detalle.tieneRecepciones) return const SizedBox.shrink();
     final moneda = detalle.compra.monedaTotal;
+    final estados = _estadosRecepcion();
+    final pendientes = detalle.recepciones
+        .where((r) => estados[(r['id'] as num?)?.toInt()] == 1)
+        .length;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: panelCompras(
         children: [
+          tituloSeccionCompras(
+            'Recepciones',
+            trailing: pastillaCompras(
+              '${detalle.recepciones.length}',
+              denso: true,
+              icono: Icons.local_shipping_outlined,
+            ),
+          ),
+          if (pendientes > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: avisoCompras(
+                pendientes == 1
+                    ? 'Hay 1 recepción pendiente de completar: su inventario '
+                          'y su costo no se aplican hasta completarla.'
+                    : 'Hay $pendientes recepciones pendientes de completar: '
+                          'su inventario y su costo no se aplican hasta '
+                          'completarlas.',
+                icono: Icons.pending_actions_outlined,
+              ),
+            ),
           for (final r in detalle.recepciones)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -1737,6 +2071,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                     Icons.local_shipping_outlined,
                     size: 14,
                     color: AppColors.secondary,
+                    semanticLabel: 'Recepción',
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -1744,7 +2079,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                       'Recepción #${r['id'] ?? '—'} · operación '
                       '${r['id_operacion'] ?? '—'} · '
                       '${_fechaRecepcion(r)}',
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12,
@@ -1763,8 +2098,10 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
+                  _chipEstadoRecepcion(estados[(r['id'] as num?)?.toInt()]),
                 ],
               ),
             ),
@@ -1869,20 +2206,38 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   // Acciones
   // ==========================================================================
 
-  Widget _panelAcciones(CompraDetalle detalle) {
+  /// Solo las acciones habilitadas en el estado actual. Vacía ⇒ no se muestra.
+  List<Widget> _accionesDisponibles(CompraDetalle detalle) {
     final c = detalle.compra;
     final acciones = <Widget>[];
 
     if (c.estado == 'creada') {
-      // En modo inversores no hay nada que reservar del fondo: el dinero llega
-      // por aportes y se paga desde el panel de aportes. Ofrecer «Reservar del
-      // fondo» solo producía un error del servidor.
+      // En modo inversores no hay reserva del fondo: se paga cuando los
+      // aportes cubren el total (botón abajo o pago automático al completar).
       if (c.modoLiquidacion != 'inversores') {
         acciones.add(
           _botonAccion(
             icono: Icons.lock_open_outlined,
             etiqueta: 'Reservar del fondo',
             onPressed: _reservar,
+          ),
+        );
+      } else if (_aportesPuedePagar) {
+        acciones.add(
+          _botonAccion(
+            icono: Icons.payments_outlined,
+            etiqueta: 'Pagar compra',
+            onPressed: _pagarConAportes,
+          ),
+        );
+      }
+      if (_saldoProveedor > 0) {
+        acciones.add(
+          _botonAccion(
+            icono: Icons.account_balance_wallet_outlined,
+            etiqueta: 'Usar crédito en esta compra',
+            onPressed: () => _usarCredito(c),
+            outlined: true,
           ),
         );
       }
@@ -1894,15 +2249,17 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
           outlined: true,
         ),
       );
-      acciones.add(
-        _botonAccion(
-          icono: Icons.cancel_outlined,
-          etiqueta: 'Cancelar compra',
-          onPressed: _cancelando ? null : _cancelar,
-          outlined: true,
-          color: AppColors.error,
-        ),
-      );
+      if (!_cancelando) {
+        acciones.add(
+          _botonAccion(
+            icono: Icons.cancel_outlined,
+            etiqueta: 'Cancelar compra',
+            onPressed: _cancelar,
+            outlined: true,
+            color: AppColors.error,
+          ),
+        );
+      }
     } else if (c.estado == 'reservada') {
       acciones.add(
         _botonAccion(
@@ -1920,22 +2277,48 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
           color: AppColors.warning,
         ),
       );
-    } else if (c.estado == 'pagada') {
+    } else if (c.estado == 'pagada' || c.estado == 'entrega_parcial') {
+      if (!c.cierreCredito) {
+        acciones.add(
+          _botonAccion(
+            icono: Icons.inventory_2_outlined,
+            etiqueta: 'Recepcionar',
+            onPressed: () => _recepcionar(c),
+          ),
+        );
+      }
+      if (c.estado == 'pagada') {
+        acciones.add(
+          _botonAccion(
+            icono: Icons.block,
+            etiqueta: 'Anular compra',
+            onPressed: _anular,
+            outlined: true,
+            color: AppColors.error,
+          ),
+        );
+      }
+    }
+
+    final puedeDeclararCredito =
+        !c.cierreCredito &&
+        (c.estado == 'pagada' || c.estado == 'entrega_parcial');
+    if (puedeDeclararCredito) {
       acciones.add(
         _botonAccion(
-          icono: Icons.block,
-          etiqueta: 'Anular compra',
-          onPressed: _anular,
+          icono: Icons.handshake_outlined,
+          etiqueta: 'Declarar crédito del faltante',
+          onPressed: () => _declararCredito(c),
           outlined: true,
-          color: AppColors.error,
         ),
       );
     }
 
-    // Costo que llega después de pagar: se agrega y se financia aparte.
-    if (c.estado == 'pagada' ||
-        c.estado == 'entrega_parcial' ||
-        c.estado == 'completada') {
+    // Costo posterior: no aplica si la compra cerró con crédito del proveedor.
+    if (!c.cierreCredito &&
+        (c.estado == 'pagada' ||
+            c.estado == 'entrega_parcial' ||
+            c.estado == 'completada')) {
       acciones.add(
         _botonAccion(
           icono: Icons.add_circle_outline,
@@ -1946,18 +2329,15 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
       );
     }
 
-    if (acciones.isEmpty) {
-      return panelCompras(
-        children: [
-          avisoCompras(
-            'Compra «${c.estadoLegible}»: no admite acciones en este estado.',
-            icono: Icons.lock_outline,
-            color: AppColors.secondary,
-          ),
-        ],
-      );
-    }
+    return acciones;
+  }
 
+  Widget _cardAcciones(
+    CompraDetalle detalle,
+    List<Widget> acciones, {
+    required bool lateral,
+  }) {
+    final c = detalle.compra;
     return panelCompras(
       children: [
         const Text(
@@ -1969,10 +2349,30 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        for (var i = 0; i < acciones.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          acciones[i],
-        ],
+        if (lateral)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < acciones.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                acciones[i],
+              ],
+            ],
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final a in acciones)
+                SizedBox(
+                  width: MediaQuery.sizeOf(context).width >= 720
+                      ? 280
+                      : double.infinity,
+                  child: a,
+                ),
+            ],
+          ),
         const SizedBox(height: 8),
         textoMetaCompras(
           _notaAcciones(c.estado, modoLiquidacion: c.modoLiquidacion),
@@ -2025,9 +2425,9 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     switch (estado) {
       case 'creada':
         if (inversores) {
-          return 'La compra se cubre con aportes de inversores al 100 %: se '
-              'registran en el panel de arriba y no tocan el fondo. Solo se '
-              'edita y se cancela en «Creada» y sin recepciones.';
+          return 'Registra aportes hasta cubrir el total: al completar se paga '
+              'sola. Si ya está cubierta, «Pagar compra» queda en Acciones. '
+              'Solo se edita y se cancela en «Creada» y sin recepciones.';
         }
         return 'Reservar congela el disponible del fondo según las fuentes que '
             'elijas. Solo se edita y se cancela en «Creada» y sin recepciones; '
@@ -2050,8 +2450,53 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   }
 }
 
+/// Costo real de un producto en la compra (factura + adicionales / aterrizado).
+class _CostoRealProducto {
+  const _CostoRealProducto({
+    required this.facturaUnit,
+    required this.adicionalesUnit,
+    required this.aterrizadoUnit,
+    required this.conceptos,
+    required this.desdeRecepcion,
+  });
+
+  final double facturaUnit;
+  final double adicionalesUnit;
+  final double aterrizadoUnit;
+  final List<(String, double)> conceptos;
+  final bool desdeRecepcion;
+
+  bool get tieneAterrizado => aterrizadoUnit > 0;
+
+  factory _CostoRealProducto.fromResumen(Map<String, dynamic> m) {
+    num? n(String k) {
+      final v = m[k];
+      if (v is num) return v;
+      return num.tryParse('$v');
+    }
+
+    final factura = (n('costo_factura_unit') ?? 0).toDouble();
+    final aterrizado = (n('costo_aterrizado_unit') ?? factura).toDouble();
+    final conceptos = <(String, double)>[];
+    for (final c in (m['conceptos'] as List?) ?? const []) {
+      if (c is! Map) continue;
+      final den = c['denominacion']?.toString() ?? 'Costo';
+      final monto = (c['monto'] as num?)?.toDouble() ?? 0;
+      if (monto == 0) continue;
+      conceptos.add((den, monto));
+    }
+    return _CostoRealProducto(
+      facturaUnit: factura,
+      adicionalesUnit: aterrizado - factura,
+      aterrizadoUnit: aterrizado,
+      conceptos: conceptos,
+      desdeRecepcion: true,
+    );
+  }
+}
+
 const TextStyle _estiloCabeceraDetalle = TextStyle(
-  fontSize: 11,
+  fontSize: 21,
   fontWeight: FontWeight.w700,
   color: AppColors.textSecondary,
 );
@@ -2168,8 +2613,226 @@ class _DialogoPagoState extends State<_DialogoPago> {
   }
 }
 
-/// Liberar y anular: exigen motivo y no dejan confirmar en blanco. Igual que
-/// el pago, la llamada vive aquí para no cerrarse ante un error del servidor.
+/// Anular/cancelar compra. Si hay aportes vigentes, confirma su devolución,
+/// pide el motivo (vale para devoluciones y cierre) y los ejecuta antes.
+class _DialogoRevertirCompra extends StatefulWidget {
+  const _DialogoRevertirCompra({
+    required this.titulo,
+    required this.etiquetaConfirmar,
+    required this.compra,
+    required this.anular,
+    required this.aportesVigentes,
+    required this.tieneRecepciones,
+    required this.cantidadRecepciones,
+    required this.accion,
+  });
+
+  final String titulo;
+  final String etiquetaConfirmar;
+  final Compra compra;
+  final bool anular;
+  final List<AporteInversor> aportesVigentes;
+  final bool tieneRecepciones;
+  final int cantidadRecepciones;
+  final Future<Map<String, dynamic>> Function(String motivo) accion;
+
+  @override
+  State<_DialogoRevertirCompra> createState() => _DialogoRevertirCompraState();
+}
+
+class _DialogoRevertirCompraState extends State<_DialogoRevertirCompra> {
+  final _ctrl = TextEditingController();
+  bool _enviando = false;
+  String? _errorLocal;
+  String? _errorServidor;
+
+  bool get _hayAportes => widget.aportesVigentes.isNotEmpty;
+
+  double get _totalAportes {
+    var suma = 0.0;
+    for (final a in widget.aportesVigentes) {
+      suma += a.montoEqTotal;
+    }
+    return redondear2(suma);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmar() async {
+    final motivo = _ctrl.text.trim();
+    if (motivo.length < 5) {
+      setState(
+        () => _errorLocal =
+            'Escribe el motivo (mínimo 5 caracteres). '
+            '${_hayAportes ? 'Se usará también en las devoluciones.' : ''}',
+      );
+      return;
+    }
+    setState(() {
+      _enviando = true;
+      _errorLocal = null;
+      _errorServidor = null;
+    });
+    try {
+      final r = await widget.accion(motivo);
+      if (!mounted) return;
+      Navigator.pop(context, r);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _enviando = false;
+        _errorServidor = _mensajeError(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.compra;
+    final moneda = c.monedaTotal;
+    final verb = widget.anular ? 'anula' : 'cancela';
+    final estadoFinal = widget.anular ? 'Anulada' : 'Cancelada';
+
+    return AlertDialog(
+      title: Text(widget.titulo),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Se $verb la compra #${c.numeroCompra} y queda en «$estadoFinal».',
+                style: const TextStyle(fontSize: 13, height: 1.35),
+              ),
+              if (_hayAportes) ...[
+                const SizedBox(height: 10),
+                avisoCompras(
+                  'Hay ${widget.aportesVigentes.length} aporte'
+                  '${widget.aportesVigentes.length == 1 ? '' : 's'} vigente'
+                  '${widget.aportesVigentes.length == 1 ? '' : 's'} por '
+                  '${formatearImporteMoneda(_totalAportes, moneda)}. '
+                  'Al confirmar se devuelven y después se '
+                  '${widget.anular ? 'anula' : 'cancela'} la compra.',
+                  icono: Icons.groups_outlined,
+                  color: AppColors.warning,
+                ),
+                const SizedBox(height: 10),
+                avisoCompras(
+                  'Los montos vuelven a su lugar de origen: los aportes de '
+                  'inversores (pago directo) se liberan; lo que haya salido '
+                  'del fondo regresa al fondo.',
+                  icono: Icons.info_outline,
+                  color: AppColors.secondary,
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Aportes a devolver',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                for (final a in widget.aportesVigentes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '· ${a.inversor.isEmpty ? 'Inversor' : a.inversor}: '
+                      '${formatearImporteMoneda(a.montoEqTotal, moneda)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+              ] else if (widget.anular) ...[
+                const SizedBox(height: 10),
+                avisoCompras(
+                  'El importe pagado desde el fondo vuelve a las cuentas del '
+                  'fondo. Si la compra se cubrió solo con aportes ya '
+                  'devueltos, no hay movimiento de dinero.',
+                  icono: Icons.account_balance_wallet_outlined,
+                  color: AppColors.secondary,
+                ),
+              ],
+              if (widget.tieneRecepciones) ...[
+                const SizedBox(height: 10),
+                avisoCompras(
+                  'Esta compra ya tiene ${widget.cantidadRecepciones} '
+                  '${widget.cantidadRecepciones == 1 ? 'recepción' : 'recepciones'}. '
+                  'El servidor rechazará la operación.',
+                  icono: Icons.warning_amber_outlined,
+                  color: AppColors.error,
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: _ctrl,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 4,
+                enabled: !_enviando,
+                onChanged: (_) {
+                  if (_errorLocal != null) {
+                    setState(() => _errorLocal = null);
+                  }
+                },
+                decoration: InputDecoration(
+                  labelText: _hayAportes
+                      ? 'Motivo de las devoluciones y del cierre *'
+                      : 'Motivo *',
+                  helperText: _hayAportes
+                      ? 'Mínimo 5 caracteres. Se aplica a cada devolución y '
+                            'queda en el historial de la compra.'
+                      : null,
+                  errorText: _errorLocal,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              if (_errorServidor != null) ...[
+                const SizedBox(height: 10),
+                avisoCompras(
+                  _errorServidor!,
+                  icono: Icons.error_outline,
+                  color: AppColors.error,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _enviando ? null : () => Navigator.pop(context),
+          child: const Text('Volver'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+          onPressed: _enviando ? null : _confirmar,
+          child: Text(
+            _enviando
+                ? (_hayAportes ? 'Devolviendo…' : 'Procesando…')
+                : (_hayAportes
+                      ? 'Devolver aportes y ${widget.etiquetaConfirmar.toLowerCase()}'
+                      : widget.etiquetaConfirmar),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Liberar: exige motivo y no deja confirmar en blanco. La llamada vive aquí
+/// para no cerrarse ante un error del servidor.
 class _DialogoMotivo extends StatefulWidget {
   const _DialogoMotivo({
     required this.titulo,

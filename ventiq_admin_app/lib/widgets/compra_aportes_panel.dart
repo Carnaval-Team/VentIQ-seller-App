@@ -1,10 +1,7 @@
-/// Panel de aportes de inversores de una compra (fase 7 del módulo Compras).
+/// Panel de aportes y participación de inversores (fase 7 del módulo Compras).
 ///
-/// Se muestra solo con `modo_liquidacion = 'inversores'`, justo debajo de las
-/// cifras del detalle. Todo lo que decide —faltante, porcentaje, si se puede
-/// pagar y por qué no— lo manda `fn_fdi_compra_aportes`; aquí no se recalcula
-/// dinero: solo se pinta, y el diálogo previsualiza lo que el servidor va a
-/// validar de todas formas.
+/// Vista principal: KPIs, acciones y participación. Desglose e historial van
+/// en «Detalle». Las cifras las manda `fn_fdi_compra_aportes`.
 library;
 
 import 'package:flutter/material.dart';
@@ -40,10 +37,11 @@ final NumberFormat _fmtPct = NumberFormat('#,##0.##');
 final NumberFormat _fmtTasa = NumberFormat('#,##0.####');
 
 /// Porcentaje sin decimales de relleno: 75.00 → «75», 42.50 → «42.5».
-String _porcentaje(num valor) => _fmtPct.format(valor);
+String _porcentaje(num valor) => _fmtPct.format(valor).replaceAll(',', ' ');
 
 /// Tasa de conversión legible: 1 en la misma moneda, si no con sus decimales.
-String _tasa(num valor) => valor == 1 ? '1' : _fmtTasa.format(valor.toDouble());
+String _tasa(num valor) =>
+    valor == 1 ? '1' : _fmtTasa.format(valor.toDouble()).replaceAll(',', ' ');
 
 /// Las RPC lanzan `RAISE EXCEPTION` con texto útil en español: se muestra tal
 /// cual, sin el envoltorio `PostgrestException(...)`.
@@ -91,9 +89,6 @@ class _ImporteAporteFormatter extends TextInputFormatter {
 /// Ancho del panel a partir del cual el desglose va en tabla y no en tarjetas.
 const double _anchoTablaAportes = 700;
 
-/// Ancho a partir del cual la participación va en columna a la derecha.
-const double _anchoDosColumnasAportes = 1040;
-
 // ===========================================================================
 // Panel
 // ===========================================================================
@@ -109,6 +104,7 @@ class CompraAportesPanel extends StatefulWidget {
     required this.idTienda,
     this.onCambio,
     this.accionesFijas = false,
+    this.pagarAlCompletar = true,
   });
 
   final int idCompra;
@@ -131,6 +127,10 @@ class CompraAportesPanel extends StatefulWidget {
   /// Si es true, el resumen y «Registrar aporte» quedan fijos arriba y el
   /// detalle hace scroll debajo (requiere altura acotada del padre).
   final bool accionesFijas;
+
+  /// Al cubrir el 100 % con aportes, paga la compra solo (sin botón aquí:
+  /// «Pagar compra» vive en las acciones globales del detalle).
+  final bool pagarAlCompletar;
 
   @override
   State<CompraAportesPanel> createState() => _CompraAportesPanelState();
@@ -249,6 +249,14 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
                 'comprometidos.',
     );
     await _refrescar();
+    if (!mounted) return;
+    // Cubierto al 100 %: el pago pasa a acciones globales, pero al completar
+    // el último aporte se cierra solo.
+    if (widget.pagarAlCompletar &&
+        (_resumen?.puedePagar ?? false) &&
+        widget.estado == 'creada') {
+      await _pagarAutomatico();
+    }
   }
 
   Future<void> _devolver(AporteInversor aporte) async {
@@ -268,54 +276,10 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
     await _refrescar();
   }
 
-  /// Paga la compra con los aportes. La RPC es la misma que usa la pantalla
-  /// (`fn_fdi_compra_pagar`): en modo inversores tiene una rama propia que no
-  /// debita el fondo.
-  Future<void> _pagar() async {
+  /// Pago al cubrir el total: sin diálogo; el botón manual está en Acciones.
+  Future<void> _pagarAutomatico() async {
     final resumen = _resumen;
     if (resumen == null || !resumen.puedePagar || _ocupado) return;
-
-    final confirmado = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Pagar la compra'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Se paga la compra con los aportes de los inversores: '
-                '${formatearImporteMoneda(resumen.aportado, widget.moneda)} '
-                'comprometidos. No sale dinero del fondo.',
-                style: const TextStyle(fontSize: 13, height: 1.35),
-              ),
-              const SizedBox(height: 10),
-              avisoCompras(
-                'La compra pasa a «Pagada». Devolver un aporte después deja la '
-                'cobertura incompleta otra vez.',
-                icono: Icons.account_balance,
-                color: AppColors.warning,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Volver'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.payments, size: 18),
-            label: const Text('Pagar compra'),
-          ),
-        ],
-      ),
-    );
-    if (confirmado != true || !mounted) return;
-
     setState(() => _ocupado = true);
     try {
       final r = await _servicio.pagar(widget.idCompra);
@@ -323,7 +287,7 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
       _snack(
         r['duplicada'] == true
             ? 'La compra ya estaba pagada.'
-            : 'Compra pagada con los aportes de los inversores.',
+            : 'Cobertura completa: compra pagada con los aportes.',
       );
       await _refrescar();
     } catch (e) {
@@ -345,6 +309,63 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
   // Build
   // ==========================================================================
 
+  Future<void> _abrirDetalle(AportesResumen r) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final ancho = MediaQuery.sizeOf(ctx).width;
+        final conTabla = ancho >= _anchoTablaAportes + 80;
+        return AlertDialog(
+          title: const Text('Detalle de aportes'),
+          content: SizedBox(
+            width: 640,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _desgloseInline(r, conTabla),
+                  const Divider(height: 28, color: AppColors.border),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Historial',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      pastillaCompras(
+                        _plural(
+                          _contarEventos(r),
+                          'registro',
+                          'registros',
+                        ),
+                        denso: true,
+                        icono: Icons.history,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _contenidoHistorial(r),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cerrar'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final resumen = _resumen;
@@ -352,7 +373,7 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
       return panelCompras(
         children: [
           tituloSeccionCompras(
-            'Aportes de inversores',
+            'Aportes y participación',
             trailing: pastillaCompras(
               '100 %',
               denso: true,
@@ -376,7 +397,7 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
     if (resumen == null) {
       return panelCompras(
         children: [
-          tituloSeccionCompras('Aportes de inversores'),
+          tituloSeccionCompras('Aportes y participación'),
           avisoCompras(
             _error ?? 'No se pudo cargar el desglose de aportes.',
             icono: Icons.error_outline,
@@ -398,124 +419,116 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final ancho = constraints.maxWidth;
-        final conTabla = ancho >= _anchoTablaAportes;
-        final conLateral = ancho >= _anchoDosColumnasAportes;
-        final cabecera = <Widget>[
-          _panelCifras(resumen, ancho),
-          ..._bandas(resumen),
-          const SizedBox(height: 12),
-          _barraAccionesAporte(resumen),
-          const SizedBox(height: 12),
-        ];
-        final detalle = <Widget>[
-          _panelParticipacion(resumen),
-          const SizedBox(height: 12),
-          if (conLateral)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _panelDesglose(resumen, conTabla)),
-              ],
-            )
-          else
-            _panelDesglose(resumen, conTabla),
-          const SizedBox(height: 12),
-          _panelHistorial(resumen),
-        ];
+        final tarjeta = panelCompras(
+          children: [
+            tituloSeccionCompras(
+              'Aportes y participación',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  pastillaCompras(
+                    resumen.moneda.isEmpty ? '—' : resumen.moneda,
+                    denso: true,
+                    icono: Icons.pie_chart_outline,
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton.icon(
+                    onPressed: () => _abrirDetalle(resumen),
+                    icon: const Icon(Icons.list_alt, size: 16),
+                    label: const Text('Detalle'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _cifrasInline(resumen, ancho),
+            if (!_compraCerrada(resumen)) ...[
+              ..._bandas(resumen),
+              ..._seccionAccionesAporte(resumen),
+              const Divider(height: 24, color: AppColors.border),
+              _participacionInline(resumen),
+            ] else ...[
+              const SizedBox(height: 8),
+              textoMetaCompras(
+                resumen.estado == 'anulada'
+                    ? 'Compra anulada: ya no hay cobertura ni faltante. '
+                          'El detalle conserva el historial de aportes.'
+                    : 'Compra cancelada: ya no hay cobertura ni faltante. '
+                          'El detalle conserva el historial de aportes.',
+              ),
+            ],
+          ],
+        );
 
         if (widget.accionesFijas) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ...cabecera,
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: detalle,
-                  ),
-                ),
-              ),
+              Expanded(child: SingleChildScrollView(child: tarjeta)),
             ],
           );
         }
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [...cabecera, ...detalle],
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: tarjeta,
         );
       },
     );
   }
 
-  /// Acciones siempre arriba: registrar aporte y pagar.
-  Widget _barraAccionesAporte(AportesResumen r) {
-    final puedeAportar = r.puedeRegistrar;
-    final motivoAporte = puedeAportar
-        ? null
-        : (widget.estado == 'creada'
-              ? 'La compra ya está cubierta al 100 %: no queda faltante por aportar.'
-              : 'Sólo se aporta a una compra en estado creada.');
+  /// Solo «Registrar aporte» cuando hay faltante. El pago va a Acciones.
+  List<Widget> _seccionAccionesAporte(AportesResumen r) {
+    if (!r.puedeRegistrar || _ocupado) {
+      if (r.puedePagar && widget.estado == 'creada') {
+        return [
+          const SizedBox(height: 12),
+          avisoCompras(
+            'Cobertura completa. Puedes pagar desde Acciones, o se paga solo '
+            'al registrar el último aporte.',
+            icono: Icons.check_circle_outline,
+            color: AppColors.success,
+          ),
+        ];
+      }
+      return const [];
+    }
 
-    Widget conAyuda(String? ayuda, Widget hijo) =>
-        ayuda == null ? hijo : Tooltip(message: ayuda, child: hijo);
-
-    return panelCompras(
-      children: [
-        tituloSeccionCompras('Acciones'),
-        SizedBox(
-          height: 44,
-          width: double.infinity,
-          child: conAyuda(
-            motivoAporte,
-            FilledButton.icon(
-              onPressed: puedeAportar && !_ocupado ? _registrarAporte : null,
-              icon: const Icon(Icons.add_circle_outline, size: 18),
-              label: const Text('Registrar aporte'),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-            ),
-          ),
+    return [
+      const SizedBox(height: 12),
+      const Text(
+        'Acciones de aporte',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: AppColors.textPrimary,
         ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 44,
-          width: double.infinity,
-          child: conAyuda(
-            r.puedePagar ? null : r.motivoBloqueo,
-            OutlinedButton.icon(
-              onPressed: r.puedePagar && !_ocupado ? _pagar : null,
-              icon: const Icon(Icons.payments_outlined, size: 18),
-              label: const Text('Pagar compra'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                side: const BorderSide(color: AppColors.primary),
-              ),
-            ),
-          ),
+      ),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: 40,
+        child: FilledButton.icon(
+          onPressed: _registrarAporte,
+          icon: const Icon(Icons.add_circle_outline, size: 18),
+          label: const Text('Registrar aporte'),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
         ),
-        if (!r.puedePagar && r.motivoBloqueo != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            r.motivoBloqueo!,
-            style: const TextStyle(
-              fontSize: 11,
-              height: 1.3,
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ],
-        const SizedBox(height: 8),
-        const Text(
-          'Los aportes no entran en el fondo ni se acumulan como saldo del '
-          'inversor; viven atados a esta compra.',
-          style: TextStyle(
-            fontSize: 11,
-            height: 1.3,
-            color: AppColors.textSecondary,
-          ),
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'Los aportes no entran en el fondo ni se acumulan como saldo del '
+        'inversor; viven atados a esta compra. Al cubrir el total, la compra '
+        'se paga sola.',
+        style: TextStyle(
+          fontSize: 11,
+          height: 1.3,
+          color: AppColors.textSecondary,
         ),
-      ],
-    );
+      ),
+    ];
   }
 
   /// Bandas de aviso: bloqueo de pago y cobertura incompleta posterior al pago.
@@ -531,7 +544,7 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
       return [
         const SizedBox(height: 10),
         avisoCompras(
-          'No se puede pagar todavía: $motivo',
+          motivo,
           icono: Icons.lock_clock,
           color: AppColors.warning,
         ),
@@ -553,11 +566,27 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
     return const [];
   }
 
+  /// Compra ya cerrada: no hay faltante ni cobertura activa que mostrar.
+  bool _compraCerrada(AportesResumen r) =>
+      r.estado == 'anulada' || r.estado == 'cancelada';
+
   // ==========================================================================
   // 1) Cifras
   // ==========================================================================
 
-  Widget _panelCifras(AportesResumen r, double ancho) {
+  Widget _cifrasInline(AportesResumen r, double ancho) {
+    // Anulada/cancelada: solo el monto general; aportado/faltante ya no aplican.
+    if (_compraCerrada(r)) {
+      return _cifra(
+        'MONTO DE LA COMPRA',
+        formatearImporte(r.total),
+        moneda: r.moneda,
+        helper: r.estado == 'anulada'
+            ? 'Importe general de la compra anulada'
+            : 'Importe general de la compra cancelada',
+      );
+    }
+
     final cubierto = r.cubierto;
     final colorFaltante = cubierto ? AppColors.success : AppColors.warning;
 
@@ -567,13 +596,24 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
       moneda: r.moneda,
       helper: '100 % del importe de compra',
     );
+    final credito = r.tieneCredito
+        ? _cifra(
+            'CRÉDITO APLICADO',
+            formatearImporte(r.creditoAplicado),
+            moneda: r.moneda,
+            helper: 'Atribuido a inversores según su %',
+          )
+        : null;
     final aportado = _cifra(
-      'APORTADO',
-      formatearImporte(r.aportado),
+      r.tieneCredito ? 'APORTADO EN EFECTIVO' : 'APORTADO',
+      formatearImporte(
+        r.tieneCredito ? r.aportadoEfectivo : r.aportado,
+      ),
       moneda: r.moneda,
-      helper:
-          '${_porcentaje(r.pct)} % comprometido por '
-          '${_plural(r.inversoresComprometidos, 'inversor', 'inversores')}',
+      helper: r.tieneCredito
+          ? 'Además del crédito del proveedor'
+          : '${_porcentaje(r.pct)} % comprometido por '
+                '${_plural(r.inversoresComprometidos, 'inversor', 'inversores')}',
     );
     final faltante = Container(
       padding: const EdgeInsets.all(12),
@@ -627,7 +667,9 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
           Text(
             cubierto
                 ? 'Cubierto al 100 %'
-                : '${_porcentaje(r.pctPendiente)} % pendiente de asignación',
+                : (r.tieneCredito
+                      ? '${_porcentaje(r.pctPendiente)} % por aportes en efectivo'
+                      : '${_porcentaje(r.pctPendiente)} % pendiente de asignación'),
             style: TextStyle(
               fontSize: 11,
               height: 1.3,
@@ -647,43 +689,44 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
       ),
     );
 
-    final cuerpo = ancho >= 560
-        ? Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: total),
-              separador(),
-              Expanded(child: aportado),
-              separador(),
-              Expanded(child: faltante),
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              total,
-              const SizedBox(height: 10),
-              aportado,
-              const SizedBox(height: 10),
-              faltante,
-            ],
-          );
+    final celdas = <Widget>[
+      total,
+      if (credito != null) credito,
+      aportado,
+      faltante,
+    ];
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: panelCompras(
+    if (ancho >= 720 && celdas.length == 4) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          tituloSeccionCompras(
-            'Aportes de inversores',
-            trailing: pastillaCompras(
-              r.moneda.isEmpty ? '—' : r.moneda,
-              denso: true,
-              icono: Icons.pie_chart_outline,
-            ),
-          ),
-          cuerpo,
+          for (var i = 0; i < celdas.length; i++) ...[
+            if (i > 0) separador(),
+            Expanded(child: celdas[i]),
+          ],
         ],
-      ),
+      );
+    }
+    if (ancho >= 560 && celdas.length == 3) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: total),
+          separador(),
+          Expanded(child: aportado),
+          separador(),
+          Expanded(child: faltante),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < celdas.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          celdas[i],
+        ],
+      ],
     );
   }
 
@@ -756,17 +799,30 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
   // 3) Desglose
   // ==========================================================================
 
-  Widget _panelDesglose(AportesResumen r, bool conTabla) {
-    return panelCompras(
+  Widget _desgloseInline(AportesResumen r, bool conTabla) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        tituloSeccionCompras(
-          'Desglose de aportes',
-          trailing: pastillaCompras(
-            _plural(r.aportes.length, 'aporte', 'aportes'),
-            denso: true,
-            icono: Icons.groups_outlined,
-          ),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Desglose de aportes',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+            pastillaCompras(
+              _plural(r.aportes.length, 'aporte', 'aportes'),
+              denso: true,
+              icono: Icons.groups_outlined,
+            ),
+          ],
         ),
+        const SizedBox(height: 8),
         if (r.aportes.isEmpty)
           avisoCompras(
             'Todavía no hay aportes registrados: el total sigue sin cubrir.',
@@ -930,7 +986,7 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
         celda(Center(child: pastillaCompras(a.moneda, denso: true))),
         celda(
           Text(
-            _tasa(a.tasaATotal),
+            (a.tasaATotal - 1).abs() < 0.0000001 ? '—' : _tasa(a.tasaATotal),
             textAlign: TextAlign.right,
             style: const TextStyle(
               fontSize: 12,
@@ -1069,8 +1125,10 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(child: dato('MONEDA', a.moneda)),
-                const SizedBox(width: 8),
-                Expanded(child: dato('TASA', _tasa(a.tasaATotal))),
+                if ((a.tasaATotal - 1).abs() > 0.0000001) ...[
+                  const SizedBox(width: 8),
+                  Expanded(child: dato('TASA', _tasa(a.tasaATotal))),
+                ],
               ],
             ),
             const SizedBox(height: 6),
@@ -1214,7 +1272,7 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
   // 4) Participación
   // ==========================================================================
 
-  Widget _panelParticipacion(AportesResumen r) {
+  Widget _participacionInline(AportesResumen r) {
     // Un segmento por inversor, con el importe que aporta y su % real sobre el
     // total de la compra (nunca el `porcentaje_inversor` del inversor).
     final segmentos = <_SegmentoParticipacion>[];
@@ -1232,16 +1290,29 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
       );
     }
 
-    return panelCompras(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        tituloSeccionCompras(
-          'Participación',
-          trailing: pastillaCompras(
-            r.cubierto ? 'Completo' : 'Parcial',
-            denso: true,
-            color: r.cubierto ? AppColors.success : AppColors.warning,
-          ),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Participación',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+            pastillaCompras(
+              r.cubierto ? 'Completo' : 'Parcial',
+              denso: true,
+              color: r.cubierto ? AppColors.success : AppColors.warning,
+            ),
+          ],
         ),
+        const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
           child: segmentos.isEmpty
@@ -1364,7 +1435,16 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
   // 5) Historial
   // ==========================================================================
 
-  Widget _panelHistorial(AportesResumen r) {
+  int _contarEventos(AportesResumen r) {
+    var n = 0;
+    for (final a in r.aportes) {
+      if (a.createdAt != null) n++;
+      if (a.devueltoAt != null) n++;
+    }
+    return n;
+  }
+
+  List<_EventoAporte> _eventosDe(AportesResumen r) {
     final eventos = <_EventoAporte>[];
     for (final a in r.aportes) {
       final alta = a.createdAt;
@@ -1396,31 +1476,21 @@ class _CompraAportesPanelState extends State<CompraAportesPanel> {
       }
     }
     eventos.sort((x, y) => y.fecha.compareTo(x.fecha));
-    final visibles = eventos.take(8).toList();
+    return eventos;
+  }
 
-    return panelCompras(
+  Widget _contenidoHistorial(AportesResumen r) {
+    final eventos = _eventosDe(r);
+    if (eventos.isEmpty) {
+      return textoMetaCompras('Todavía no hay movimientos de aportes.');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        tituloSeccionCompras(
-          'Historial de aportes',
-          trailing: pastillaCompras(
-            _plural(eventos.length, 'registro', 'registros'),
-            denso: true,
-            icono: Icons.history,
-          ),
-        ),
-        if (visibles.isEmpty)
-          textoMetaCompras('Todavía no hay movimientos de aportes.')
-        else
-          for (var i = 0; i < visibles.length; i++) ...[
-            if (i > 0) const Divider(height: 12, color: AppColors.border),
-            _filaHistorial(visibles[i]),
-          ],
-        if (eventos.length > visibles.length) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Se muestran los últimos ${visibles.length} de ${eventos.length}.',
-            style: const TextStyle(fontSize: 11, color: AppColors.textLight),
-          ),
+        for (var i = 0; i < eventos.length; i++) ...[
+          if (i > 0) const Divider(height: 12, color: AppColors.border),
+          _filaHistorial(eventos[i]),
         ],
       ],
     );
@@ -1816,6 +1886,7 @@ class _DialogoAporteState extends State<_DialogoAporte> {
                   ButtonSegment(value: 'anticipo', label: Text('Anticipo')),
                   ButtonSegment(value: 'pasivo', label: Text('Pasivo')),
                   ButtonSegment(value: 'capital', label: Text('Capital')),
+                  // credito_proveedor solo lo crea el servidor al usar crédito.
                 ],
                 selected: {_naturaleza},
                 onSelectionChanged: _enviando

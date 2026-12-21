@@ -327,20 +327,30 @@ class FlujoCantidad {
   final double vendido;
   final double falta;
 
+  /// Unidades necesarias para cubrir el costo de la inversión (`meta / precioUsd`).
+  final double? paraInversion;
+
   const FlujoCantidad({
     required this.recibidas,
     required this.merma,
     required this.vendido,
     required this.falta,
+    this.paraInversion,
   });
 
   double get total => merma + vendido + falta;
 
+  /// Unidades vendibles (excluye las mermas, que nunca se van a vender).
+  double get vendibles => vendido + falta;
+
   bool get vacio => total <= 0.000001;
 
   double get fraccionMerma => vacio ? 0 : merma / total;
-  double get fraccionVendido => vacio ? 0 : vendido / total;
-  double get fraccionFalta => vacio ? 0 : falta / total;
+  double get fraccionVendido => vendibles <= 0.000001 ? 0 : (vendido / vendibles).clamp(0.0, 1.0);
+  double get fraccionFalta => vendibles <= 0.000001 ? 0 : (falta / vendibles).clamp(0.0, 1.0);
+  double? get fraccionParaInversion => (vendibles <= 0.000001 || paraInversion == null)
+      ? null
+      : (paraInversion! / vendibles).clamp(0.0, 1.0);
 }
 
 /// Arma el flujo de un tramo.
@@ -350,11 +360,21 @@ class FlujoCantidad {
 FlujoCantidad flujoCantidadDe(
   TramoInversion tramo, {
   required double existencias,
+  double? precioUsd,
 }) {
   final recibidas = tramo.unidadesRecibidas;
   final vendido = tramo.unidadesVendidas < 0 ? 0.0 : tramo.unidadesVendidas;
   final queda = existencias > 0 ? existencias : 0.0;
   final mermaExplicit = tramo.unidadesMermadas;
+  double? paraInversion;
+  if (tramo.meta > 0) {
+    if (tramo.recaudado >= tramo.meta) {
+      paraInversion =
+          tramo.recaudado > 0 ? vendido * (tramo.meta / tramo.recaudado) : 0.0;
+    } else if (precioUsd != null && precioUsd > 0) {
+      paraInversion = vendido + (tramo.meta - tramo.recaudado) / precioUsd;
+    }
+  }
 
   if (mermaExplicit > 0) {
     final falta =
@@ -366,6 +386,7 @@ FlujoCantidad flujoCantidadDe(
       merma: mermaExplicit,
       vendido: vendido,
       falta: falta,
+      paraInversion: paraInversion,
     );
   }
 
@@ -375,6 +396,7 @@ FlujoCantidad flujoCantidadDe(
     merma: merma,
     vendido: vendido,
     falta: queda,
+    paraInversion: paraInversion,
   );
 }
 
@@ -505,8 +527,10 @@ MarcaRecuperacion marcaDeTramo(
   double? precioUsd,
 }) {
   final stock = existenciasBase > 0 ? existenciasBase : 0.0;
-  final unidades = tramo.unidadesVendidas + stock;
-  final total = precioUsd != null && precioUsd > 0 ? unidades * precioUsd : null;
+  final total =
+      precioUsd != null && precioUsd > 0
+          ? tramo.recaudado + stock * precioUsd
+          : null;
   return MarcaRecuperacion(
     recaudado: tramo.recaudado,
     limite: tramo.meta,
@@ -528,6 +552,23 @@ MarcaRecuperacion? marcaRecuperacionDe(EstudioInversion estudio) {
   return marcaDeTramo(
     tramo,
     existenciasBase: estudio.existenciasDe(tramo),
+    precioUsd: estudio.precioActualUsd,
+  );
+}
+
+FlujoCantidad? flujoCantidadActualDe(EstudioInversion estudio) {
+  if (estudio.tramos.isEmpty) return null;
+  TramoInversion? abierto;
+  for (final tramo in estudio.tramos.reversed) {
+    if (tramo.enCurso) {
+      abierto = tramo;
+      break;
+    }
+  }
+  final tramo = abierto ?? estudio.tramos.last;
+  return flujoCantidadDe(
+    tramo,
+    existencias: estudio.existenciasDe(tramo),
     precioUsd: estudio.precioActualUsd,
   );
 }
