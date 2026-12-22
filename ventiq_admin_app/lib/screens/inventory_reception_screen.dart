@@ -25,6 +25,7 @@ import '../services/compras_costos_calculo.dart';
 import '../services/currency_service.dart';
 import '../services/financial_service.dart';
 import '../utils/recepcion_combustible.dart';
+import '../utils/recepcion_costo_previsto.dart';
 import '../utils/aterrizaje_recepcion.dart';
 import 'compras/compras_widgets.dart';
 import '../widgets/admin_navigation_chrome.dart';
@@ -103,6 +104,11 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   CompraResumen? _compraSeleccionada;
   bool _compraInicialAplicada = false;
   List<LineaPendiente> _lineasPendientes = [];
+  /// Detalle de la compra elegida: trae los ajustes capitalizables que la
+  /// vista previa suma al costo. El servidor es quien los capitaliza al
+  /// vincular; esto es solo para no enseñar el costo de factura como final.
+  CompraDetalle? _detalleCompra;
+  String? _errorDetalleCompra;
 
   /// Productos de la compra seleccionada marcados como combustible. El
   /// pendiente no trae `es_combustible` (ese RPC no se amplía), así que se
@@ -432,6 +438,8 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     setState(() {
       _compraSeleccionada = compra;
       _lineasPendientes = [];
+      _detalleCompra = null;
+      _errorDetalleCompra = null;
       _productosCombustible = {};
       _errorPendiente = null;
       _isLoadingPendiente = false;
@@ -471,7 +479,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       );
     }
     if (compra != null) await _cargarPendiente(compra.id);
-    if (compra != null) await _cargarTasaCompra(compra);
+    if (compra != null) await _cargarDetalleCompra(compra);
     if (compra != null) await _cargarPagadoresCosto();
   }
 
@@ -507,21 +515,36 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     }
   }
 
-  /// Precarga la tasa congelada de la compra (`tasa_factura`). El resumen del
-  /// listado no la trae, así que se lee del detalle. Si falla, el campo queda
-  /// vacío y el usuario la escribe: el servidor la exige igual (D8).
-  Future<void> _cargarTasaCompra(CompraResumen compra) async {
-    final moneda = compra.monedaTotal.trim().toUpperCase();
-    if (moneda.isEmpty || moneda == 'USD') return;
+  /// Lee el detalle de la compra (`fn_fdi_compra_detalle`).
+  ///
+  /// Sirve para dos cosas: precargar la tasa congelada (`tasa_factura`, que el
+  /// resumen del listado no trae) y conocer los ajustes capitalizables para la
+  /// vista previa del costo. Si falla se avisa en la pantalla y se permite
+  /// reintentar; la recepción no se bloquea porque el servidor capitaliza
+  /// igual al vincular.
+  Future<void> _cargarDetalleCompra(CompraResumen compra) async {
+    if (!mounted) return;
+    setState(() {
+      _errorDetalleCompra = null;
+      _detalleCompra = null;
+    });
     try {
       final detalle = await CompraService().detalle(compra.id);
       if (!mounted || _compraSeleccionada?.id != compra.id) return;
       setState(() {
-        _tasaFacturaUsdController.text =
-            _textoNumero(detalle.compra.tasaFactura);
+        _detalleCompra = detalle;
+        final moneda = compra.monedaTotal.trim().toUpperCase();
+        if (moneda.isNotEmpty && moneda != 'USD') {
+          _tasaFacturaUsdController.text =
+              _textoNumero(detalle.compra.tasaFactura);
+        }
       });
     } catch (e) {
-      print('i️ No se pudo leer la tasa de la compra ${compra.numeroCompra}: $e');
+      if (!mounted || _compraSeleccionada?.id != compra.id) return;
+      setState(() {
+        _errorDetalleCompra =
+            'No se pudieron leer los costos de la compra: ${_mensajeError(e)}';
+      });
     }
   }
 
@@ -671,6 +694,65 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       if (entry.value > 0)
         {'id_compra_linea': entry.key, 'cantidad_recibida': entry.value},
   ];
+
+  /// Ajuste por unidad de los costos capitalizables de la compra, en la moneda
+  /// de la factura. Cero si todavía no se conoce el detalle de la compra.
+  double get _ajusteCompraPorUnidad {
+    final detalle = _detalleCompra;
+    if (detalle == null || detalle.compra.id != _compraSeleccionada?.id) {
+      return 0;
+    }
+    return RecepcionCostoPrevisto.ajustePorUnidad(detalle);
+  }
+
+  /// Ajustes de la compra que corresponden a las líneas marcadas ahora.
+  double get _ajusteCompraSeleccionado =>
+      RecepcionCostoPrevisto.ajusteSeleccionado(
+        detalle: _detalleCompra?.compra.id == _compraSeleccionada?.id
+            ? _detalleCompra
+            : null,
+        cantidadSeleccionada: _totalUnidadesSeleccionadas,
+      );
+
+  /// Costo aterrizado estimado por unidad de una línea, en la moneda de la
+  /// factura: factura + ajustes de la compra + parte del cargo de importadora
+  /// + costos adicionales de la recepción + costos propios de la línea.
+  double _costoAterrizadoUnit(Map<String, dynamic> item) {
+    final precio = (item['precio_unitario'] as num?)?.toDouble() ?? 0;
+    final cantidad = (item['cantidad'] as num?)?.toDouble() ?? 0;
+    var propiosUsd = 0.0;
+    for (final c in _costosDe(item)) {
+      propiosUsd += _numeroDe('${c['monto_usd']}');
+    }
+    return RecepcionCostoPrevisto.costoUnitario(
+      precioUnitario: precio,
+      cantidad: cantidad,
+      totalFacturaSeleccionada: _totalAmount,
+      cargoImportadora: _cargoImportadora,
+      adicionalesRecepcionUsd: _extrasTotal,
+      propiosLineaUsd: propiosUsd,
+      monedaFactura: _selectedCurrency,
+      tasaCup: _tasaCup,
+      ajusteCompraUnidad: _ajusteCompraPorUnidad,
+    );
+  }
+
+  /// Costo aterrizado estimado de todo lo seleccionado, en moneda de factura.
+  double get _costoAterrizadoTotal {
+    var total = 0.0;
+    for (final p in _selectedProducts) {
+      final cantidad = (p['cantidad'] as num?)?.toDouble() ?? 0;
+      if (cantidad <= 0) continue;
+      total += cantidad * _costoAterrizadoUnit(p);
+    }
+    return total;
+  }
+
+  /// ¿La vista previa ya conoce los costos capitalizables de la compra?
+  ///
+  /// Con compra, sin detalle no se enseña un aterrizado que se haría pasar por
+  /// final: el aviso de carga/error explica por qué falta.
+  bool get _previewCompraLista => !_conCompra || _detalleCompra != null;
 
   /// Valor de factura de lo que se está recibiendo AHORA.
   ///
@@ -2090,22 +2172,12 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   /// Costo estimado por unidad después de esta recepción contra el precio de
   /// venta CUP vigente. Es la ganancia que verá el cliente al confirmar.
   Widget _buildMargenCup() {
-    if (_selectedProducts.isEmpty || _tasaCup <= 0) {
+    if (_selectedProducts.isEmpty || _tasaCup <= 0 || !_previewCompraLista) {
       return const SizedBox.shrink();
     }
     if (_selectedCurrency == 'EUR') return const SizedBox.shrink();
     final unidades = _totalUnidadesSeleccionadas;
     if (unidades <= 0) return const SizedBox.shrink();
-
-    final cargoUnit = _cargoImportadora / unidades;
-    final extrasUnit = _extrasTotal / unidades;
-
-    double costoUnitCup(double precio) {
-      if (_selectedCurrency == 'USD') {
-        return (precio + cargoUnit + extrasUnit) * _tasaCup;
-      }
-      return precio + cargoUnit + extrasUnit * _tasaCup;
-    }
 
     final filas = <Widget>[];
     for (final p in _selectedProducts) {
@@ -2113,9 +2185,11 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
       final id = raw is int ? raw : int.tryParse('$raw');
       final venta = id == null ? null : _precioVentaCup[id];
       if (venta == null || venta <= 0) continue;
-      final precio = (p['precio_unitario'] as num?)?.toDouble() ?? 0;
-      final costo = costoUnitCup(precio).roundToDouble();
-      final margen = venta.roundToDouble() - costo;
+      final costoMonedaFactura = _costoAterrizadoUnit(p);
+      final costo = _selectedCurrency == 'USD'
+          ? costoMonedaFactura * _tasaCup
+          : costoMonedaFactura;
+      final margen = venta - costo;
       filas.add(
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
@@ -2180,31 +2254,23 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
   }
 
   /// Costo por unidad que tendrá el producto si se confirma la recepción:
-  /// factura + parte de importadora + otros costos de la recepción + costos
-  /// propios del producto.
+  /// factura + ajustes capitalizables de la compra + parte de importadora +
+  /// otros costos de la recepción + costos propios del producto.
   String _buildCostoFinalDisplay(Map<String, dynamic> item) {
     final precio = (item['precio_unitario'] as num?)?.toDouble() ?? 0;
     final cantidad = (item['cantidad'] as num?)?.toDouble() ?? 0;
     if (cantidad <= 0) return '';
-    final unidades = _totalUnidadesSeleccionadas;
-
-    final esCup = _selectedCurrency == 'CUP';
-    final tasa = esCup ? (_tasaCup > 0 ? _tasaCup : 0.0) : 1.0;
-
-    var propiosUsd = 0.0;
-    for (final c in _costosDe(item)) {
-      propiosUsd += _numeroDe('${c['monto_usd']}');
+    if (!_previewCompraLista) {
+      return _errorDetalleCompra != null
+          ? 'Costo final estimado: sin vista previa (no se pudieron leer los costos de la compra)'
+          : 'Calculando el costo final estimado…';
     }
-
-    final prorrateo = unidades > 0
-        ? (_cargoImportadora + _extrasTotal * tasa) / unidades
-        : 0.0;
-    final propios = (propiosUsd * tasa) / cantidad;
-    final finalUnit = precio + prorrateo + propios;
+    final finalUnit = _costoAterrizadoUnit(item);
+    final extra = finalUnit - precio < 0 ? 0.0 : finalUnit - precio;
 
     return 'Costo final estimado: ${finalUnit.toStringAsFixed(2)} '
         '$_selectedCurrency/u (factura ${precio.toStringAsFixed(2)} + '
-        '${(prorrateo + propios).toStringAsFixed(2)})';
+        '${extra.toStringAsFixed(2)})';
   }
 
   Widget _buildCompraSection() {
@@ -2270,9 +2336,69 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                     ? null
                     : (idCompra) => _seleccionarCompra(_compraPorId(idCompra)),
               ),
-            if (compra != null && _requiereTasaFactura) ...[
+            if (compra != null) ...[
               const SizedBox(height: 16),
-              _buildTasaFacturaBlock(),
+              const Divider(),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '#${compra.numeroCompra} · ${compra.proveedor}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Chip(
+                    label: Text(compra.estadoLegible),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+              Text(
+                'Factura: ${compra.numeroFactura ?? '—'} · '
+                'Total mercancía: '
+                '${compra.totalMercancia.toStringAsFixed(2)} '
+                '${compra.monedaTotal} · Aterrizado: '
+                '${compra.costoAterrizado.toStringAsFixed(2)} '
+                '${compra.monedaTotal}',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              if (_errorDetalleCompra != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _errorDetalleCompra!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _cargarDetalleCompra(compra),
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                )
+              else if (_detalleCompra == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Leyendo los costos de la compra…',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              if (_requiereTasaFactura) ...[
+                const SizedBox(height: 16),
+                _buildTasaFacturaBlock(),
+              ],
             ],
           ],
         ),
@@ -2367,6 +2493,18 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     final seleccionada = _cantidadesCompra.containsKey(linea.idLinea);
     final cantidad = _cantidadesCompra[linea.idLinea] ?? linea.pendiente;
     final excede = seleccionada && cantidad > linea.pendiente + 0.0001;
+    // Los ajustes de la compra suben el costo al vincular la recepción. Sin
+    // detalle cargado no se inventa un aterrizado: se pinta solo la factura.
+    final conDetalle =
+        _detalleCompra != null &&
+        _detalleCompra!.compra.id == _compraSeleccionada?.id;
+    final aterrizado = linea.costoUnitario + _ajusteCompraPorUnidad;
+    final textoCosto = conDetalle
+        ? 'costo factura ${linea.costoUnitario.toStringAsFixed(2)} → '
+              'aterrizado ${aterrizado.toStringAsFixed(2)} '
+              '$_selectedCurrency/u'
+        : 'costo factura ${linea.costoUnitario.toStringAsFixed(2)} '
+              '$_selectedCurrency/u';
     // Isotanque heredado de la compra, en solo lectura: aquí no se cambia.
     final etiquetaIsotanque = etiquetaIsotanqueLinea(
       esCombustible: _productosCombustible.contains(linea.idProducto),
@@ -2419,7 +2557,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                       'Comprado ${_formatQuantity(linea.cantidad)} · '
                       'recibido ${_formatQuantity(linea.recibido)} · '
                       'pendiente ${_formatQuantity(linea.pendiente)} · '
-                      'costo ${linea.costoUnitario.toStringAsFixed(2)}',
+                      '$textoCosto',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
@@ -2987,7 +3125,7 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
 
   String _buildPriceDisplay(Map<String, dynamic> item) {
     final precio = (item['precio_unitario'] as num?)?.toDouble() ?? 0.0;
-    return 'Precio: \$${precio.toStringAsFixed(2)} USD';
+    return 'Costo factura: \$${precio.toStringAsFixed(2)} $_selectedCurrency';
   }
 
   Widget _buildBottomSection() {
@@ -2996,9 +3134,6 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     // El número que manda es el del servidor al confirmar (y el de `_v2` al
     // capitalizar); si la factura no es USD, el aterrizado por línea lo
     // calcula el servidor con su tasa.
-    final usd = _selectedCurrency == 'USD';
-    final cargo = _cargoImportadora;
-    final adicionales = _adicionalesSeleccionados;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -3017,21 +3152,11 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
           // Widget de total con conversión de monedas
           ReceptionTotalWidget(
             totalAmount: _totalAmount,
+            landedAmount: _selectedProducts.isEmpty || !_previewCompraLista
+                ? null
+                : _costoAterrizadoTotal,
             invoiceCurrency: _selectedCurrency,
             selectedProducts: _selectedProducts,
-            costosAdicionales: _conCompra
-                ? (usd ? cargo + adicionales : (cargo != 0 ? cargo : null))
-                : null,
-            costosAdicionalesMoneda: usd ? 'USD' : _selectedCurrency,
-            costoAterrizado: (_conCompra && usd)
-                ? _montoRecepcion + cargo + adicionales
-                : null,
-            costoAterrizadoMoneda: 'USD',
-            notaAdicionales: (_conCompra && !usd)
-                ? 'Los adicionales se capturan en USD: el costo aterrizado '
-                      'por línea lo calcula el servidor con la tasa de la '
-                      'factura.'
-                : null,
             onTotalConverted: (convertedAmount, currency) {
               print('Total convertido: $convertedAmount $currency');
             },

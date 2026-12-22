@@ -73,7 +73,9 @@ for (const file of htmlFiles) {
     if (!raw) continue;
     if (/^(https?:|mailto:|tel:|#|data:|javascript:)/i.test(raw)) continue;
 
-    const [clean] = raw.split('#');
+    const [sinHash] = raw.split('#');
+    // La query (p. ej. ?v=2 para romper caché) no forma parte del archivo en disco.
+    const clean = sinHash.split('?')[0];
     if (!clean) continue;
     const target = path.resolve(path.dirname(file), decodeURIComponent(clean));
     if (!fs.existsSync(target)) {
