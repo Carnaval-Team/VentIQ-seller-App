@@ -41,31 +41,35 @@ ALTER TABLE public.app_dat_recepcion_productos DISABLE TRIGGER USER;
 ALTER TABLE public.app_dat_operaciones DISABLE TRIGGER USER;
 
 -- -----------------------------------------------------------------------------
--- 1) Liquidaciones FDI + capital congelado + repartos
+-- 1) Liquidaciones FDI + capital congelado + repartos (hijos primero)
 -- -----------------------------------------------------------------------------
-DELETE FROM public.fdi_dat_inversor_reparto r
- USING public.fdi_dat_liquidacion_detalle d
- WHERE d.id = r.id_detalle
-   AND d.id_liquidacion IN (SELECT id FROM _liq_t44);
+DELETE FROM public.fdi_dat_inversor_reparto
+ WHERE id_tienda = 44
+    OR id_detalle IN (
+       SELECT d.id FROM public.fdi_dat_liquidacion_detalle d
+        WHERE d.id_liquidacion IN (SELECT id FROM _liq_t44));
 
 DELETE FROM public.fdi_dat_inversor_devolucion
- WHERE id_liquidacion IN (SELECT id FROM _liq_t44)
+ WHERE id_tienda = 44
+    OR id_liquidacion IN (SELECT id FROM _liq_t44)
     OR id_compra_linea IN (
            SELECT l.id FROM public.fdi_dat_compra_linea l
             WHERE l.id_compra IN (SELECT id FROM _compras_t44));
 
 DELETE FROM public.fdi_dat_venta_linea
- WHERE id_liquidacion IN (SELECT id FROM _liq_t44)
+ WHERE id_tienda = 44
+    OR id_liquidacion IN (SELECT id FROM _liq_t44)
     OR id_compra_linea IN (
            SELECT l.id FROM public.fdi_dat_compra_linea l
             WHERE l.id_compra IN (SELECT id FROM _compras_t44));
 
 DELETE FROM public.fdi_dat_combustible_venta
- WHERE id_producto IN (SELECT id FROM _prod_t44)
+ WHERE id_tienda = 44
+    OR id_producto IN (SELECT id FROM _prod_t44)
     OR id_liquidacion IN (SELECT id FROM _liq_t44);
 
 DELETE FROM public.fdi_dat_liquidacion_combustible
- WHERE id_liquidacion IN (SELECT id FROM _liq_t44);
+ WHERE id_tienda = 44 OR id_liquidacion IN (SELECT id FROM _liq_t44);
 
 DELETE FROM public.fdi_dat_liquidacion_orden
  WHERE id_liquidacion IN (SELECT id FROM _liq_t44);
@@ -73,32 +77,29 @@ DELETE FROM public.fdi_dat_liquidacion_orden
 DELETE FROM public.fdi_dat_liquidacion_detalle
  WHERE id_liquidacion IN (SELECT id FROM _liq_t44);
 
-DELETE FROM public.fdi_dat_movimiento
- WHERE id_tienda = 44
-   AND (id_liquidacion IN (SELECT id FROM _liq_t44)
-     OR id_compra IN (SELECT id FROM _compras_t44));
-
-DELETE FROM public.fdi_dat_liquidacion
- WHERE id IN (SELECT id FROM _liq_t44) AND id_tienda = 44;
-
 -- -----------------------------------------------------------------------------
--- 2) Compras FDI (hijos antes que padres)
+-- 2) Compras FDI (hijos que referencian fdi_dat_movimiento van ANTES de borrar movimientos)
 -- -----------------------------------------------------------------------------
-DELETE FROM public.app_dat_recepcion_producto_costo
- WHERE id_compra_recepcion IN (
-       SELECT id FROM public.fdi_dat_compra_recepcion
-        WHERE id_compra IN (SELECT id FROM _compras_t44));
-
 DELETE FROM public.fdi_dat_recepcion_costo_fuente
- WHERE id_compra_recepcion IN (
+ WHERE id_tienda = 44
+    OR id_compra_recepcion IN (
        SELECT id FROM public.fdi_dat_compra_recepcion
         WHERE id_compra IN (SELECT id FROM _compras_t44))
     OR id_compra_linea IN (
        SELECT id FROM public.fdi_dat_compra_linea
         WHERE id_compra IN (SELECT id FROM _compras_t44));
 
-DELETE FROM public.fdi_dat_compra_recepcion_linea
+DELETE FROM public.app_dat_recepcion_producto_costo
  WHERE id_compra_recepcion IN (
+       SELECT id FROM public.fdi_dat_compra_recepcion
+        WHERE id_compra IN (SELECT id FROM _compras_t44))
+    OR id_ajuste IN (
+       SELECT id FROM public.fdi_dat_compra_ajuste
+        WHERE id_compra IN (SELECT id FROM _compras_t44));
+
+DELETE FROM public.fdi_dat_compra_recepcion_linea
+ WHERE id_tienda = 44
+    OR id_compra_recepcion IN (
        SELECT id FROM public.fdi_dat_compra_recepcion
         WHERE id_compra IN (SELECT id FROM _compras_t44))
     OR id_compra_linea IN (
@@ -106,25 +107,25 @@ DELETE FROM public.fdi_dat_compra_recepcion_linea
         WHERE id_compra IN (SELECT id FROM _compras_t44));
 
 DELETE FROM public.fdi_dat_compra_recepcion
- WHERE id_compra IN (SELECT id FROM _compras_t44);
+ WHERE id_tienda = 44 OR id_compra IN (SELECT id FROM _compras_t44);
 
 DELETE FROM public.fdi_dat_compra_reserva
- WHERE id_compra IN (SELECT id FROM _compras_t44);
+ WHERE id_tienda = 44 OR id_compra IN (SELECT id FROM _compras_t44);
 
 DELETE FROM public.fdi_dat_compra_pago
- WHERE id_compra IN (SELECT id FROM _compras_t44);
+ WHERE id_tienda = 44 OR id_compra IN (SELECT id FROM _compras_t44);
 
 DELETE FROM public.fdi_dat_compra_aporte
- WHERE id_compra IN (SELECT id FROM _compras_t44);
+ WHERE id_tienda = 44 OR id_compra IN (SELECT id FROM _compras_t44);
 
 DELETE FROM public.fdi_dat_compra_ajuste
- WHERE id_compra IN (SELECT id FROM _compras_t44);
+ WHERE id_tienda = 44 OR id_compra IN (SELECT id FROM _compras_t44);
 
 DELETE FROM public.fdi_dat_proveedor_credito
- WHERE id_compra IN (SELECT id FROM _compras_t44);
+ WHERE id_tienda = 44 OR id_compra IN (SELECT id FROM _compras_t44);
 
 DELETE FROM public.fdi_hist_estado_compra
- WHERE id_compra IN (SELECT id FROM _compras_t44);
+ WHERE id_tienda = 44 OR id_compra IN (SELECT id FROM _compras_t44);
 
 DELETE FROM public.imp_dat_factura
  WHERE id_compra IN (SELECT id FROM _compras_t44);
@@ -133,14 +134,40 @@ DELETE FROM public.prv_dat_factura
  WHERE id_compra IN (SELECT id FROM _compras_t44);
 
 DELETE FROM public.fdi_dat_compra_linea
- WHERE id_compra IN (SELECT id FROM _compras_t44);
+ WHERE id_tienda = 44 OR id_compra IN (SELECT id FROM _compras_t44);
+
+-- Ahora sí: todos los movimientos, transferencias, inversiones y conciliaciones del fondo
+DELETE FROM public.fdi_dat_movimiento
+ WHERE id_tienda = 44;
+
+DELETE FROM public.fdi_dat_transferencia
+ WHERE id_tienda = 44;
+
+DELETE FROM public.fdi_dat_inversion_fuente
+ WHERE id_inversion IN (SELECT id FROM public.fdi_dat_inversion WHERE id_tienda = 44);
+
+DELETE FROM public.fdi_dat_inversion_recepcion
+ WHERE id_inversion IN (SELECT id FROM public.fdi_dat_inversion WHERE id_tienda = 44)
+    OR id_operacion IN (SELECT id FROM _ops_t44);
+
+DELETE FROM public.fdi_hist_estado_inversion
+ WHERE id_inversion IN (SELECT id FROM public.fdi_dat_inversion WHERE id_tienda = 44);
+
+DELETE FROM public.fdi_dat_inversion
+ WHERE id_tienda = 44;
+
+DELETE FROM public.fdi_dat_conciliacion_ejecucion
+ WHERE id_tienda = 44;
+
+DELETE FROM public.fdi_dat_liquidacion
+ WHERE id_tienda = 44;
 
 DELETE FROM public.fdi_dat_compra
- WHERE id IN (SELECT id FROM _compras_t44) AND id_tienda = 44;
+ WHERE id_tienda = 44;
 
 -- Sub-libro combustible del producto de la tienda
 DELETE FROM public.fdi_dat_combustible_movimiento
- WHERE id_producto IN (SELECT id FROM _prod_t44);
+ WHERE id_tienda = 44 OR id_producto IN (SELECT id FROM _prod_t44);
 
 -- -----------------------------------------------------------------------------
 -- 3) Ventas / recepciones / operaciones de inventario
@@ -300,21 +327,27 @@ ALTER TABLE public.app_dat_operaciones ENABLE TRIGGER USER;
 -- Verificación
 DO $check$
 DECLARE
-    v_ops int;
+    v_ops  int;
     v_comp int;
-    v_liq int;
-    v_inv int;
+    v_liq  int;
+    v_mov  int;
+    v_trf  int;
+    v_invf int;
+    v_inv  int;
 BEGIN
-    SELECT count(*) INTO v_ops FROM public.app_dat_operaciones WHERE id_tienda = 44;
-    SELECT count(*) INTO v_comp FROM public.fdi_dat_compra WHERE id_tienda = 44;
-    SELECT count(*) INTO v_liq FROM public.fdi_dat_liquidacion WHERE id_tienda = 44;
+    SELECT count(*) INTO v_ops  FROM public.app_dat_operaciones WHERE id_tienda = 44;
+    SELECT count(*) INTO v_comp FROM public.fdi_dat_compra      WHERE id_tienda = 44;
+    SELECT count(*) INTO v_liq  FROM public.fdi_dat_liquidacion WHERE id_tienda = 44;
+    SELECT count(*) INTO v_mov  FROM public.fdi_dat_movimiento  WHERE id_tienda = 44;
+    SELECT count(*) INTO v_trf  FROM public.fdi_dat_transferencia WHERE id_tienda = 44;
+    SELECT count(*) INTO v_invf FROM public.fdi_dat_inversion   WHERE id_tienda = 44;
     SELECT count(*) INTO v_inv
       FROM public.app_dat_inventario_productos
      WHERE id_producto IN (SELECT id FROM public.app_dat_producto WHERE id_tienda = 44);
-    IF v_ops > 0 OR v_comp > 0 OR v_liq > 0 OR v_inv > 0 THEN
+    IF v_ops > 0 OR v_comp > 0 OR v_liq > 0 OR v_mov > 0 OR v_trf > 0 OR v_invf > 0 OR v_inv > 0 THEN
         RAISE EXCEPTION
-            'Limpieza incompleta: ops=%, compras=%, liqs=%, inv=%',
-            v_ops, v_comp, v_liq, v_inv;
+            'Limpieza incompleta: ops=%, compras=%, liqs=%, movs=%, trf=%, inv_fdi=%, inv=%',
+            v_ops, v_comp, v_liq, v_mov, v_trf, v_invf, v_inv;
     END IF;
 END;
 $check$;

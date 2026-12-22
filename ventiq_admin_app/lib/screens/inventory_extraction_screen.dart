@@ -942,182 +942,94 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
                 color: AppColors.warning.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.warning.withOpacity(0.3)),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.warning.withOpacity(0.45)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Productos Seleccionados: ${_selectedProducts.length}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.warning.withOpacity(0.7),
-                          fontSize: 14,
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: _showAllSelectedProducts,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.inventory_2_outlined,
+                                  color: AppColors.warning,
+                                  size: 24,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${_selectedProducts.length} '
+                                        '${_selectedProducts.length == 1 ? 'producto' : 'productos'} a extraer',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary,
+                                          fontSize: 18,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      const Text(
+                                        'Toca para ver cantidades y detalles',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right,
+                                  color: AppColors.textSecondary,
+                                  size: 24,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                      if (_selectedProducts.isNotEmpty)
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _selectedProducts.clear();
-                            });
-                          },
-                          icon: Icon(
-                            Icons.clear_all,
-                            size: 16,
-                            color: AppColors.warning.withOpacity(0.6),
-                          ),
-                          label: Text(
-                            'Limpiar',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.warning.withOpacity(0.6),
-                            ),
-                          ),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _selectedProducts.clear();
+                          });
+                        },
+                        icon: const Icon(
+                          Icons.clear_all,
+                          size: 18,
+                          color: AppColors.error,
+                        ),
+                        label: const Text(
+                          'Limpiar',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.error,
                           ),
                         ),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  // Lista expandible de productos
-                  ...(_selectedProducts.length <= 3
-                          ? _selectedProducts
-                          : _selectedProducts.take(2).toList())
-                      .asMap()
-                      .entries
-                      .map((entry) {
-                        final index = entry.key;
-                        final product = entry.value;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 4),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.background,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: AppColors.warning.withOpacity(0.1),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      product['denominacion'] ??
-                                          product['nombre_producto'] ??
-                                          'Sin nombre',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: AppColors.warning.withOpacity(
-                                          0.7,
-                                        ),
-                                      ),
-                                    ),
-                                    if (_presentationLabel(product) != null)
-                                      Text(
-                                        'Presentación: ${_presentationLabel(product)}',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: AppColors.warning.withOpacity(
-                                            0.5,
-                                          ),
-                                        ),
-                                      ),
-                                    if (product['zona_nombre'] != null)
-                                      Text(
-                                        'Zona: ${product['zona_nombre']}',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: AppColors.warning.withOpacity(
-                                            0.5,
-                                          ),
-                                        ),
-                                      ),
-                                    Text(
-                                      'Cant: ${product['cantidad']}'
-                                      '${_presentationLabel(product) != null ? ' ${_presentationLabel(product)}' : ''}',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: AppColors.warning.withOpacity(
-                                          0.5,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                onPressed: () =>
-                                    _removeProductFromExtraction(index),
-                                icon: Icon(
-                                  Icons.remove_circle,
-                                  color: AppColors.warning.withOpacity(0.4),
-                                  size: 18,
-                                ),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 24,
-                                  minHeight: 24,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                  if (_selectedProducts.length > 3) ...[
-                    const SizedBox(height: 4),
-                    GestureDetector(
-                      onTap: () {
-                        _showAllSelectedProducts();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.warning.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.expand_more,
-                              size: 16,
-                              color: AppColors.warning.withOpacity(0.6),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Ver ${_selectedProducts.length - 2} productos más',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.warning.withOpacity(0.6),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
                   ConversionInfoWidget(
                     conversions: _selectedProducts,
                     showDetails: true,
@@ -1161,125 +1073,110 @@ class _InventoryExtractionScreenState extends State<InventoryExtractionScreen> {
   void _showAllSelectedProducts() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          'Productos Seleccionados (${_selectedProducts.length})',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: AppColors.warning.withOpacity(0.7),
-          ),
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: _selectedProducts.length,
-            itemBuilder: (context, index) {
-              final product = _selectedProducts[index];
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.warning.withOpacity(0.3)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            product['denominacion'] ??
-                                product['nombre_producto'] ??
-                                'Producto sin nombre',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                          ),
-                          if (_presentationLabel(product) != null) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              'Presentación: ${_presentationLabel(product)}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.warning.withOpacity(0.7),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Text(
-                                'Cantidad: ${product['cantidad']}'
-                                '${_presentationLabel(product) != null ? ' ${_presentationLabel(product)}' : ''}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.warning.withOpacity(0.6),
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              Text(
-                                ' • ',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: AppColors.warning.withOpacity(0.6),
-                                ),
-                              ),
-                              Text(
-                                '${product['zona_nombre'] ?? 'N/A'}',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: AppColors.warning.withOpacity(0.6),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () {
-                        _removeProductFromExtraction(index);
-                        Navigator.pop(context);
-                        if (_selectedProducts.length <= 3) {
-                          // If we're back to 3 or fewer products, close the dialog
-                          return;
-                        }
-                        // Refresh the dialog if there are still more than 3 products
-                        _showAllSelectedProducts();
-                      },
-                      icon: Icon(
-                        Icons.remove_circle,
-                        color: AppColors.warning.withOpacity(0.4),
-                        size: 18,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 24,
-                        minHeight: 24,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'Cerrar',
-              style: TextStyle(color: AppColors.warning.withOpacity(0.6)),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(
+            'Productos a extraer (${_selectedProducts.length})',
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
             ),
           ),
-        ],
+          content: SizedBox(
+            width: 520,
+            child: _selectedProducts.isEmpty
+                ? const Text(
+                    'No hay productos seleccionados.',
+                    style: TextStyle(fontSize: 15),
+                  )
+                : ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: _selectedProducts.length,
+                    itemBuilder: (context, index) {
+                      final product = _selectedProducts[index];
+                      final pres = _presentationLabel(product);
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppColors.warning.withOpacity(0.4),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    product['denominacion'] ??
+                                        product['nombre_producto'] ??
+                                        'Producto sin nombre',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 16,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Cantidad: ${product['cantidad']}'
+                                    '${pres != null ? ' $pres' : ''}',
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.warning,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${pres != null ? 'Presentación: $pres · ' : ''}'
+                                    'Zona: ${product['zona_nombre'] ?? 'N/A'}',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () {
+                                _removeProductFromExtraction(index);
+                                if (_selectedProducts.isEmpty) {
+                                  Navigator.pop(dialogContext);
+                                } else {
+                                  setDialogState(() {});
+                                }
+                              },
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                color: AppColors.error,
+                                size: 22,
+                              ),
+                              tooltip: 'Quitar',
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text(
+                'Cerrar',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1643,8 +1540,14 @@ class _ProductQuantityDialogState extends State<_ProductQuantityDialog> {
         return;
       }
 
-      final accepted = await _confirmPhysicalPlan(plan);
-      if (!accepted || !mounted) return;
+      final sinCambioFisico =
+          plan.conversiones.isEmpty &&
+          plan.lineasFisicas.length == 1 &&
+          (plan.lineasFisicas.first.cantidad - quantity).abs() < 0.0001;
+      if (!sinCambioFisico) {
+        final accepted = await _confirmPhysicalPlan(plan);
+        if (!accepted || !mounted) return;
+      }
 
       final inventoryRow = _inventoryRowFor(selectedIdentity, idPresentacion);
       final baseProductData = {
@@ -2216,9 +2119,13 @@ class _ProductQuantityDialogState extends State<_ProductQuantityDialog> {
   }) {
     final name = presentation['denominacion']?.toString() ?? 'Presentación';
     final physical = _formatQuantity(_asDouble(presentation['cantidad_final']));
-    final available = _formatQuantity(
-      _asDouble(presentation['stock_disponible']),
-    );
+    final availableVal = _asDouble(presentation['stock_disponible']);
+    final available = _formatQuantity(availableVal);
+    final availableColor = availableVal <= 0
+        ? AppColors.error
+        : selected
+        ? AppColors.primary
+        : AppColors.black87;
     final equivalence = presentation['es_base'] == true
         ? 'base'
         : presentation['factor_rel'] == null
@@ -2236,27 +2143,28 @@ class _ProductQuantityDialogState extends State<_ProductQuantityDialog> {
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 8),
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 10 : 12,
-          vertical: compact ? 8 : 10,
+          horizontal: compact ? 12 : 14,
+          vertical: compact ? 10 : 12,
         ),
         decoration: BoxDecoration(
           color: selected ? AppColors.primary.withOpacity(0.08) : Colors.white,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: selected ? AppColors.primary : AppColors.border,
+            width: selected ? 1.5 : 1,
           ),
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Icon(
               presentation['es_base'] == true
                   ? Icons.home_outlined
                   : Icons.inventory_2_outlined,
-              size: 18,
+              size: 20,
               color: selected ? AppColors.primary : AppColors.grey.shade600,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2264,7 +2172,7 @@ class _ProductQuantityDialogState extends State<_ProductQuantityDialog> {
                   Text(
                     name,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 15,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                       color: selected ? AppColors.primary : AppColors.black87,
                     ),
@@ -2273,15 +2181,40 @@ class _ProductQuantityDialogState extends State<_ProductQuantityDialog> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '$equivalence · físico $physical · disp. $available',
+                    '$equivalence · físico $physical',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       color: AppColors.grey.shade700,
                     ),
                     softWrap: true,
                   ),
                 ],
               ),
+            ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Disponible',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.grey.shade600,
+                  ),
+                ),
+                Text(
+                  available,
+                  style: TextStyle(
+                    fontSize: compact ? 22 : 26,
+                    fontWeight: FontWeight.w800,
+                    color: availableColor,
+                    height: 1.1,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
             ),
           ],
         ),

@@ -247,10 +247,22 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     );
   }
 
+  /// Capital que el servidor devolverá en [moneda]. Con capital por inversor,
+  /// la ganancia es lo vendido menos este capital: el costo del reporte usa el
+  /// precio promedio y no coincide con el costo de las compras.
+  double _capitalEnMoneda(String moneda) => _capital
+      .where((f) => (f['moneda'] ?? 'CUP').toString() == moneda)
+      .fold<double>(0, (s, f) => s + ((f['monto'] as num?)?.toDouble() ?? 0));
+
   void _inicializarRepartos() {
     for (final t in _totalesUi) {
-      final rawInv = t.utilidadCompleta ? t.inversion : 0.0;
-      final rawGan = t.utilidadCompleta ? t.ganancia : 0.0;
+      var rawInv = t.utilidadCompleta ? t.inversion : 0.0;
+      var rawGan = t.utilidadCompleta ? t.ganancia : 0.0;
+      if (_capital.isNotEmpty) {
+        rawInv = _capitalEnMoneda(t.moneda);
+        final vendido = _vendidoMedios(t.moneda);
+        rawGan = vendido > rawInv ? vendido - rawInv : 0.0;
+      }
       final capped = _caparAVendido(
         t.moneda,
         inversion: rawInv,
@@ -461,6 +473,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
           _destinoGanancia.putIfAbsent(id, () => 'efectivo');
         }
         _prefijarCuentas();
+        _inicializarRepartos();
         // Los repartos se aplicaron antes de conocer el capital: sin esto
         // monto_inversion sigue lleno y choca con la ganancia en el servidor.
         _aplicarRepartosAMedios();
@@ -637,6 +650,17 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
     final total = pesos.values.fold<double>(0, (s, v) => s + v);
     if (total > 0) return _pct(pesos[idInversor] ?? 0, total);
     return '0%';
+  }
+
+  /// Parte del tramo dentro de la inversión de su moneda. No coincide con el %
+  /// de aporte cuando un inversor financió solo él un costo (p. ej. recepción).
+  String _pctTramo(_TramoInversion tramo) {
+    final total = _tramosInversion()
+        .where((t) => t.moneda == tramo.moneda)
+        .fold<double>(0, (s, t) => s + t.monto);
+    return total > 0
+        ? _pct(tramo.monto, total)
+        : _pctParticipacion(tramo.idInversor);
   }
 
   /// Si el período no trae capital FIFO, el monto de inversión de cada moneda
@@ -1097,44 +1121,54 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
         continue;
       }
       final montos = _montosFondoIniciales(ids, total);
+      final pcts = _porcentajesFondoIniciales(ids);
       for (var i = 0; i < ids.length; i++) {
         final parte = _fondoPartes.putIfAbsent(
           '${ids[i]}|$moneda',
           _ParteFondo.new,
         );
-        parte.montoCtrl.text = montos[i].toStringAsFixed(2);
-        parte.pctCtrl.text = (montos[i] / total * 100).toStringAsFixed(2);
+        parte.montoCtrl.text = montos[i].toStringAsFixed(0);
+        parte.pctCtrl.text = pcts[i].toStringAsFixed(2);
       }
       _fondoTotal[moneda] = total;
     }
   }
 
+  List<double> _porcentajesFondoIniciales(List<int> ids) {
+    final pesos = <double>[
+      for (final id in ids)
+        (_inversores.firstWhere((i) => (i['id'] as num).toInt() == id)[
+                'porcentaje']
+            as num).toDouble(),
+    ];
+    final sumaPct = pesos.fold<double>(0, (s, p) => s + p);
+    final usarConfig =
+        !_repartirIgual && (sumaPct - 100).abs() < 0.05 && sumaPct > 0;
+    if (usarConfig) return pesos;
+    final igual = 100.0 / ids.length;
+    return [
+      for (var i = 0; i < ids.length; i++)
+        i == ids.length - 1
+            ? double.parse((100.0 - igual * (ids.length - 1)).toStringAsFixed(2))
+            : double.parse(igual.toStringAsFixed(2)),
+    ];
+  }
+
   List<double> _montosFondoIniciales(List<int> ids, double total) {
-    final pesos = <double>[];
-    var sumaPct = 0.0;
-    for (final id in ids) {
-      final inv = _inversores.firstWhere(
-        (i) => (i['id'] as num).toInt() == id,
-      );
-      final pct = (inv['porcentaje'] as num).toDouble();
-      pesos.add(pct);
-      sumaPct += pct;
-    }
-    final usarConfig = (sumaPct - 100).abs() < 0.05 && sumaPct > 0;
-    final out = <double>[];
-    var resto = total;
-    for (var i = 0; i < ids.length; i++) {
-      if (i == ids.length - 1) {
-        out.add(double.parse(resto.clamp(0, total).toStringAsFixed(2)));
-        break;
-      }
-      final peso = usarConfig ? pesos[i] / 100 : 1 / ids.length;
-      final crudo = double.parse((total * peso).toStringAsFixed(2));
-      final parte = double.parse(crudo.clamp(0, resto).toStringAsFixed(2));
-      out.add(parte);
-      resto = double.parse((resto - parte).toStringAsFixed(2));
-    }
-    return out;
+    final pesos = <double>[
+      for (final id in ids)
+        (_inversores.firstWhere((i) => (i['id'] as num).toInt() == id)[
+                'porcentaje']
+            as num).toDouble(),
+    ];
+    final sumaPct = pesos.fold<double>(0, (s, p) => s + p);
+    final usarConfig =
+        !_repartirIgual && (sumaPct - 100).abs() < 0.05 && sumaPct > 0;
+    return repartirGanancia(
+      total,
+      usarConfig ? pesos : List<double>.filled(ids.length, 100 / ids.length),
+      repartirIgual: !usarConfig,
+    );
   }
 
   String? _errorFondo() {
@@ -1170,8 +1204,11 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       if ((sumPct - 100).abs() > 0.05) {
         return 'Los porcentajes de ${entry.key} deben sumar 100.';
       }
-      if ((sumMonto - total).abs() > 0.02) {
-        return 'Los montos de ${entry.key} deben sumar ${_fmtEspacio(total)} ${entry.key}.';
+      if (sumMonto > total + 0.02) {
+        return 'Los montos de ${entry.key} no pueden superar ${_fmtEspacio(total)} ${entry.key}.';
+      }
+      if (total - sumMonto > _inversores.length + 0.02) {
+        return 'Los montos de ${entry.key} deben acercarse a ${_fmtEspacio(total)} ${entry.key}.';
       }
     }
     return null;
@@ -2172,7 +2209,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      '${_pctParticipacion(t.idInversor)} · '
+                      '${_pctTramo(t)} · '
                       '${_fmtEspacio(t.monto)} ${t.moneda}'
                       '${_extraerMarcados.contains('${t.idInversor}|${t.moneda}') ? ' · extrae ${_fmtEspacio(_montoExtraer(t))}' : ''}',
                       style: theme.textTheme.bodyMedium?.copyWith(
@@ -2211,7 +2248,7 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
             const SizedBox(height: 8),
             for (final tramo in tramos)
               _importe(
-                '${tramo.nombre} · ${_pctParticipacion(tramo.idInversor)}',
+                '${tramo.nombre} · ${_pctTramo(tramo)}',
                 '${_fmtEspacio(tramo.monto)} ${tramo.moneda}',
                 destacado: true,
                 color: AppColors.textPrimary,
@@ -2427,19 +2464,20 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             for (final tramo in todosTramos)
-              if (tramo.idInversor == id) ...[
+              if (tramo.idInversor == id && _alFondo(tramo) > 0.009) ...[
                 const SizedBox(height: 4),
                 Builder(
                   builder: (_) {
-                    final totMoneda = todosTramos
-                        .where((t) => t.moneda == tramo.moneda)
-                        .fold<double>(0, (s, t) => s + t.monto);
-                    final pct = totMoneda > 0
-                        ? _pct(tramo.monto, totMoneda)
-                        : _pctParticipacion(tramo.idInversor);
+                    final alFondoTramo = _alFondo(tramo);
+                    final extraerTramo = _montoExtraer(tramo);
+                    final pct = _pctTramo(tramo);
+                    final detalle = extraerTramo > 0.009
+                        ? 'A cuenta: ${_fmtEspacio(alFondoTramo)} ${tramo.moneda} '
+                              '(extrae ${_fmtEspacio(extraerTramo)})'
+                        : '$pct de la inversión · '
+                              '${_fmtEspacio(alFondoTramo)} ${tramo.moneda}';
                     return Text(
-                      '$pct de la inversión · '
-                      '${_fmtEspacio(tramo.monto)} ${tramo.moneda}',
+                      detalle,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: AppColors.textSecondary,
@@ -2659,13 +2697,20 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
       sumMonto += monto;
     }
     final pctOk = completo && (sumPct - 100).abs() <= 0.05;
+    final remanente = double.parse((total - sumMonto).toStringAsFixed(2));
     final montoOk =
-        completo && (sumMonto - total).abs() <= 0.02 && total > 0.009;
+        completo &&
+        sumMonto <= total + 0.02 &&
+        remanente <= _inversores.length + 0.02 &&
+        total > 0.009;
     final ok = pctOk && montoOk;
     final theme = Theme.of(context);
+    final remTxt = remanente > 0.009
+        ? ' · Remanente: ${_fmtEspacio(remanente)} $moneda'
+        : '';
     return Text(
       'Porcentajes: ${sumPct.toStringAsFixed(2)}% · '
-      'Montos: ${_fmtEspacio(sumMonto)} $moneda'
+      'Montos: ${_fmtEspacio(sumMonto)} $moneda$remTxt'
       '${ok ? ' ✓' : ''}',
       style: theme.textTheme.bodySmall?.copyWith(
         color: ok ? AppColors.success : theme.colorScheme.error,
@@ -2709,7 +2754,11 @@ class _FdiLiquidacionScreenState extends State<FdiLiquidacionScreen> {
           value: _repartirIgual,
           onChanged: _confirming || _inversores.isEmpty
               ? null
-              : (v) => setState(() => _repartirIgual = v == true),
+              : (v) => setState(() {
+                    _repartirIgual = v == true;
+                    _fondoTotal.clear();
+                    _prepararFondo();
+                  }),
         ),
         if (!_participacionValida)
           Text(

@@ -336,6 +336,8 @@ class HomeProducto {
     this.descripcion,
     this.imagen,
     this.precio = 0,
+    this.origenPrecio = 'general',
+    this.precioGeneralCup,
     this.stock = 0,
     this.tieneStock = false,
     this.esElaborado = false,
@@ -352,6 +354,8 @@ class HomeProducto {
   final String? descripcion;
   final String? imagen;
   final double precio;
+  final String origenPrecio;
+  final double? precioGeneralCup;
   final double stock;
   final bool tieneStock;
   final bool esElaborado;
@@ -362,6 +366,8 @@ class HomeProducto {
   final String? subcategoriaNombre;
 
   bool get tieneImagen => imagen != null && imagen!.trim().isNotEmpty;
+
+  bool get esPrecioLista => origenPrecio == 'lista';
 
   /// Un producto de servicio no necesita stock para poder venderse.
   bool get disponible => esServicio || esElaborado || tieneStock;
@@ -376,6 +382,8 @@ class HomeProducto {
     descripcion: p.descripcion,
     imagen: p.foto,
     precio: p.precio,
+    origenPrecio: p.origenPrecio ?? 'general',
+    precioGeneralCup: p.precioGeneralCup,
     stock: p.cantidadReal.toDouble(),
     tieneStock: p.cantidadReal > 0,
     esElaborado: p.esElaborado,
@@ -392,6 +400,9 @@ class HomeProducto {
     // `precio_venta` sigue siendo el general y queda como referencia de la
     // ficha; antes el drawer y el Home pintaban siempre el general.
     final cupLista = _decimal(json['precio_lista_cup'] ?? json['precio_cup']);
+    final precioGeneral = _decimal(
+      json['precio_general_cup'] ?? json['precio_venta'],
+    );
     final usaLista =
         json['origen_precio']?.toString() == 'lista' && cupLista > 0;
 
@@ -402,7 +413,9 @@ class HomeProducto {
       sku: _texto(json['sku']),
       descripcion: _texto(json['descripcion']),
       imagen: _texto(json['imagen']),
-      precio: usaLista ? cupLista : _decimal(json['precio_venta']),
+      precio: usaLista ? cupLista : precioGeneral,
+      origenPrecio: usaLista ? 'lista' : 'general',
+      precioGeneralCup: usaLista && precioGeneral > 0 ? precioGeneral : null,
       stock: _decimal(json['stock_disponible']),
       tieneStock: json['tiene_stock'] == true,
       esElaborado: meta['es_elaborado'] == true,
@@ -421,6 +434,8 @@ class HomeProducto {
     'descripcion': descripcion,
     'imagen': imagen,
     'precio': precio,
+    'origen_precio': origenPrecio,
+    if (precioGeneralCup != null) 'precio_general_cup': precioGeneralCup,
     'stock': stock,
     'tiene_stock': tieneStock,
     'es_elaborado': esElaborado,
@@ -434,7 +449,13 @@ class HomeProducto {
   /// Copia con el stock ajustado. La usa el Home para enseñar la
   /// **disponibilidad elaborable** de un plato (materia prima) en vez del stock
   /// propio del SKU.
-  HomeProducto copyWith({double? stock, bool? tieneStock, double? precio}) {
+  HomeProducto copyWith({
+    double? stock,
+    bool? tieneStock,
+    double? precio,
+    String? origenPrecio,
+    double? precioGeneralCup,
+  }) {
     return HomeProducto(
       id: id,
       nombre: nombre,
@@ -442,6 +463,8 @@ class HomeProducto {
       descripcion: descripcion,
       imagen: imagen,
       precio: precio ?? this.precio,
+      origenPrecio: origenPrecio ?? this.origenPrecio,
+      precioGeneralCup: precioGeneralCup ?? this.precioGeneralCup,
       stock: stock ?? this.stock,
       tieneStock: tieneStock ?? this.tieneStock,
       esElaborado: esElaborado,

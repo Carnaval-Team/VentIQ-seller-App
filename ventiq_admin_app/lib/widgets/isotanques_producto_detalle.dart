@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_colors.dart';
 import '../models/combustible.dart';
+import 'combustible/combustible_detalle_sheet.dart';
 import '../models/estudio_inversion.dart';
 import '../screens/estudio_inversion_producto_dialog.dart';
 import '../services/combustible_service.dart';
@@ -475,6 +476,14 @@ class _IsotanquesProductoDetalleState extends State<IsotanquesProductoDetalle> {
               const [])
           : const [],
       alAbrir: () => _abrirEstudio(isotanque),
+      alAbrirFlujo: (_idTienda != null && _producto != null)
+          ? () => showCombustibleDetalleSheet(
+              context: context,
+              idTienda: _idTienda!,
+              producto: _producto!,
+              isotanque: isotanque,
+            )
+          : null,
     );
   }
 }
@@ -487,6 +496,7 @@ class _Tanque extends StatelessWidget {
   final bool cargandoEstudio;
   final List<Map<String, dynamic>> inversores;
   final VoidCallback alAbrir;
+  final VoidCallback? alAbrirFlujo;
 
   const _Tanque({
     required this.isotanque,
@@ -496,6 +506,7 @@ class _Tanque extends StatelessWidget {
     required this.cargandoEstudio,
     required this.inversores,
     required this.alAbrir,
+    this.alAbrirFlujo,
   });
 
   @override
@@ -594,6 +605,20 @@ class _Tanque extends StatelessWidget {
                         clavePct: 'pct_linea',
                       ),
                     ],
+                  ),
+                ),
+              ),
+            ],
+            if (alAbrirFlujo != null) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: alAbrirFlujo,
+                  icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                  label: const Text('Flujo de operaciones'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
                   ),
                 ),
               ),

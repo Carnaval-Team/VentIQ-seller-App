@@ -1777,11 +1777,15 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     );
   }
 
+  static const bool _mostrarEstudioInversion = false;
+
   /// Estudio de inversión de la línea (solo Dueño, lo valida el widget).
   /// Con isotanque se acota a ese tanque; sin él, es el estudio del producto
   /// en la tienda. Solo se muestra una vez recepcionada la compra.
   Widget _estudioInversionLinea(CompraDetalle detalle, CompraLinea l) {
-    if (!detalle.tieneRecepciones) return const SizedBox.shrink();
+    if (!_mostrarEstudioInversion || !detalle.tieneRecepciones) {
+      return const SizedBox.shrink();
+    }
     final nombre = (l.producto ?? '').trim().isEmpty
         ? 'Producto #${l.idProducto}'
         : l.producto!;

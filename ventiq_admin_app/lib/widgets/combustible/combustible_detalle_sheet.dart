@@ -11,6 +11,7 @@ import '../../config/app_colors.dart';
 import '../../models/combustible.dart';
 import '../../screens/compras/compras_widgets.dart';
 import '../../services/combustible_service.dart';
+import '../../services/export_service.dart';
 import '../../utils/combustible_acciones.dart';
 import '../../utils/formato_combustible.dart';
 
@@ -177,6 +178,35 @@ class _CombustibleDetalleContenidoState
     );
   }
 
+  Future<void> _exportar() async {
+    final movs = _movimientos;
+    final iso = widget.isotanque;
+    await ExportService().exportIsotanqueFlujoExcel(
+      context: context,
+      isotanque: iso.isotanque,
+      producto: widget.producto.producto,
+      sku: widget.producto.sku,
+      unidad: _unidad,
+      existenciaTeorica: iso.existenciaTeorica,
+      recibidoTotal: iso.recibidoTotal,
+      vendidoTotal: iso.vendidoTotal,
+      mermadoTotal: iso.mermadoTotal,
+      inicialTotal: iso.inicialTotal,
+      movimientos: [
+        for (final m in movs)
+          {
+            'fecha': m.fecha == null ? '—' : formatearFechaHora(m.fecha!),
+            'tipo': etiquetaTipoMovimiento(m.tipo),
+            'cantidad': m.cantidad,
+            'operacion': m.idOperacion == null ? '—' : '#${m.idOperacion}',
+            'estado': m.cancelada ? 'Cancelada' : 'Activa',
+            'autor': m.autor,
+            'nota': m.nota,
+          },
+      ],
+    );
+  }
+
   Widget _cabecera() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
@@ -210,6 +240,12 @@ class _CombustibleDetalleContenidoState
               ],
             ),
           ),
+          if (!_cargando && _error == null)
+            TextButton.icon(
+              onPressed: _exportar,
+              icon: const Icon(Icons.download_outlined, size: 18),
+              label: const Text('Exportar'),
+            ),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
             tooltip: 'Cerrar',

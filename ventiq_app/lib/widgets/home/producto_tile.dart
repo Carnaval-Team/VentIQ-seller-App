@@ -170,6 +170,48 @@ class ProductoTile extends StatelessWidget {
                         color: VentiqHomeTheme.primary,
                       ),
                     ),
+                    if (producto.esPrecioLista &&
+                        producto.precioGeneralCup != null &&
+                        producto.precioGeneralCup! > 0) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: VentiqHomeTheme.primary.withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'Lista',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: VentiqHomeTheme.primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            MonedaVentaService.formatearPrecio(
+                              producto.precioGeneralCup!,
+                              conSimbolo: true,
+                            ),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: VentiqHomeTheme.textSecondary,
+                              decoration: TextDecoration.lineThrough,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (onAgregar != null) ...<Widget>[
                       const SizedBox(height: 4),
                       _BotonAgregar(onTap: onAgregar!),

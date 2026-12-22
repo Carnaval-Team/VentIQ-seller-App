@@ -1973,44 +1973,78 @@ class _DialogoAporteState extends State<_DialogoAporte> {
 
   /// Vista previa del equivalente y del restante. El servidor manda.
   Widget _vistaPrevia(double? equivalente) {
+    final colorRestante = _restante < -0.001
+        ? AppColors.error
+        : _restante <= 0.001
+        ? AppColors.success
+        : AppColors.warning;
+
+    Widget bloque(String etiqueta, String valor, Color color) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            etiqueta,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            valor,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      );
+    }
+
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.background,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            'Equivalente: '
-            '${equivalente == null ? '—' : formatearImporte(equivalente)} '
-            '${widget.monedaCompra}',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
+          Wrap(
+            spacing: 24,
+            runSpacing: 12,
+            children: [
+              bloque(
+                'Aportando ahora',
+                '${equivalente == null ? '—' : formatearImporte(equivalente)} '
+                    '${widget.monedaCompra}',
+                AppColors.primary,
+              ),
+              bloque(
+                'Va quedando',
+                '${formatearImporte(_restante)} ${widget.monedaCompra}',
+                colorRestante,
+              ),
+            ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            'Restante tras el aporte: '
-            '${formatearImporte(_restante)} ${widget.monedaCompra}',
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary,
-            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Divider(height: 1),
           ),
-          const SizedBox(height: 2),
           Text(
             'Faltan ${formatearImporteMoneda(widget.faltante, widget.monedaCompra)} '
             'para cubrir la compra. El servidor valida el importe final.',
             style: const TextStyle(
-              fontSize: 11,
-              height: 1.3,
-              color: AppColors.textLight,
+              fontSize: 13,
+              height: 1.35,
+              color: AppColors.textSecondary,
             ),
           ),
         ],

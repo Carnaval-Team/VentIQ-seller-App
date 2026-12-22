@@ -89,6 +89,7 @@ class _SalesScreenState extends State<SalesScreen>
   bool _isLoadingMetrics = false;
   List<ProductAnalysis> _productAnalysis = [];
   bool _isLoadingAnalysis = false;
+  bool _analisisFiltrosExpandidos = false;
   late final SalesAnalystController _analystController;
   final SubscriptionService _subscriptionService = SubscriptionService();
   final TextEditingController _analystQuestionController =
@@ -4830,14 +4831,24 @@ title: const Text(
   }
 
   Widget _buildAnalyticsTab() {
-    return SingleChildScrollView(
+    return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildPeriodSelector(),
-          const SizedBox(height: 16),
-          _buildProductAnalysisTable(),
+          Flexible(
+            child: SingleChildScrollView(
+              child: _buildPeriodSelector(
+                expanded: _analisisFiltrosExpandidos,
+                onToggle: () => setState(
+                  () => _analisisFiltrosExpandidos =
+                      !_analisisFiltrosExpandidos,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(child: _buildProductAnalysisTable()),
         ],
       ),
     );
@@ -7552,73 +7563,82 @@ title: const Text(
               ),
             )
           else
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                columnSpacing: 16,
-                columns: [
-                  const DataColumn(
-                    label: Text(
-                      'Producto',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const DataColumn(
-                    label: Text(
-                      'Tasa de Cambio USD',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  if (_canViewGanancias)
-                    const DataColumn(
-                      label: Text(
-                        'Precio Costo USD',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final columnas = <(String, double)>[
+                    ('Producto', 220),
+                    ('Tasa de Cambio USD', 140),
+                    if (_canViewGanancias) ('Precio Costo USD', 140),
+                    ('Precio Venta USD', 140),
+                    if (_canViewGanancias) ('Precio Costo CUP', 140),
+                    ('Precio Venta CUP', 140),
+                    if (_canViewGanancias) ...[
+                      ('Ganancia USD', 130),
+                      ('Ganancia CUP', 130),
+                      ('% Ganancia', 110),
+                    ],
+                  ];
+                  final anchoColumnas = columnas.fold<double>(
+                    32,
+                    (suma, c) => suma + c.$2,
+                  );
+                  final ancho = anchoColumnas > constraints.maxWidth
+                      ? anchoColumnas
+                      : constraints.maxWidth;
+
+                  Widget fila(List<Widget> celdas, {Color? fondo}) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
                       ),
-                    ),
-                  const DataColumn(
-                    label: Text(
-                      'Precio Venta USD',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  if (_canViewGanancias)
-                    const DataColumn(
-                      label: Text(
-                        'Precio Costo CUP',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      decoration: BoxDecoration(
+                        color: fondo,
+                        border: const Border(
+                          bottom: BorderSide(color: AppColors.border),
+                        ),
                       ),
-                    ),
-                  const DataColumn(
-                    label: Text(
-                      'Precio Venta CUP',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  if (_canViewGanancias) ...const [
-                    DataColumn(
-                      label: Text(
-                        'Ganancia USD',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < celdas.length; i++)
+                            SizedBox(
+                              width: columnas[i].$2,
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: celdas[i],
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                    DataColumn(
-                      label: Text(
-                        'Ganancia CUP',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    DataColumn(
-                      label: Text(
-                        '% Ganancia',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ],
-                rows: _productAnalysis.map((analysis) {
-                  return DataRow(
-                    cells: [
+                    );
+                  }
+
+                  return Scrollbar(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: ancho,
+                        child: Column(
+                          children: [
+                            fila(
+                              [
+                                for (final c in columnas)
+                                  Text(
+                                    c.$1,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                              ],
+                              fondo: AppColors.primary.withValues(alpha: 0.06),
+                            ),
+                            Expanded(
+                              child: ListView.builder(
+                                itemCount: _productAnalysis.length,
+                                itemBuilder: (context, index) {
+                                  final analysis = _productAnalysis[index];
+                                  final cells = <DataCell>[
                       DataCell(
                         SizedBox(
                           width: 200,
@@ -7703,9 +7723,19 @@ title: const Text(
                           ),
                         ),
                       ],
-                    ],
+                                  ];
+                                  return fila([
+                                    for (final c in cells) c.child,
+                                  ]);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   );
-                }).toList(),
+                },
               ),
             ),
         ],
@@ -8309,8 +8339,14 @@ title: const Text(
     );
   }
 
-  Widget _buildPeriodSelector({bool showDateBasisFilter = false}) {
-    final isExpanded = showDateBasisFilter ? _filtersExpanded : true;
+  Widget _buildPeriodSelector({
+    bool showDateBasisFilter = false,
+    bool? expanded,
+    VoidCallback? onToggle,
+  }) {
+    final plegable = showDateBasisFilter || onToggle != null;
+    final isExpanded =
+        expanded ?? (showDateBasisFilter ? _filtersExpanded : true);
     final dateBasisLabel = switch (_productDateFilterMode) {
       'completado' => 'Fecha de completado',
       'turnos_abiertos' => 'Turnos abiertos',
@@ -8327,9 +8363,11 @@ title: const Text(
         children: [
           InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: showDateBasisFilter
-                ? () => setState(() => _filtersExpanded = !_filtersExpanded)
-                : null,
+            onTap:
+                onToggle ??
+                (showDateBasisFilter
+                    ? () => setState(() => _filtersExpanded = !_filtersExpanded)
+                    : null),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(
@@ -8357,7 +8395,7 @@ title: const Text(
                       ],
                     ),
                   ),
-                  if (showDateBasisFilter)
+                  if (plegable)
                     Icon(
                       isExpanded ? Icons.expand_less : Icons.expand_more,
                       color: AppColors.primary,

@@ -236,6 +236,16 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     return total + _extrasTotal;
   }
 
+  double _saldoUsdDisponibleCuenta(int idCuenta) {
+    var total = 0.0;
+    for (final s in _saldosFondo) {
+      if (s.idCuenta == idCuenta && s.moneda.toUpperCase() == 'USD') {
+        total += s.saldo;
+      }
+    }
+    return total;
+  }
+
   Future<void> _loadSaldosFondo() async {
     setState(() { _cargandoFondo = true; _errorFondo = null; });
     try {
@@ -1452,12 +1462,33 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
         );
         return;
       }
-      if (_costoExtraDesdeFondo && _idCuentaCosto == null) {
-        _showError(
-          'Seleccione la cuenta del fondo con la que se pagaron los costos '
-          'adicionales',
-        );
-        return;
+      if (_costoExtraDesdeFondo) {
+        if (_idCuentaCosto == null) {
+          _showError(
+            'Seleccione la cuenta del fondo con la que se pagaron los costos '
+            'adicionales',
+          );
+          return;
+        }
+        if (_cargandoFondo) {
+          _showError('Espere a que se cargue el saldo disponible del fondo');
+          return;
+        }
+        if (_errorFondo != null) {
+          _showError(
+            'No se pudo verificar el saldo del fondo. Recargue antes de continuar.',
+          );
+          return;
+        }
+        final disponible = _saldoUsdDisponibleCuenta(_idCuentaCosto!);
+        if (disponible + 0.005 < _extrasTotal) {
+          _showError(
+            'La cuenta seleccionada no tiene fondos suficientes en USD '
+            '(disponible: ${_textoNumero(disponible)} USD, '
+            'requerido: ${_textoNumero(_extrasTotal)} USD).',
+          );
+          return;
+        }
       }
     }
     setState(() => _isLoading = true);
@@ -1988,7 +2019,8 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                                 DropdownMenuItem<int?>(
                                   value: c.id,
                                   child: Text(
-                                    c.nombre,
+                                    '${c.nombre} '
+                                    '(${_textoNumero(_saldoUsdDisponibleCuenta(c.id))} USD)',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -1997,6 +2029,54 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
                           ? null
                           : (v) => setState(() => _idCuentaCosto = v),
                     ),
+                    if (_idCuentaCosto != null && _extrasTotal > 0) ...[
+                      const SizedBox(height: 6),
+                      Builder(
+                        builder: (context) {
+                          if (_cargandoFondo) {
+                            return const Text(
+                              'Verificando saldo disponible...',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            );
+                          }
+                          final disp = _saldoUsdDisponibleCuenta(
+                            _idCuentaCosto!,
+                          );
+                          final alcanza = disp + 0.005 >= _extrasTotal;
+                          return Row(
+                            children: [
+                              Icon(
+                                alcanza
+                                    ? Icons.check_circle_outline
+                                    : Icons.error_outline,
+                                size: 15,
+                                color: alcanza
+                                    ? AppColors.success
+                                    : AppColors.error,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  alcanza
+                                      ? 'Disponible en cuenta: ${_textoNumero(disp)} USD'
+                                      : 'Fondos insuficientes: disponible ${_textoNumero(disp)} USD, requerido ${_textoNumero(_extrasTotal)} USD.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: alcanza
+                                        ? AppColors.success
+                                        : AppColors.error,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                   ],
                 ],
               ],

@@ -9,6 +9,7 @@ import '../../services/quick_add_service.dart';
 import '../../theme/ventiq_home_theme.dart';
 import '../../utils/price_utils.dart';
 import '../../utils/precio_efectivo.dart';
+import '../precio_lista_referencia.dart';
 
 /// Qué decidió el vendedor en la hoja de cantidad.
 enum QuickAddSalidaTipo { agregado, requiereDetalle }
@@ -403,9 +404,70 @@ class _QuickAddSheetState extends State<QuickAddSheet> {
               color: VentiqHomeTheme.textSecondary,
             ),
           ),
+          if ((preparado.variante?.origenPrecio ??
+                  preparado.producto.origenPrecio) ==
+              'lista')
+            ..._comparacionLista(preparado),
         ],
       ),
     );
+  }
+
+  List<Widget> _comparacionLista(QuickAddPreparado preparado) {
+    final double factor = preparado.factorPresentacion <= 0
+        ? 1
+        : preparado.factorPresentacion;
+    final bool enUsd = _monedaPorProducto && _monedaLinea == 'USD';
+    double? lista;
+    double? general;
+    String Function(double) fmt;
+    if (enUsd) {
+      final idVariante = preparado.inventoryData['id_variante'];
+      final bool esVariante = idVariante is num && idVariante > 0;
+      final String? unitario = DetalleMoneda.precioConfigurado(
+        moneda: 'USD',
+        precioCup: esVariante
+            ? (preparado.variante?.precio ?? preparado.producto.precio)
+            : preparado.producto.precio,
+        precioUsd: esVariante
+            ? preparado.variante?.precioUsd
+            : preparado.producto.precioUsd,
+        origenUsd: esVariante
+            ? (preparado.variante?.precioUsd == null ? null : 'general')
+            : preparado.producto.origenPrecioUsd,
+        factor: factor,
+        esVariante: esVariante,
+      );
+      lista = unitario == null ? null : double.parse(unitario);
+      final g =
+          preparado.variante?.precioGeneralUsd ??
+          preparado.producto.precioGeneralUsd;
+      general = (g != null && g > 0) ? g * factor : null;
+      fmt = (importe) => '${PriceUtils.formatAmount(importe)} USD';
+    } else {
+      lista = preparado.precioUnitario;
+      final g =
+          preparado.variante?.precioGeneralCup ??
+          preparado.producto.precioGeneralCup;
+      general = (g != null && g > 0) ? g * factor : null;
+      fmt = (importe) =>
+          MonedaVentaService.formatearPrecio(importe, conSimbolo: true);
+    }
+    if (lista == null) return const <Widget>[];
+    return <Widget>[
+      const SizedBox(height: 8),
+      const Divider(height: 1),
+      const SizedBox(height: 8),
+      PrecioListaReferencia(
+        precioTpv: lista,
+        precioGeneral: general,
+        etiquetaPrecio: 'Precio lista',
+        moneda: enUsd ? 'USD' : 'CUP',
+        fontSize: 15,
+        color: VentiqHomeTheme.primary,
+        formatImporte: fmt,
+      ),
+    ];
   }
 
   Widget _selectorMoneda() {

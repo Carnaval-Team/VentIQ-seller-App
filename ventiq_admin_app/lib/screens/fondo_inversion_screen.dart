@@ -243,7 +243,12 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
     );
   }
 
-  Widget _fdiMonto(String label, String valor, {Color? color}) {
+  Widget _fdiMonto(
+    String label,
+    String valor, {
+    Color? color,
+    double valueFontSize = 18,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -259,10 +264,11 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
         Text(
           valor,
           style: TextStyle(
-            fontSize: 18,
+            fontSize: valueFontSize,
             fontWeight: FontWeight.w700,
             color: color ?? AppColors.textPrimary,
             height: 1.25,
+            fontFeatures: _cifras,
           ),
         ),
       ],
@@ -399,7 +405,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
               Text(
                 '0.00',
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 28,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
@@ -412,11 +418,36 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
           _fdiPanel(
             children: [
               Wrap(
-                spacing: 24,
-                runSpacing: 12,
+                spacing: 32,
+                runSpacing: 16,
                 children: [
                   for (final e in totales)
-                    _fdiMonto(e.key, _fmtEspacio(e.value)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ExcludeSemantics(
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: _colorMoneda(e.key).withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              _iconoMoneda(e.key),
+                              size: 24,
+                              color: _colorMoneda(e.key),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        _fdiMonto(
+                          e.key,
+                          _fmtEspacio(e.value),
+                          valueFontSize: 28,
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ],
@@ -441,21 +472,29 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
             ),
           ],
         ),
-        const SizedBox(height: _gapSection),
-        _fdiSeccion('Por inversor'),
-        const SizedBox(height: 4),
-        _fdiMeta(
-          'Cuánto tiene cada inversor en cada moneda. '
-          'Los que aún no tienen movimiento aparecen en cero.',
-        ),
         const SizedBox(height: _gapGroup),
         if (grupos.isEmpty)
           _fdiVacio('Sin inversores activos. Configúralos en Inversores.')
         else
-          for (var i = 0; i < grupos.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            _cardSaldoInversor(grupos[i]),
-          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 12.0;
+              const minCardWidth = 280.0;
+              final cols = (constraints.maxWidth / (minCardWidth + gap))
+                  .floor()
+                  .clamp(1, grupos.length);
+              final cardWidth =
+                  (constraints.maxWidth - gap * (cols - 1)) / cols;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final g in grupos)
+                    SizedBox(width: cardWidth, child: _cardSaldoInversor(g)),
+                ],
+              );
+            },
+          ),
         const SizedBox(height: _gapSection),
         _resumenPagosSaldos(),
       ],
@@ -653,60 +692,278 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
     );
   }
 
+  static IconData _iconoMoneda(String moneda) {
+    switch (moneda.trim().toUpperCase()) {
+      case 'USD':
+        return Icons.attach_money;
+      case 'EUR':
+        return Icons.euro;
+      case 'CUP':
+        return Icons.payments_outlined;
+      default:
+        return Icons.currency_exchange;
+    }
+  }
+
+  static Color _colorMoneda(String moneda) {
+    switch (moneda.trim().toUpperCase()) {
+      case 'USD':
+        return AppColors.success;
+      case 'EUR':
+        return const Color(0xFF7C3AED);
+      default:
+        return AppColors.primary;
+    }
+  }
+
+  static IconData _iconoMedio(String medio) {
+    final m = medio.toLowerCase();
+    if (m.contains('efectivo') || m.contains('cash')) {
+      return Icons.payments_outlined;
+    }
+    if (m.contains('transfer') || m.contains('banco') || m.contains('bancari')) {
+      return Icons.account_balance_outlined;
+    }
+    if (m.contains('tarjeta') || m.contains('card')) {
+      return Icons.credit_card;
+    }
+    if (m.contains('zelle') ||
+        m.contains('digital') ||
+        m.contains('qvapay') ||
+        m.contains('móvil') ||
+        m.contains('movil')) {
+      return Icons.phone_iphone;
+    }
+    return Icons.account_balance_wallet_outlined;
+  }
+
+  static const _cifras = [FontFeature.tabularFigures()];
+
   Widget _cardSaldoInversor(_SaldoPorInversor g) {
-    final monedas = g.porMoneda.entries.toList()
+    final monedas = g.porMoneda.entries
+        .where((e) => e.value.abs() > 0.009)
+        .toList()
       ..sort((a, b) => a.key.compareTo(b.key));
-    return _fdiPanel(
-      children: [
-        Text(
-          g.nombre,
-          style: const TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 15,
-            color: AppColors.textPrimary,
-            height: 1.3,
+    final inicial = g.nombre.trim().isEmpty
+        ? '?'
+        : g.nombre.trim().characters.first.toUpperCase();
+    final acento = g.tieneSaldo ? AppColors.primary : AppColors.border;
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(height: 3, color: acento),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    ExcludeSemantics(
+                      child: CircleAvatar(
+                        radius: 18,
+                        backgroundColor: AppColors.primary.withValues(alpha: 0.10),
+                        child: Text(
+                          inicial,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        g.nombre,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                          color: AppColors.textPrimary,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (monedas.isEmpty)
+                  Row(
+                    children: [
+                      const ExcludeSemantics(
+                        child: Icon(
+                          Icons.account_balance_wallet_outlined,
+                          size: 18,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: _fdiMeta('Sin saldo en el fondo')),
+                    ],
+                  )
+                else
+                  for (var i = 0; i < monedas.length; i++) ...[
+                    if (i > 0)
+                      const Divider(height: 20, color: AppColors.border),
+                    _bloqueMonedaInversor(g, monedas[i].key, monedas[i].value),
+                  ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        if (!g.tieneSaldo)
-          _fdiMeta('Sin saldo en el fondo')
-        else
-          for (final e in monedas) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
+        ],
+      ),
+    );
+  }
+
+  Widget _bloqueMonedaInversor(
+    _SaldoPorInversor g,
+    String moneda,
+    double total,
+  ) {
+    final color = _colorMoneda(moneda);
+    final porMedio = <String, double>{};
+    for (final s in g.filas) {
+      if (s.moneda != moneda) continue;
+      final medio = s.medioPago.trim().isEmpty ? 'Sin medio' : s.medioPago.trim();
+      porMedio[medio] = (porMedio[medio] ?? 0) + s.saldo;
+    }
+    final medios = porMedio.entries.where((e) => e.value.abs() > 0.009).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            ExcludeSemantics(
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(_iconoMoneda(moneda), size: 18, color: color),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
+                  Text(
+                    moneda,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
                     child: Text(
-                      e.key,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
+                      _fmtEspacio(total),
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: total < 0 ? AppColors.error : AppColors.textPrimary,
+                        fontFeatures: _cifras,
+                        height: 1.2,
                       ),
                     ),
                   ),
-                  Text(
-                    _fmtEspacio(e.value),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  if (e.value > 0.009) ...[
-                    const SizedBox(width: 4),
-                    TextButton(
-                      onPressed: () {
-                        final fila = g.filaParaExtraer(e.key);
-                        if (fila != null) _dialogoExtraccion(fila);
-                      },
-                      child: const Text('Extraer'),
-                    ),
-                  ],
                 ],
               ),
             ),
+            if (total > 0.009)
+              Tooltip(
+                message: 'Extraer $moneda de ${g.nombre}',
+                child: TextButton.icon(
+                  onPressed: () {
+                    final fila = g.filaParaExtraer(moneda);
+                    if (fila != null) _dialogoExtraccion(fila);
+                  },
+                  icon: const Icon(Icons.north_east, size: 16),
+                  label: const Text('Extraer'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                ),
+              ),
           ],
+        ),
+        if (medios.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final m in medios)
+                Semantics(
+                  label: '${m.key}: ${_fmtEspacio(m.value)} $moneda',
+                  child: ExcludeSemantics(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _iconoMedio(m.key),
+                            size: 14,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 110),
+                            child: Text(
+                              m.key,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _fmtEspacio(m.value),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                              fontFeatures: _cifras,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -1146,69 +1403,250 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
         children: [_fdiVacio('Sin movimientos todavía.')],
       );
     }
-    return ListView.separated(
+    final filas = <Object>[];
+    String? diaActual;
+    for (final m in _movimientos) {
+      final dia = m.createdAt != null
+          ? DateFormat('dd/MM/yyyy').format(m.createdAt!)
+          : 'Sin fecha';
+      if (dia != diaActual) {
+        filas.add(dia);
+        diaActual = dia;
+      }
+      filas.add(m);
+    }
+    return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: _padTab,
-      itemCount: _movimientos.length,
-      separatorBuilder: (_, __) =>
-          const Divider(height: 1, color: AppColors.border),
+      itemCount: filas.length,
       itemBuilder: (_, i) {
-        final m = _movimientos[i];
-        final neg = m.monto < 0;
-        final fecha = m.createdAt != null
-            ? DateFormat('dd/MM/yyyy HH:mm').format(m.createdAt!)
-            : null;
+        final f = filas[i];
+        if (f is String) {
+          return Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 16, bottom: 8),
+            child: Semantics(
+              header: true,
+              child: Text(
+                f,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          );
+        }
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _cardMovimiento(f as FdiMovimiento),
+        );
+      },
+    );
+  }
+
+  static ({String label, IconData icono, Color color}) _tipoMovimiento(
+    String tipo,
+  ) {
+    const azul = AppColors.primary;
+    const verde = AppColors.success;
+    const naranja = AppColors.warning;
+    const rojo = AppColors.error;
+    const morado = Color(0xFF7C3AED);
+    const gris = AppColors.textSecondary;
+    switch (tipo) {
+      case 'liquidacion':
+        return (label: 'Liquidación', icono: Icons.receipt_long_outlined, color: azul);
+      case 'devolucion_capital':
+        return (label: 'Devolución de capital', icono: Icons.keyboard_return, color: verde);
+      case 'reparto_ganancia':
+        return (label: 'Reparto de ganancia', icono: Icons.pie_chart_outline, color: morado);
+      case 'abono_inversor':
+        return (label: 'Aporte del inversor', icono: Icons.savings_outlined, color: verde);
+      case 'ingreso_manual':
+        return (label: 'Ingreso', icono: Icons.add_circle_outline, color: verde);
+      case 'gasto':
+        return (label: 'Gasto', icono: Icons.remove_circle_outline, color: rojo);
+      case 'retiro':
+        return (label: 'Retiro', icono: Icons.north_east, color: naranja);
+      case 'extraccion_inversion':
+        return (label: 'Extracción para inversión', icono: Icons.inventory_2_outlined, color: naranja);
+      case 'devolucion_inversion':
+        return (label: 'Devolución de inversión', icono: Icons.undo, color: verde);
+      case 'pago_compra':
+        return (label: 'Pago de compra', icono: Icons.shopping_cart_outlined, color: naranja);
+      case 'devolucion_compra':
+        return (label: 'Devolución de compra', icono: Icons.remove_shopping_cart_outlined, color: verde);
+      case 'transferencia_salida':
+        return (label: 'Transferencia enviada', icono: Icons.call_made, color: naranja);
+      case 'transferencia_entrada':
+        return (label: 'Transferencia recibida', icono: Icons.call_received, color: verde);
+      case 'comision_transferencia':
+        return (label: 'Comisión de transferencia', icono: Icons.percent, color: rojo);
+      case 'ajuste':
+        return (label: 'Ajuste', icono: Icons.tune, color: gris);
+      case 'ajuste_correccion':
+        return (label: 'Corrección', icono: Icons.edit_note, color: gris);
+      default:
+        final t = tipo.replaceAll('_', ' ').trim();
+        return (
+          label: t.isEmpty ? 'Movimiento' : '${t[0].toUpperCase()}${t.substring(1)}',
+          icono: Icons.swap_vert,
+          color: gris,
+        );
+    }
+  }
+
+  Widget _cardMovimiento(FdiMovimiento m) {
+    final tipo = _tipoMovimiento(m.tipo);
+    final neg = m.monto < 0;
+    final hora = m.createdAt != null
+        ? DateFormat('HH:mm').format(m.createdAt!)
+        : null;
+    final quien = [
+      if (m.concepto.trim().isNotEmpty) m.concepto.trim(),
+      if (m.cuenta.trim().isNotEmpty) m.cuenta.trim(),
+    ].join(' · ');
+    final obs = m.observacion?.trim() ?? '';
+    final medio = m.medioPago.trim();
+
+    Widget chip(IconData icono, String texto, {Color? color}) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: (color ?? AppColors.textSecondary).withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icono, size: 13, color: color ?? AppColors.textSecondary),
+            const SizedBox(width: 4),
+            Text(
+              texto,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: color ?? AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Semantics(
+      label: '${tipo.label}, ${neg ? '' : 'más '}${_fmtEspacio(m.monto)} ${m.moneda}'
+          '${quien.isEmpty ? '' : ', $quien'}${hora == null ? '' : ', $hora'}',
+      child: ExcludeSemantics(
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: tipo.color.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(tipo.icono, size: 20, color: tipo.color),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      m.tipo,
+                      tipo.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
+                        fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
-                        height: 1.3,
+                        height: 1.25,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${m.concepto} · ${m.cuenta}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textPrimary,
-                        height: 1.3,
+                    if (quien.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        quien,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
+                    ],
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        chip(
+                          _iconoMoneda(m.moneda),
+                          m.moneda.isEmpty ? '—' : m.moneda,
+                          color: _colorMoneda(m.moneda),
+                        ),
+                        if (medio.isNotEmpty) chip(_iconoMedio(medio), medio),
+                        if (hora != null) chip(Icons.schedule, hora),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    _fdiMeta(
-                      [
-                        '${m.medioPago} · ${m.moneda}',
-                        if (m.observacion != null && m.observacion!.isNotEmpty)
-                          m.observacion!,
-                        if (fecha != null) fecha,
-                      ].join(' · '),
-                    ),
+                    if (obs.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        obs,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(width: 12),
-              Text(
-                '${neg ? '' : '+'}${_fmtEspacio(m.monto)}',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: neg ? AppColors.error : AppColors.success,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${neg ? '−' : '+'}${_fmtEspacio(m.monto.abs())}',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: neg ? AppColors.error : AppColors.success,
+                      fontFeatures: _cifras,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Saldo ${_fmtEspacio(m.saldoNuevo)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                      fontFeatures: _cifras,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -1227,29 +1665,56 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
         Text(
           label.toUpperCase(),
           style: const TextStyle(
-            fontSize: 9.5,
+            fontSize: 11,
             fontWeight: FontWeight.w600,
-            letterSpacing: 0.6,
+            letterSpacing: 0.7,
             color: AppColors.textSecondary,
           ),
         ),
-        Text(
-          '${_fmtEspacio(valor)} $moneda',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: color,
-          ),
+        const SizedBox(height: 2),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              _fmtEspacio(valor),
+              style: TextStyle(
+                fontSize: 25,
+                fontWeight: FontWeight.w800,
+                color: color,
+                fontFeatures: _cifras,
+                height: 1.15,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              moneda,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color.withValues(alpha: 0.75),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
   Widget _tabLiquidaciones() {
-    return ListView.builder(
+    if (_liquidaciones.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: _padTab,
+        children: [_fdiVacio('Sin liquidaciones registradas todavía.')],
+      );
+    }
+    return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: _padTab,
       itemCount: _liquidaciones.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (_, i) {
         final l = _liquidaciones[i];
         // Agregados por moneda: vendido, para inversión y ganancia de socios.
@@ -1261,94 +1726,150 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
           v[1] += (d['monto_inversion'] as num?)?.toDouble() ?? 0;
           v[2] += (d['monto_ganancia_retirada'] as num?)?.toDouble() ?? 0;
         }
-        return Card(
-          child: InkWell(
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (_) => FdiLiquidacionDetalleDialog(
-                liquidacion: l,
-                cargarDistribucion: () => _service.distribucionLiquidacion(
-                  idTienda: _idTienda!,
-                  idLiquidacion: l.id,
-                  desde: l.fechaDesde,
-                  hasta: l.fechaHasta,
+        final monedas = porMoneda.entries.toList()
+          ..sort((a, b) => a.key.compareTo(b.key));
+        return Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (_) => FdiLiquidacionDetalleDialog(
+                  liquidacion: l,
+                  cargarDistribucion: () => _service.distribucionLiquidacion(
+                    idTienda: _idTienda!,
+                    idLiquidacion: l.id,
+                    desde: l.fechaDesde,
+                    hasta: l.fechaHasta,
+                  ),
                 ),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '${DateFormat('dd/MM/yy').format(l.fechaDesde)} – '
-                    '${DateFormat('dd/MM/yy').format(l.fechaHasta)}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  for (final e in porMoneda.entries)
-                    Wrap(
-                      spacing: 20,
-                      runSpacing: 8,
+                  Container(height: 3, color: AppColors.primary),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _liqStat(
-                          'Vendido',
-                          e.value[0],
-                          e.key,
-                          AppColors.textPrimary,
+                        Row(
+                          children: [
+                            const ExcludeSemantics(
+                              child: Icon(
+                                Icons.date_range_outlined,
+                                size: 16,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${DateFormat('dd/MM/yy').format(l.fechaDesde)} – '
+                                '${DateFormat('dd/MM/yy').format(l.fechaHasta)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '#${l.id} · ${l.cantidadOrdenes} órdenes',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const ExcludeSemantics(
+                              child: Icon(
+                                Icons.chevron_right,
+                                size: 18,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
-                        _liqStat(
-                          'Inversión',
-                          e.value[1],
-                          e.key,
-                          AppColors.primary,
-                        ),
-                        _liqStat(
-                          'Socios',
-                          e.value[2],
-                          e.key,
-                          AppColors.success,
-                        ),
+                        const SizedBox(height: 12),
+                        if (monedas.isEmpty)
+                          _liqStat(
+                            'Vendido',
+                            l.ventaTotal,
+                            'CUP',
+                            AppColors.textPrimary,
+                          )
+                        else
+                          for (var idx = 0; idx < monedas.length; idx++) ...[
+                            if (idx > 0)
+                              const Divider(height: 20, color: AppColors.border),
+                            Wrap(
+                              spacing: 28,
+                              runSpacing: 10,
+                              children: [
+                                _liqStat(
+                                  'Vendido',
+                                  monedas[idx].value[0],
+                                  monedas[idx].key,
+                                  AppColors.textPrimary,
+                                ),
+                                _liqStat(
+                                  'Inversión',
+                                  monedas[idx].value[1],
+                                  monedas[idx].key,
+                                  AppColors.primary,
+                                ),
+                                _liqStat(
+                                  'Socios',
+                                  monedas[idx].value[2],
+                                  monedas[idx].key,
+                                  AppColors.success,
+                                ),
+                              ],
+                            ),
+                          ],
+                        if (l.diferenciaGanancia != null &&
+                            l.diferenciaGanancia != 0)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Row(
+                              children: [
+                                const ExcludeSemantics(
+                                  child: Icon(
+                                    Icons.info_outline,
+                                    size: 14,
+                                    color: AppColors.warning,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Diferencia de ganancia: '
+                                    '${_fmtEspacio(l.diferenciaGanancia!)} CUP'
+                                    '${l.confirmadaConDiferencia ? ' (confirmada)' : ''}',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.warning,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
-                  if (porMoneda.isEmpty)
-                    Wrap(
-                      spacing: 20,
-                      runSpacing: 8,
-                      children: [
-                        _liqStat(
-                          'Vendido',
-                          l.ventaTotal,
-                          'CUP',
-                          AppColors.textPrimary,
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '#${l.id} · ${l.cantidadOrdenes} órdenes',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.textSecondary,
-                    ),
                   ),
-                  if (l.diferenciaGanancia != null && l.diferenciaGanancia != 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        'Diferencia de ganancia: '
-                        '${_fmtEspacio(l.diferenciaGanancia!)} CUP'
-                        '${l.confirmadaConDiferencia ? ' (confirmada)' : ''}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.warning,
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
