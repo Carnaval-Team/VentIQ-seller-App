@@ -5,6 +5,10 @@ import '../services/currency_display_service.dart';
 /// Widget para mostrar el total de la recepción con conversión de monedas
 class ReceptionTotalWidget extends StatefulWidget {
   final double totalAmount;
+
+  /// Costo aterrizado estimado (factura + costos de la recepción y de la
+  /// compra). Si falta o coincide con la factura no se pinta.
+  final double? landedAmount;
   final String invoiceCurrency;
   final List<Map<String, dynamic>> selectedProducts;
   final Function(double, String)? onTotalConverted;
@@ -12,6 +16,7 @@ class ReceptionTotalWidget extends StatefulWidget {
   const ReceptionTotalWidget({
     Key? key,
     required this.totalAmount,
+    this.landedAmount,
     required this.invoiceCurrency,
     required this.selectedProducts,
     this.onTotalConverted,
@@ -125,6 +130,23 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
     }
   }
 
+  bool get _mostrarAterrizado {
+    final landed = widget.landedAmount;
+    return landed != null &&
+        landed.isFinite &&
+        (landed - widget.totalAmount).abs() >= 0.005;
+  }
+
+  String get _resumenEncabezado {
+    final simbolo = _getCurrencySymbol(widget.invoiceCurrency);
+    final base =
+        '${widget.selectedProducts.length} productos • '
+        '$simbolo${widget.totalAmount.toStringAsFixed(2)} ${widget.invoiceCurrency}';
+    if (!_mostrarAterrizado) return base;
+    return '$base • aterrizado '
+        '$simbolo${widget.landedAmount!.toStringAsFixed(2)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Card(
@@ -158,7 +180,7 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
                     ),
                   ),
                   Text(
-                    '${widget.selectedProducts.length} productos • ${_getCurrencySymbol(widget.invoiceCurrency)}${widget.totalAmount.toStringAsFixed(2)} ${widget.invoiceCurrency}',
+                    _resumenEncabezado,
                     style: TextStyle(
                       fontSize: 13,
                       color: AppColors.textSecondary,
@@ -229,6 +251,63 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
                   ],
                 ),
               ),
+
+              if (_mostrarAterrizado) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: AppColors.success.withOpacity(0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.inventory_2_outlined,
+                        color: AppColors.success,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Costo aterrizado estimado',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.success,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            Text(
+                              '${_getCurrencySymbol(widget.invoiceCurrency)}'
+                              '${widget.landedAmount!.toStringAsFixed(2)} '
+                              '${widget.invoiceCurrency}',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.success,
+                              ),
+                            ),
+                            Text(
+                              'Incluye los costos de la compra y de esta '
+                              'recepción.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 16),
 
