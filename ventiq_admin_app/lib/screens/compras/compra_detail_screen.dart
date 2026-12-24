@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../config/app_colors.dart';
 import '../../models/compra.dart';
+import '../../utils/costo_recepcion.dart';
 import '../../services/compra_service.dart';
 import '../../services/financial_service.dart';
 import '../../widgets/admin_drawer.dart';
@@ -1753,17 +1754,36 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    formatearImporteMoneda(
-                      ((r['valor_recibido'] ?? r['monto_valorizado']) as num?)
-                              ?.toDouble() ??
-                          0,
-                      (r['moneda'] ?? moneda).toString(),
-                    ),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Builder(
+                    builder: (_) {
+                      final monedaRecepcion =
+                          (r['moneda'] ?? moneda).toString();
+                      final aterrizado = valorRecepcionAterrizado(r);
+                      final factura = valorRecepcionFactura(r);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            formatearImporteMoneda(
+                              aterrizado,
+                              monedaRecepcion,
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if ((aterrizado - factura).abs() > 0.004)
+                            Text(
+                              'factura ${formatearImporteMoneda(factura, monedaRecepcion)}',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),

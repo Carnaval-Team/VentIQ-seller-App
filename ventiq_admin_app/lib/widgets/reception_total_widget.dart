@@ -56,6 +56,7 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
     }
     // Always reload the exchange rate if amount or currency changes.
     if (oldWidget.totalAmount != widget.totalAmount ||
+        oldWidget.landedAmount != widget.landedAmount ||
         oldWidget.invoiceCurrency != widget.invoiceCurrency) {
       _loadExchangeRate();
     }
@@ -75,11 +76,18 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
     }
   }
 
+  /// Total que se cobra: el aterrizado cuando ya se conoce; si no, la factura.
+  double get _montoPrincipal {
+    final landed = widget.landedAmount;
+    if (landed != null && landed.isFinite && landed > 0) return landed;
+    return widget.totalAmount;
+  }
+
   Future<void> _loadExchangeRate() async {
     if (widget.invoiceCurrency == _comparisonCurrency) {
       setState(() {
         _exchangeRate = 1.0;
-        _convertedAmount = widget.totalAmount;
+        _convertedAmount = _montoPrincipal;
       });
       return;
     }
@@ -93,7 +101,7 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
       if (mounted) {
         setState(() {
           _exchangeRate = rate;
-          _convertedAmount = widget.totalAmount * rate;
+          _convertedAmount = _montoPrincipal * rate;
           _isLoading = false;
         });
 
@@ -134,6 +142,7 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
     final landed = widget.landedAmount;
     return landed != null &&
         landed.isFinite &&
+        landed > 0 &&
         (landed - widget.totalAmount).abs() >= 0.005;
   }
 
@@ -141,10 +150,10 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
     final simbolo = _getCurrencySymbol(widget.invoiceCurrency);
     final base =
         '${widget.selectedProducts.length} productos • '
-        '$simbolo${widget.totalAmount.toStringAsFixed(2)} ${widget.invoiceCurrency}';
+        '$simbolo${_montoPrincipal.toStringAsFixed(2)} ${widget.invoiceCurrency}';
     if (!_mostrarAterrizado) return base;
-    return '$base • aterrizado '
-        '$simbolo${widget.landedAmount!.toStringAsFixed(2)}';
+    return '$base (aterrizado · factura '
+        '$simbolo${widget.totalAmount.toStringAsFixed(2)})';
   }
 
   @override
@@ -230,7 +239,9 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Total en ${widget.invoiceCurrency}',
+                            _mostrarAterrizado
+                                ? 'Total a cobrar (aterrizado)'
+                                : 'Total en ${widget.invoiceCurrency}',
                             style: TextStyle(
                               fontSize: 14,
                               color: AppColors.primary,
@@ -238,13 +249,22 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
                             ),
                           ),
                           Text(
-                            '${_getCurrencySymbol(widget.invoiceCurrency)}${widget.totalAmount.toStringAsFixed(2)} ${widget.invoiceCurrency}',
+                            '${_getCurrencySymbol(widget.invoiceCurrency)}${_montoPrincipal.toStringAsFixed(2)} ${widget.invoiceCurrency}',
                             style: TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
                               color: AppColors.primary,
                             ),
                           ),
+                          if (_mostrarAterrizado)
+                            Text(
+                              'Factura: ${_getCurrencySymbol(widget.invoiceCurrency)}'
+                              '${widget.totalAmount.toStringAsFixed(2)} ${widget.invoiceCurrency}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
                         ],
                       ),
                     ),
