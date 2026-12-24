@@ -64,6 +64,7 @@ class FdiInversoresSection extends StatefulWidget {
 class _FdiInversoresSectionState extends State<FdiInversoresSection> {
   final _service = FondoInversionService();
   final _fmt = NumberFormat('#,##0.00');
+  String _fmtEspacio(num v) => _fmt.format(v).replaceAll(',', ' ');
   final _fecha = DateFormat('dd/MM/yyyy');
   final _fechaHora = DateFormat('dd/MM/yyyy HH:mm');
 
@@ -176,7 +177,7 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${reparto['nombre_snapshot']} · ${_fmt.format(reparto['monto'])} ${reparto['moneda']}',
+                  '${reparto['nombre_snapshot']} · ${_fmtEspacio(reparto['monto'])} ${reparto['moneda']}',
                   style: const TextStyle(
                     fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
@@ -886,7 +887,7 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
         ),
         Expanded(
           child: Text(
-            '${_fmt.format(valor)} $moneda',
+            '${_fmtEspacio(valor)} $moneda',
             textAlign: TextAlign.left,
             style: const TextStyle(
               fontSize: 16,
@@ -928,7 +929,7 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
                   ),
                 ),
               Text(
-                '${_fmt.format(monto)} ${r['moneda'] ?? ''}',
+                '${_fmtEspacio(monto)} ${r['moneda'] ?? ''}',
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,

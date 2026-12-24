@@ -1714,6 +1714,130 @@ class ExportService {
   /// Columnas del contrato §6: `id_producto, sku, nombre, precio_usd,
   /// precio_cup_referencia`. Al importar solo se leen las dos primeras columnas
   /// útiles (`id_producto` y `precio_usd`); el resto es informativo.
+  /// Exporta el flujo de operaciones de un isotanque (recepciones, ventas,
+  /// mermas y existencia inicial) en un archivo Excel (.xlsx).
+  Future<void> exportIsotanqueFlujoExcel({
+    required BuildContext context,
+    required String isotanque,
+    required String producto,
+    required String sku,
+    required String unidad,
+    required double existenciaTeorica,
+    required double recibidoTotal,
+    required double vendidoTotal,
+    required double mermadoTotal,
+    required double inicialTotal,
+    required List<Map<String, dynamic>> movimientos,
+  }) async {
+    final ahora = DateTime.now();
+    final marca = DateFormat('yyyyMMdd_HHmmss').format(ahora);
+    final nombre = _cleanFileName('${isotanque}_$producto');
+    final fileName = 'Flujo_isotanque_${nombre}_$marca.xlsx';
+    const mimeType =
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    try {
+      final excel = Excel.createExcel();
+      const hojaNombre = 'Flujo Operaciones';
+      final defaultSheet = excel.getDefaultSheet();
+      if (defaultSheet != null && defaultSheet != hojaNombre) {
+        excel.rename(defaultSheet, hojaNombre);
+      }
+      final sheet = excel[hojaNombre];
+
+      sheet.appendRow([
+        TextCellValue('Flujo de Operaciones — Isotanque $isotanque'),
+      ]);
+      sheet.appendRow([
+        TextCellValue('Producto'),
+        TextCellValue(producto),
+        TextCellValue('SKU'),
+        TextCellValue(sku.isEmpty ? '—' : sku),
+      ]);
+      sheet.appendRow([
+        TextCellValue('Generado'),
+        TextCellValue(DateFormat('dd/MM/yyyy HH:mm').format(ahora)),
+        TextCellValue('Unidad'),
+        TextCellValue(unidad),
+      ]);
+      sheet.appendRow([TextCellValue('')]);
+      sheet.appendRow([
+        TextCellValue('Existencia teórica'),
+        DoubleCellValue(existenciaTeorica),
+        TextCellValue('Recibido'),
+        DoubleCellValue(recibidoTotal),
+        TextCellValue('Vendido'),
+        DoubleCellValue(vendidoTotal),
+        TextCellValue('Mermado'),
+        DoubleCellValue(mermadoTotal),
+        TextCellValue('Inicial'),
+        DoubleCellValue(inicialTotal),
+      ]);
+      sheet.appendRow([TextCellValue('')]);
+      sheet.appendRow([
+        TextCellValue('Fecha'),
+        TextCellValue('Tipo'),
+        TextCellValue('Cantidad ($unidad)'),
+        TextCellValue('Operación #'),
+        TextCellValue('Estado'),
+        TextCellValue('Autor'),
+        TextCellValue('Nota'),
+      ]);
+
+      for (final m in movimientos) {
+        sheet.appendRow([
+          TextCellValue(m['fecha']?.toString() ?? '—'),
+          TextCellValue(m['tipo']?.toString() ?? ''),
+          DoubleCellValue((m['cantidad'] as num?)?.toDouble() ?? 0),
+          TextCellValue(m['operacion']?.toString() ?? '—'),
+          TextCellValue(m['estado']?.toString() ?? 'Activa'),
+          TextCellValue(m['autor']?.toString() ?? ''),
+          TextCellValue(m['nota']?.toString() ?? ''),
+        ]);
+      }
+
+      final encoded = excel.encode();
+      if (encoded == null) {
+        throw Exception('No se pudo generar el archivo Excel');
+      }
+      final bytes = Uint8List.fromList(encoded);
+
+      if (kIsWeb) {
+        _downloadFileWeb(bytes, fileName, mimeType);
+      } else {
+        await _saveOrShareFile(
+          context,
+          bytes: bytes,
+          fileName: fileName,
+          mimeType: mimeType,
+          subject: 'Flujo de operaciones — Isotanque $isotanque',
+          text:
+              'Generado el ${DateFormat('dd/MM/yyyy HH:mm').format(ahora)}',
+        );
+      }
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Reporte exportado (${movimientos.length} operaciones)',
+            ),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al exportar reporte: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> exportPriceList({
     required BuildContext context,
     required String listaNombre,

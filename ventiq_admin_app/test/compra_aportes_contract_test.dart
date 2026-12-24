@@ -101,6 +101,32 @@ void main() {
       expect(resumen.puedePagar, isFalse);
       expect(resumen.puedeRegistrar, isFalse);
       expect(resumen.motivoBloqueo, 'Faltan 500.00 USD');
+      expect(resumen.creditoAplicado, 0);
+      expect(resumen.tieneCredito, isFalse);
+    });
+
+    test('lee crédito aplicado y aportado en efectivo', () {
+      final conCredito = AportesResumen.fromJson({
+        'id_compra': 20,
+        'modo_liquidacion': 'inversores',
+        'estado': 'creada',
+        'moneda': 'USD',
+        'total': 1000.00,
+        'aportado': 400.00,
+        'aportado_efectivo': 0.00,
+        'credito_aplicado': 400.00,
+        'devuelto': 0.00,
+        'faltante': 600.00,
+        'pct': 40.00,
+        'puede_registrar': true,
+        'puede_pagar': false,
+        'motivo_bloqueo': 'Faltan 600.00 USD',
+        'aportes': const [],
+      });
+      expect(conCredito.creditoAplicado, 400.00);
+      expect(conCredito.aportadoEfectivo, 0.00);
+      expect(conCredito.tieneCredito, isTrue);
+      expect(conCredito.faltante, 600.00);
     });
 
     test('el faltante es el total menos lo aportado, a dos decimales', () {

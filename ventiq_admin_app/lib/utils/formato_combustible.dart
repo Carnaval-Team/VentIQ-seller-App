@@ -28,20 +28,21 @@ String unidadCombustibleDe(String? um) {
   return limpio.isEmpty ? unidadCombustiblePorDefecto : limpio;
 }
 
-/// `1,800 L` (o la unidad que declare el producto).
+/// `1 800 L` (o la unidad que declare el producto).
 String formatearCantidadCombustible(
   num valor, [
   String unidad = unidadCombustiblePorDefecto,
 ]) {
   final u = unidad.trim();
-  return u.isEmpty ? _fmtCantidad.format(valor) : '${_fmtCantidad.format(valor)} $u';
+  final numTexto = _fmtCantidad.format(valor).replaceAll(',', ' ');
+  return u.isEmpty ? numTexto : '$numTexto $u';
 }
 
-/// `2,520.00 USD`.
+/// `2 520.00 USD`.
 String formatearValorCombustible(
   num valor, [
   String moneda = monedaValorCombustible,
-]) => '${_fmtImporte.format(valor)} $moneda';
+]) => '${_fmtImporte.format(valor).replaceAll(',', ' ')} $moneda';
 
 bool _esCero(num valor) => valor.abs() < 0.005;
 

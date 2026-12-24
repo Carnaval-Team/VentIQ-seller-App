@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -274,8 +275,9 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
                               context: ctx,
                               initialDate: selectedDate,
                               firstDate: DateTime(2020),
-                              lastDate:
-                                  DateTime.now().add(const Duration(days: 365)),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 365),
+                              ),
                             );
                             if (picked != null) {
                               setDialogState(() => selectedDate = picked);
@@ -800,6 +802,11 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
       return;
     }
 
+    final random = Random.secure();
+    final solicitudId = List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
     final numFacturaCtrl = TextEditingController();
     final valorCtrl = TextEditingController();
     final obsCtrl = TextEditingController();
@@ -807,8 +814,9 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
     final List<({Uint8List bytes, String nombre, String mimeType})> fotos = [];
     var isLoading = false;
     var errorMessage = '';
-    var selectedTipoId =
-        _tiposExtraccion.isNotEmpty ? _tiposExtraccion.first.id : null;
+    var selectedTipoId = _tiposExtraccion.isNotEmpty
+        ? _tiposExtraccion.first.id
+        : null;
 
     showDialog(
       context: context,
@@ -878,15 +886,14 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
                         labelText: 'Tipo de extracción *',
                         border: OutlineInputBorder(),
                       ),
-                      items:
-                          _tiposExtraccion
-                              .map(
-                                (t) => DropdownMenuItem(
-                                  value: t.id,
-                                  child: Text(t.denominacion),
-                                ),
-                              )
-                              .toList(),
+                      items: _tiposExtraccion
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t.id,
+                              child: Text(t.denominacion),
+                            ),
+                          )
+                          .toList(),
                       onChanged: isLoading
                           ? null
                           : (value) {
@@ -900,7 +907,8 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
                       maxLines: 2,
                       decoration: const InputDecoration(
                         labelText: 'Observaciones (opcional)',
-                        hintText: 'Ej. destino del dinero, referencia externa...',
+                        hintText:
+                            'Ej. destino del dinero, referencia externa...',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -1037,9 +1045,8 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
                                   top: 4,
                                   right: 4,
                                   child: GestureDetector(
-                                    onTap: () => setDialogState(
-                                      () => fotos.removeAt(i),
-                                    ),
+                                    onTap: () =>
+                                        setDialogState(() => fotos.removeAt(i)),
                                     child: Container(
                                       decoration: const BoxDecoration(
                                         color: Colors.black54,
@@ -1145,6 +1152,7 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
                     await _service.crearDeposito(
                       idBanco: _idBanco!,
                       numeroDeposito: numFactura,
+                      solicitudId: solicitudId,
                       valor: valor,
                       fechaProcesamiento: selectedDate,
                       idTipoExtraccion: selectedTipoId,
@@ -1186,69 +1194,72 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          var selectedTipoId = factura.idTipoExtraccion ??
+          var selectedTipoId =
+              factura.idTipoExtraccion ??
               (_tiposExtraccion.isNotEmpty ? _tiposExtraccion.first.id : null);
 
           return AlertDialog(
-        title: Text('Editar extracción #${factura.numeroDeposito}'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.orange.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange.withOpacity(0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.info_outline,
-                      size: 16,
-                      color: Colors.orange,
+            title: Text('Editar extracción #${factura.numeroDeposito}'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.orange.withOpacity(0.3)),
                     ),
-                    const SizedBox(width: 6),
-                    const Expanded(
-                      child: Text(
-                        'Si cambia el valor, el saldo disponible se ajustará automáticamente.',
-                        style: TextStyle(fontSize: 11, color: Colors.orange),
-                      ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.info_outline,
+                          size: 16,
+                          color: Colors.orange,
+                        ),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text(
+                            'Si cambia el valor, el saldo disponible se ajustará automáticamente.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.orange,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: numCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Número / Referencia *',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: valorCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Valor *',
-                  prefixText: '\$ ',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
-                value: selectedTipoId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Tipo de extracción *',
-                  border: OutlineInputBorder(),
-                ),
-                items:
-                    _tiposExtraccion
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: numCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Número / Referencia *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: valorCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Valor *',
+                      prefixText: '\$ ',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: selectedTipoId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tipo de extracción *',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _tiposExtraccion
                         .map(
                           (t) => DropdownMenuItem(
                             value: t.id,
@@ -1256,64 +1267,64 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
                           ),
                         )
                         .toList(),
-                onChanged: (value) {
-                  setDialogState(() => selectedTipoId = value);
+                    onChanged: (value) {
+                      setDialogState(() => selectedTipoId = value);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: obsCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Observaciones (opcional)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.save, size: 16),
+                label: const Text('Guardar'),
+                onPressed: () async {
+                  final nuevoNumero = numCtrl.text.trim();
+                  final nuevoValor = double.tryParse(valorCtrl.text) ?? 0;
+                  if (nuevoNumero.isEmpty ||
+                      nuevoValor <= 0 ||
+                      selectedTipoId == null) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                        content: Text('Complete los campos obligatorios'),
+                      ),
+                    );
+                    return;
+                  }
+                  Navigator.pop(ctx);
+                  try {
+                    await _service.actualizarDetallesDeposito(
+                      idBanco: _idBanco!,
+                      idDeposito: factura.id!,
+                      numeroDepositoAnterior: factura.numeroDeposito,
+                      nuevoNumeroDeposito: nuevoNumero,
+                      valorAnterior: factura.valor,
+                      nuevoValor: nuevoValor,
+                      idTipoExtraccion: selectedTipoId,
+                      observacion: obsCtrl.text.trim(),
+                    );
+                    await _loadAllData();
+                    _showSuccess('Extracción actualizada correctamente');
+                  } catch (e) {
+                    _showError('$e');
+                  }
                 },
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: obsCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Observaciones (opcional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.save, size: 16),
-            label: const Text('Guardar'),
-            onPressed: () async {
-              final nuevoNumero = numCtrl.text.trim();
-              final nuevoValor = double.tryParse(valorCtrl.text) ?? 0;
-              if (nuevoNumero.isEmpty ||
-                  nuevoValor <= 0 ||
-                  selectedTipoId == null) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(
-                    content: Text('Complete los campos obligatorios'),
-                  ),
-                );
-                return;
-              }
-              Navigator.pop(ctx);
-              try {
-                await _service.actualizarDetallesDeposito(
-                  idBanco: _idBanco!,
-                  idDeposito: factura.id!,
-                  numeroDepositoAnterior: factura.numeroDeposito,
-                  nuevoNumeroDeposito: nuevoNumero,
-                  valorAnterior: factura.valor,
-                  nuevoValor: nuevoValor,
-                  idTipoExtraccion: selectedTipoId,
-                  observacion: obsCtrl.text.trim(),
-                );
-                await _loadAllData();
-                _showSuccess('Extracción actualizada correctamente');
-              } catch (e) {
-                _showError('$e');
-              }
-            },
-          ),
-        ],
-      );
+          );
         },
       ),
     );
@@ -1413,8 +1424,7 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
               _buildDetalleDepositoRow(
                 Icons.comment_outlined,
                 'Observaciones',
-                (factura.observacion != null &&
-                        factura.observacion!.isNotEmpty)
+                (factura.observacion != null && factura.observacion!.isNotEmpty)
                     ? factura.observacion!
                     : '—',
               ),
@@ -1532,7 +1542,10 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
         children: [
           Icon(icon, size: 16, color: Colors.grey[600]),
           const SizedBox(width: 8),
-          Text('$label: ', style: const TextStyle(fontSize: 13, color: Colors.grey)),
+          Text(
+            '$label: ',
+            style: const TextStyle(fontSize: 13, color: Colors.grey),
+          ),
           Expanded(
             child: Text(
               value,
@@ -3046,7 +3059,6 @@ class _DepositosBancariosScreenState extends State<DepositosBancariosScreen>
       ),
     );
   }
-
 
   ElevatedButton _buildSubmitButton({
     required bool isLoading,

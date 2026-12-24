@@ -30,6 +30,7 @@ import '../utils/package_image_picker.dart' as web_picker;
 import '../widgets/checkout_amount_row.dart';
 import '../widgets/checkout_payment_lines_editor.dart';
 import '../money/checkout_totales_moneda.dart';
+import '../money/cobro_v1_medios.dart';
 import '../money/contrato_venta_operacion.dart';
 import '../money/politica_moneda_store.dart';
 import '../money/ticket_v1.dart';
@@ -2259,6 +2260,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     Map<String, double> breakdown,
   ) async {
     try {
+      final conMedios = _conMediosEditados(widget.order);
+      if (conMedios == null) return;
+
       // Obtener datos del usuario
       final userData = await _userPreferencesService.getUserData();
       final idTienda = await _userPreferencesService.getIdTienda();
@@ -2436,7 +2440,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         version: widget.order.versionMonetaria,
         origen: widget.origenTipo,
         selecciones: [
-          for (final item in widget.order.items) item.seleccion?.toJson(),
+          for (final item in conMedios.items) item.seleccion?.toJson(),
         ],
       );
 
@@ -2619,6 +2623,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     return preparado.order;
   }
 
+  /// Lleva el desglose de «Distribuir pagos» a las líneas producto-v1.
+  /// Null: se mostró el error y la venta no se envió.
+  Order? _conMediosEditados(Order order) {
+    final editadas = _editedPaymentLines;
+    if (editadas == null || order.versionMonetaria != 'producto-v1') {
+      return order;
+    }
+    final resultado = CobroV1Medios.aplicar(order.items, editadas);
+    if (resultado.error != null) {
+      _showErrorMessage(resultado.error!);
+      return null;
+    }
+    return order.copyWith(items: resultado.items);
+  }
+
   /// Procesar orden en modo online (flujo original)
   Future<void> _processOnlineOrder(
     String buyerName,
@@ -2679,7 +2698,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       // ya exige el contrato, fn_registrar_venta_v3 rechaza la fila. Se refresca
       // la política y, si falta el contrato, se arma en CUP con el precio y el
       // medio que ya tiene cada línea.
-      final orderParaEnviar = await _conContratoDeOperacion(updatedOrder);
+      final conContrato = await _conContratoDeOperacion(updatedOrder);
+      if (conContrato == null) return;
+      final orderParaEnviar = _conMediosEditados(conContrato);
       if (orderParaEnviar == null) return;
 
       // Finalize the order

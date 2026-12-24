@@ -763,6 +763,7 @@ class DepositosBancariosService {
   Future<DepositoBancario> crearDeposito({
     required int idBanco,
     required String numeroDeposito,
+    required String solicitudId,
     required double valor,
     required DateTime fechaProcesamiento,
     int? idTipoExtraccion,
@@ -774,85 +775,52 @@ class DepositosBancariosService {
       final storeId = await _userPrefs.getIdTienda();
       if (storeId == null) throw Exception('No se pudo obtener ID de tienda');
 
-      final saldoActual = await getSaldoDisponible(idBanco);
-      if (saldoActual < valor) {
-        throw Exception(
-          'Saldo insuficiente. Saldo disponible: \$${saldoActual.toStringAsFixed(2)}, valor de depósito: \$${valor.toStringAsFixed(2)}',
-        );
-      }
-
-      final estadoInicial = await getEstadoInicial();
-      if (estadoInicial == null) {
-        throw Exception(
-          'No hay estados configurados. Configure al menos un estado en el nomenclador.',
-        );
-      }
-
-      print(
-        '🔍 Estado inicial resuelto: id=${estadoInicial.id} denominacion=${estadoInicial.denominacion} orden=${estadoInicial.orden}',
+      final response = await _supabase.rpc(
+        'dep_crear_extraccion_atomica',
+        params: {
+          'p_idtienda': storeId,
+          'p_id_banco': idBanco,
+          'p_solicitud_id': solicitudId,
+          'p_numero_deposito': numeroDeposito,
+          'p_valor': valor,
+          'p_fecha_procesamiento': fechaProcesamiento
+              .toIso8601String()
+              .split('T')
+              .first,
+          'p_id_tipo_extraccion': idTipoExtraccion,
+          'p_observacion': observacion,
+        },
       );
-
-      final insertData = {
-        'idtienda': storeId,
-        'id_banco': idBanco,
-        'numero_deposito': numeroDeposito,
-        'valor': valor,
-        'fecha_procesamiento': fechaProcesamiento
-            .toIso8601String()
-            .split('T')
-            .first,
-        'id_estado': estadoInicial.id,
-        if (idTipoExtraccion != null) 'id_tipo_extraccion': idTipoExtraccion,
-        if (observacion != null && observacion.isNotEmpty)
-          'observacion': observacion,
-        'created_at': DateTime.now().toIso8601String(),
-      };
-      print(
-        '🔍 Insertando extracción con id_estado=${insertData['id_estado']}',
+      final deposito = DepositoBancario.fromJson(
+        Map<String, dynamic>.from(response as Map),
       );
-
-      final response = await _supabase
-          .from('dep_dat_deposito')
-          .insert(insertData)
-          .select(
-            '*, estado:id_estado(denominacion, color), tipo_extraccion:id_tipo_extraccion(denominacion, color), banco:id_banco(denominacion)',
-          )
-          .single();
-
-      print(
-        '🔍 Respuesta insert depósito: id_estado=${response['id_estado']} estado=${response['estado']}',
-      );
-
-      final deposito = DepositoBancario.fromJson(response);
+      final existentes = fotosEntradas.isEmpty
+          ? <dynamic>[]
+          : await _supabase
+                .from('dep_dat_deposito_foto')
+                .select('numero_pagina')
+                .eq('id_deposito', deposito.id!);
+      final paginas = existentes.map((foto) => foto['numero_pagina']).toSet();
 
       for (int i = 0; i < fotosEntradas.length; i++) {
+        if (paginas.contains(i + 1)) continue;
         final entrada = fotosEntradas[i];
-        await agregarFotoDeposito(
-          idDeposito: deposito.id!,
-          bytes: entrada.bytes,
-          fileName: entrada.nombre,
-          numeroPagina: i + 1,
-          mimeType: entrada.mimeType,
-          nombreArchivo: entrada.nombre,
-        );
+        try {
+          await agregarFotoDeposito(
+            idDeposito: deposito.id!,
+            bytes: entrada.bytes,
+            fileName: entrada.nombre,
+            numeroPagina: i + 1,
+            mimeType: entrada.mimeType,
+            nombreArchivo: entrada.nombre,
+          );
+        } catch (_) {
+          throw Exception(
+            'La extracción #${deposito.id} ya está registrada y descontada. '
+            'Falló el adjunto ${i + 1}. Reintente sin cambiar los datos; no se volverá a descontar.',
+          );
+        }
       }
-
-      await _upsertSaldo(
-        storeId,
-        idBanco,
-        saldoActual - valor,
-        saldoActual,
-        'descuento_deposito',
-        'Depósito #$numeroDeposito: -\$${valor.toStringAsFixed(2)}',
-      );
-
-      await _supabase.from('dep_hist_estado_deposito').insert({
-        'id_deposito': deposito.id,
-        'id_estado_anterior': estadoInicial.id,
-        'id_estado_nuevo': estadoInicial.id,
-        'observacion': 'Depósito creado',
-        'created_at': DateTime.now().toIso8601String(),
-      });
 
       print(
         '✅ Depósito #$numeroDeposito creado con ${fotosEntradas.length} foto(s). Saldo descontado: \$${valor.toStringAsFixed(2)}',
@@ -981,8 +949,7 @@ class DepositosBancariosService {
       };
       // null = no tocar la observación; cadena vacía = borrarla.
       if (observacion != null) {
-        updateData['observacion'] =
-            observacion.isEmpty ? null : observacion;
+        updateData['observacion'] = observacion.isEmpty ? null : observacion;
       }
       await _supabase
           .from('dep_dat_deposito')

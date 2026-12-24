@@ -98,8 +98,15 @@ AS $function$
 DECLARE
     v_saldo numeric;
 BEGIN
-    IF TG_OP <> 'INSERT' THEN
+    -- Append-only salvo revertir un consumo (anular compra que usó crédito).
+    IF TG_OP = 'UPDATE' THEN
         RAISE EXCEPTION 'El crédito del proveedor no se modifica' USING ERRCODE = '22023';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        IF OLD.tipo <> 'consumo' THEN
+            RAISE EXCEPTION 'El crédito del proveedor no se modifica' USING ERRCODE = '22023';
+        END IF;
+        RETURN OLD;
     END IF;
     SELECT COALESCE(sum(CASE WHEN c.tipo = 'alta' THEN c.monto ELSE -c.monto END), 0)
       INTO v_saldo

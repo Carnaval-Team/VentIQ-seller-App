@@ -1101,6 +1101,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
   }) {
     final basePrice = _getEffectiveBasePrice(product, variant);
     if (_monedaPorProducto && _monedaLinea == 'USD') {
+      final listaUsd = _precioListaUsd(product, variant);
+      if (listaUsd != null) return listaUsd;
       return Text(
         _fmtUnitario(product, variant, basePrice),
         style: TextStyle(
@@ -1317,9 +1319,32 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     );
   }
 
+  /// Precio de lista vs. general cuando la línea se vende en USD.
+  Widget? _precioListaUsd(
+    Product product,
+    ProductVariant? variant, {
+    double fontSize = 16,
+  }) {
+    final esLista = (variant?.origenPrecio ?? product.origenPrecio) == 'lista';
+    if (!esLista) return null;
+    final lista = _precioEnMoneda(product, variant, 1);
+    if (lista == null) return null;
+    final general = variant?.precioGeneralUsd ?? product.precioGeneralUsd;
+    return PrecioListaReferencia(
+      precioTpv: double.parse(lista),
+      precioGeneral: (general != null && general > 0) ? general : null,
+      moneda: 'USD',
+      color: widget.categoryColor,
+      fontSize: fontSize,
+      formatImporte: (importe) => '${_fmtNumero(importe)} USD',
+    );
+  }
+
   Widget _buildVariantPriceSection(Product product, ProductVariant variant) {
     final basePrice = _getEffectiveBasePrice(product, variant);
     if (_monedaPorProducto && _monedaLinea == 'USD') {
+      final listaUsd = _precioListaUsd(product, variant, fontSize: 13);
+      if (listaUsd != null) return listaUsd;
       return Text(
         _fmtUnitario(product, variant, basePrice),
         style: TextStyle(

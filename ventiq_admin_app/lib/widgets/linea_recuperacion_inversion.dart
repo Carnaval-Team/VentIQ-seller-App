@@ -17,11 +17,20 @@ class LineaRecuperacionInversion extends StatefulWidget {
   final String nombreProducto;
   final bool compacta;
 
+  /// Si se indica, el estudio se acota a ese isotanque
+  /// (`EstudioInversionService.cargarIsotanque`).
+  final String? isotanque;
+
+  /// En modo compacto, permite abrir el estudio al tocar la línea.
+  final bool abrirAlTocar;
+
   const LineaRecuperacionInversion({
     super.key,
     required this.idProducto,
     required this.nombreProducto,
     this.compacta = false,
+    this.isotanque,
+    this.abrirAlTocar = false,
   });
 
   @override
@@ -53,8 +62,19 @@ class _LineaRecuperacionInversionState extends State<LineaRecuperacionInversion>
     setState(() {
       _permitido = true;
       _listo = true;
-      _futuro = EstudioInversionService().cargar(widget.idProducto);
+      _futuro = _cargarEstudio();
     });
+  }
+
+  Future<EstudioInversion> _cargarEstudio() {
+    final isotanque = widget.isotanque?.trim();
+    if (isotanque == null || isotanque.isEmpty) {
+      return EstudioInversionService().cargar(widget.idProducto);
+    }
+    return EstudioInversionService().cargarIsotanque(
+      widget.idProducto,
+      isotanque,
+    );
   }
 
   @override
@@ -78,29 +98,59 @@ class _LineaRecuperacionInversionState extends State<LineaRecuperacionInversion>
         }
         final marca = marcaRecuperacionDe(snapshot.data!);
         if (marca == null) return const SizedBox.shrink();
+        final flujo = flujoCantidadActualDe(snapshot.data!);
         if (widget.compacta) {
+          final colorCompacta = marca.superoLimite
+              ? AppColors.primary
+              : AppColors.warning;
+          final contenido = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Estudio de inversión',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (widget.abrirAlTocar)
+                    Icon(
+                      Icons.open_in_new,
+                      size: 14,
+                      color: colorCompacta,
+                    ),
+                ],
+              ),
+              if (flujo != null && !flujo.vacio) ...[
+                const SizedBox(height: 6),
+                BarraFlujoCantidad(flujo: flujo),
+              ],
+              const SizedBox(height: 8),
+              BarraRecuperacion(marca: marca),
+            ],
+          );
           return Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Estudio de inversión',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                BarraRecuperacion(marca: marca),
-              ],
-            ),
+            child: widget.abrirAlTocar
+                ? Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: _abrir,
+                      borderRadius: BorderRadius.circular(8),
+                      child: contenido,
+                    ),
+                  )
+                : contenido,
           );
         }
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: _Linea(marca: marca, alAbrir: _abrir),
+          child: _Linea(marca: marca, flujo: flujo, alAbrir: _abrir),
         );
       },
     );
@@ -111,19 +161,21 @@ class _LineaRecuperacionInversionState extends State<LineaRecuperacionInversion>
       context,
       idProducto: widget.idProducto,
       nombreProducto: widget.nombreProducto,
+      isotanque: widget.isotanque,
     );
     if (!cambio || !mounted) return;
     setState(() {
-      _futuro = EstudioInversionService().cargar(widget.idProducto);
+      _futuro = _cargarEstudio();
     });
   }
 }
 
 class _Linea extends StatelessWidget {
   final MarcaRecuperacion marca;
+  final FlujoCantidad? flujo;
   final VoidCallback alAbrir;
 
-  const _Linea({required this.marca, required this.alAbrir});
+  const _Linea({required this.marca, this.flujo, required this.alAbrir});
 
   @override
   Widget build(BuildContext context) {
@@ -154,6 +206,10 @@ class _Linea extends StatelessWidget {
                     Icon(Icons.open_in_new, size: 18, color: color),
                   ],
                 ),
+                if (flujo != null && !flujo!.vacio) ...[
+                  const SizedBox(height: 10),
+                  BarraFlujoCantidad(flujo: flujo!),
+                ],
                 const SizedBox(height: 10),
                 BarraRecuperacion(marca: marca),
               ],
@@ -174,6 +230,8 @@ class BarraFlujoCantidad extends StatelessWidget {
   static const Color _merma = Color(0xFFC62828);
   static const Color _vendido = Color(0xFF194B8C);
   static const Color _falta = Color(0xFF90A4AE);
+  static const Color _pista = Color(0xFFDDE3EA);
+  static const Color _bordePista = Color(0xFFC2CCD6);
 
   @override
   Widget build(BuildContext context) {
@@ -200,43 +258,52 @@ class BarraFlujoCantidad extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final ancho = constraints.maxWidth;
-                final wMerma = ancho * flujo.fraccionMerma;
-                final wVendido = ancho * flujo.fraccionVendido;
-                final wFalta = ancho * flujo.fraccionFalta;
+                final wVendido = (ancho * flujo.fraccionVendido).clamp(0.0, ancho);
+                final fracInv = flujo.fraccionParaInversion;
+                final posInv =
+                    fracInv == null ? null : (ancho * fracInv).clamp(0.0, ancho);
+                final hastaInv =
+                    posInv == null || wVendido < posInv ? wVendido : posInv;
+                final exceso = posInv == null
+                    ? 0.0
+                    : (wVendido - posInv).clamp(0.0, ancho - posInv);
                 return Stack(
                   children: [
                     const DecoratedBox(
-                      decoration: BoxDecoration(color: AppColors.surfaceVariant),
+                      decoration: BoxDecoration(
+                        color: _pista,
+                        border: Border.fromBorderSide(
+                          BorderSide(color: _bordePista, width: 1),
+                        ),
+                      ),
                       child: SizedBox.expand(),
                     ),
-                    Row(
-                      children: [
-                        if (wMerma > 0)
-                          SizedBox(
-                            width: wMerma,
-                            child: const ColoredBox(
-                              color: _merma,
-                              child: SizedBox.expand(),
-                            ),
-                          ),
-                        if (wVendido > 0)
-                          SizedBox(
-                            width: wVendido,
-                            child: const ColoredBox(
-                              color: _vendido,
-                              child: SizedBox.expand(),
-                            ),
-                          ),
-                        if (wFalta > 0)
-                          SizedBox(
-                            width: wFalta,
-                            child: const ColoredBox(
-                              color: _falta,
-                              child: SizedBox.expand(),
-                            ),
-                          ),
-                      ],
-                    ),
+                    if (hastaInv > 0)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: hastaInv,
+                        child: const ColoredBox(color: _vendido),
+                      ),
+                    if (exceso > 0 && posInv != null)
+                      Positioned(
+                        left: posInv,
+                        top: 0,
+                        bottom: 0,
+                        width: exceso,
+                        child: const ColoredBox(color: AppColors.success),
+                      ),
+                    if (posInv != null)
+                      Positioned(
+                        left: (posInv - 1).clamp(0, ancho - 2),
+                        top: 0,
+                        bottom: 0,
+                        child: const SizedBox(
+                          width: 2,
+                          child: ColoredBox(color: AppColors.textPrimary),
+                        ),
+                      ),
                   ],
                 );
               },
@@ -248,9 +315,15 @@ class BarraFlujoCantidad extends StatelessWidget {
           spacing: 16,
           runSpacing: 4,
           children: [
-            _dato('Merma', _cantidad(flujo.merma), _merma),
-            _dato('Vendido', _cantidad(flujo.vendido), _vendido),
-            _dato('Falta', _cantidad(flujo.falta), _falta),
+            _dato('Comprados', _cantidad(flujo.recibidas), _falta),
+            _dato('Vendidos', _cantidad(flujo.vendido), _vendido),
+            _dato('Mermas', _cantidad(flujo.merma), _merma),
+            if (flujo.paraInversion != null)
+              _dato(
+                'Para retorno de inversión',
+                _cantidad(flujo.paraInversion!),
+                AppColors.textPrimary,
+              ),
           ],
         ),
       ],
@@ -267,14 +340,14 @@ class BarraFlujoCantidad extends StatelessWidget {
     return Text.rich(
       TextSpan(
         text: '$etiqueta ',
-        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        style: const TextStyle(color: AppColors.textSecondary, fontSize: 17),
         children: [
           TextSpan(
             text: '$valor u.',
             style: TextStyle(
               color: color,
               fontWeight: FontWeight.w700,
-              fontSize: 12,
+              fontSize: 17,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -301,45 +374,55 @@ class BarraRecuperacion extends StatelessWidget {
       children: [
         SizedBox(
               height: 14,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final ancho = constraints.maxWidth;
-                  final avance = ancho * marca.fraccionActual;
-                  final limite = ancho * marca.fraccionLimite;
-                  return Stack(
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceVariant,
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: const SizedBox.expand(),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: SizedBox(
-                          width: avance,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: color,
-                              borderRadius: BorderRadius.circular(7),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(7),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final ancho = constraints.maxWidth;
+                    final avance = (ancho * marca.fraccionActual).clamp(0.0, ancho);
+                    final limite = (ancho * marca.fraccionLimite).clamp(0.0, ancho);
+                    final hastaLimite = avance < limite ? avance : limite;
+                    final exceso = (avance - limite).clamp(0.0, ancho - limite);
+                    return Stack(
+                      children: [
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Color(0xFFDDE3EA),
+                            border: Border.fromBorderSide(
+                              BorderSide(color: Color(0xFFC2CCD6), width: 1),
                             ),
-                            child: const SizedBox.expand(),
+                          ),
+                          child: SizedBox.expand(),
+                        ),
+                        if (hastaLimite > 0)
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: hastaLimite,
+                            child: ColoredBox(color: color),
+                          ),
+                        if (exceso > 0)
+                          Positioned(
+                            left: limite,
+                            top: 0,
+                            bottom: 0,
+                            width: exceso,
+                            child: const ColoredBox(color: AppColors.success),
+                          ),
+                        Positioned(
+                          left: (limite - 1).clamp(0, ancho - 2),
+                          top: 0,
+                          bottom: 0,
+                          child: const SizedBox(
+                            width: 2,
+                            child: ColoredBox(color: AppColors.textPrimary),
                           ),
                         ),
-                      ),
-                      Positioned(
-                        left: (limite - 1).clamp(0, ancho - 2),
-                        top: 0,
-                        bottom: 0,
-                        child: const SizedBox(
-                          width: 2,
-                          child: ColoredBox(color: AppColors.textPrimary),
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -348,7 +431,7 @@ class BarraRecuperacion extends StatelessWidget {
               runSpacing: 4,
               children: [
                 _dato('Va por', usd(marca.recaudado), color),
-                _dato('Saldo inversión', usd(marca.limite), AppColors.textPrimary),
+                _dato('Saldo Invertido', usd(marca.limite), AppColors.textPrimary),
                 _dato(
                   'Total',
                   marca.totalVenta == null ? 'Sin precio' : usd(marca.totalVenta!),
@@ -361,7 +444,7 @@ class BarraRecuperacion extends StatelessWidget {
             padding: EdgeInsets.only(top: 6),
             child: Text(
               'El recaudado está incompleto: hay ventas sin tasa de ese día.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 17),
             ),
           ),
       ],
@@ -372,13 +455,14 @@ class BarraRecuperacion extends StatelessWidget {
     return Text.rich(
       TextSpan(
         text: '$etiqueta ',
-        style: const TextStyle(color: AppColors.textSecondary),
+        style: const TextStyle(color: AppColors.textSecondary, fontSize: 17),
         children: [
           TextSpan(
             text: valor,
             style: TextStyle(
               color: color,
               fontWeight: FontWeight.w700,
+              fontSize: 17,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),

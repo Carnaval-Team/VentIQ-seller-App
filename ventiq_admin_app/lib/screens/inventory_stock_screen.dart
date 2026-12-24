@@ -1216,32 +1216,43 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
 
   void _showInventoryGroupDetails(_StockCardGroup semilla) {
     final screenW = MediaQuery.of(context).size.width;
-    final screenH = MediaQuery.of(context).size.height;
     final narrow = screenW < 420;
-    final pad = narrow ? 12.0 : 20.0;
 
-    showDialog(
-      context: context,
-      builder: (context) => _DetalleQueRecarga(
-        recargar: _refreshInventoryData,
-        contenido: (context, trasCambio) {
-          final group = _grupoVisible(semilla) ?? semilla;
-          final item = group.primary;
-          return Dialog(
-        insetPadding: EdgeInsets.symmetric(
-          horizontal: narrow ? 12 : 24,
-          vertical: 24,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 520,
-            maxHeight: screenH * 0.85,
-            minWidth: 0,
-          ),
-          child: Padding(
-            padding: EdgeInsets.all(pad),
-            child: Column(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => _DetalleQueRecarga(
+          recargar: _refreshInventoryData,
+          contenido: (context, trasCambio) {
+            final group = _grupoVisible(semilla) ?? semilla;
+            final item = group.primary;
+            final ancho = MediaQuery.sizeOf(context).width;
+            final padH = ancho >= 900 ? 28.0 : (narrow ? 12.0 : 20.0);
+            return Scaffold(
+              backgroundColor: AppColors.background,
+              appBar: AppBar(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                title: Text(
+                  item.nombreProducto,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              body: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1200),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: padH,
+                        vertical: 16,
+                      ),
+                      child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
@@ -1474,34 +1485,51 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
         },
       ),
-    );
+    ),
+  );
   }
 
   void _showInventorySummaryDetails(InventorySummaryByUser semilla) {
     final narrow = MediaQuery.of(context).size.width < 420;
-    showDialog(
-      context: context,
-      builder: (context) => _DetalleQueRecarga(
-        recargar: _refreshInventoryData,
-        contenido: (context, trasCambio) {
-          final summary = _resumenVisible(semilla);
-          return Dialog(
-        insetPadding: EdgeInsets.symmetric(
-          horizontal: narrow ? 12 : 24,
-          vertical: 24,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 520,
-            maxHeight: MediaQuery.of(context).size.height * 0.85,
-          ),
-          child: Padding(
-            padding: EdgeInsets.all(narrow ? 12 : 20),
-            child: Column(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => _DetalleQueRecarga(
+          recargar: _refreshInventoryData,
+          contenido: (context, trasCambio) {
+            final summary = _resumenVisible(semilla);
+            final ancho = MediaQuery.sizeOf(context).width;
+            final padH = ancho >= 900 ? 28.0 : (narrow ? 12.0 : 20.0);
+            return Scaffold(
+              backgroundColor: AppColors.background,
+              appBar: AppBar(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                title: Text(
+                  summary.productoNombre,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              body: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1200),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: padH,
+                        vertical: 16,
+                      ),
+                      child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Header
@@ -1744,10 +1772,13 @@ class _InventoryStockScreenState extends State<InventoryStockScreen> {
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
         },
       ),
-    );
+    ),
+  );
   }
 
   _StockCardGroup? _grupoVisible(_StockCardGroup semilla) {

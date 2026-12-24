@@ -582,9 +582,22 @@ class _ComprasListScreenState extends State<ComprasListScreen> {
   // Cifras
   // ==========================================================================
 
+  static const _estadosExcluidosTotales = {'cancelada', 'anulada'};
+
+  bool get _excluirInactivasDeTotales =>
+      !_estadosExcluidosTotales.contains(_estado);
+
+  int get _comprasExcluidasDeTotales => _excluirInactivasDeTotales
+      ? _compras.where((c) => _estadosExcluidosTotales.contains(c.estado)).length
+      : 0;
+
   Map<String, TotalesCompra> _totalesPorMoneda() {
     final mapa = <String, TotalesCompra>{};
+    final excluir = _excluirInactivasDeTotales;
     for (final fila in _compras) {
+      if (excluir && _estadosExcluidosTotales.contains(fila.estado)) {
+        continue;
+      }
       final moneda = fila.monedaTotal.trim().isEmpty
           ? '—'
           : fila.monedaTotal.trim();
@@ -696,6 +709,18 @@ class _ComprasListScreenState extends State<ComprasListScreen> {
             ),
           ],
         ),
+        if (_comprasExcluidasDeTotales > 0) ...[
+          const SizedBox(height: 6),
+          Text(
+            _comprasExcluidasDeTotales == 1
+                ? 'No incluye 1 compra anulada o cancelada.'
+                : 'No incluye $_comprasExcluidasDeTotales compras anuladas o canceladas.',
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
         if (_filtrosActivos > 0) ...[
           const SizedBox(height: 12),
           Wrap(

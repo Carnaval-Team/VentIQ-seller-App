@@ -318,7 +318,7 @@ const ConceptoAyuda ayudaCostoAterrizado = ConceptoAyuda(
         'devolución, el bruto coincide con el neto y NO se suma aparte.',
     'Ajustes aplicados: flete, seguro, aduana… repartidos por cantidad sobre lo '
         'recibido. «Por asignar» es lo que falta recibir.',
-    'Total aterrizado = valor recibido + cargo neto + ajustes aplicados.',
+    'Costo aterrizado = productos recibidos con sus costos adicionales incluidos.',
   ],
   ejemplo:
       'Factura recibida 1.334,55 + importadora 40,04 + seguro 700 = 2.074,59 USD. '

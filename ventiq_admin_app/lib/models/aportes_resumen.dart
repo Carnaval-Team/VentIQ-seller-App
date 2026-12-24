@@ -32,6 +32,7 @@ const Map<String, String> _etiquetasNaturaleza = {
   'anticipo': 'Anticipo',
   'pasivo': 'Pasivo',
   'capital': 'Capital',
+  'credito_proveedor': 'Crédito proveedor',
 };
 
 /// Un aporte de un inversor a la compra.
@@ -154,10 +155,16 @@ class AportesResumen {
   /// Suma de los aportes vigentes (`estado = 'aportado'`).
   final double aportado;
 
+  /// Aportes vigentes que no vienen del crédito del proveedor.
+  final double aportadoEfectivo;
+
+  /// Crédito del proveedor ya aplicado (aportes `credito_proveedor` o wallet).
+  final double creditoAplicado;
+
   /// Suma de los aportes ya devueltos. No se resta de [aportado].
   final double devuelto;
 
-  /// `total - aportado`, nunca negativo.
+  /// Lo que falta cubrir con aportes en efectivo, nunca negativo.
   final double faltante;
 
   /// Porcentaje cubierto por los aportes vigentes (0..100, dos decimales).
@@ -182,6 +189,8 @@ class AportesResumen {
     this.moneda = '',
     this.total = 0,
     this.aportado = 0,
+    this.aportadoEfectivo = 0,
+    this.creditoAplicado = 0,
     this.devuelto = 0,
     this.faltante = 0,
     this.pct = 0,
@@ -190,6 +199,8 @@ class AportesResumen {
     this.motivoBloqueo,
     this.aportes = const [],
   });
+
+  bool get tieneCredito => creditoAplicado > 0.009;
 
   /// Aportes que hoy cubren la compra (todo lo que no está devuelto).
   List<AporteInversor> get aportesVigentes =>
@@ -263,6 +274,8 @@ class AportesResumen {
     moneda: j['moneda']?.toString() ?? '',
     total: _numero(j['total']),
     aportado: _numero(j['aportado']),
+    aportadoEfectivo: _numero(j['aportado_efectivo']),
+    creditoAplicado: _numero(j['credito_aplicado']),
     devuelto: _numero(j['devuelto']),
     faltante: _numero(j['faltante']),
     pct: _numero(j['pct']),

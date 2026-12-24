@@ -41,9 +41,11 @@ ComprasTamano comprasTamanoDe(double ancho) {
 final NumberFormat _fmtImporte = NumberFormat('#,##0.00');
 final NumberFormat _fmtCantidad = NumberFormat('#,##0.####');
 
-String formatearImporte(num valor) => _fmtImporte.format(valor);
+String formatearImporte(num valor) =>
+    _fmtImporte.format(valor).replaceAll(',', ' ');
 
-String formatearCantidad(num valor) => _fmtCantidad.format(valor);
+String formatearCantidad(num valor) =>
+    _fmtCantidad.format(valor).replaceAll(',', ' ');
 
 /// Importe con su moneda delante del número no: el repo escribe "1.240,00 CUP".
 String formatearImporteMoneda(num valor, String moneda) {

@@ -7,6 +7,27 @@ Reglas:
 - La columna «Main» dice si el defecto existe allí hoy. Si existe, el arreglo viaja con la fase 1 del plan.
 - Un defecto de cliente (app) se anota igual: la versión que se publique tiene que incluirlo.
 
+## Liquidación FDI: devolución de capital — 2026-12-22
+
+Scripts en `ventiq_admin_app/lib/sql/devolucion_capital/`. Main no tiene el módulo: todo viaja con la serie completa (ver `tasks/plan_sync_newa_main.md`).
+
+| # | Síntoma | Causa | Arreglo | Script | Main | Estado |
+|---|---------|-------|---------|--------|------|--------|
+| L1 | El capital se devolvía en la moneda del aporte aunque la venta fuera en otra | `fn_fdi_capital_general` / `fn_fdi_capital_a_devolver` usaban `fdi_v_capital_pendiente.moneda` | Reparto por monedas cobradas con la tasa de la venta; pendiente por `monto_equivalente_aporte` | `13_capital_en_moneda_venta.sql` | No existe | Aplicado en newa |
+| L2 | «El capital devuelto (101371.00) supera el aporte de la línea (28025.44)» | El trigger `fn_fdi_devolucion_guardar` comparaba CUP contra el tope en USD | El trigger suma `monto_equivalente_aporte` | `13` | No existe | Aplicado en newa |
+| L3 | `uq_fdi_devolucion_aporte_origen` duplicado al confirmar | Un aporte genera una fila por moneda y los índices no tenían `moneda` | `moneda` en los tres índices únicos | `13` | No existe | Aplicado en newa |
+| L4 | Detalle de la liquidación con Inversión 0 | Con inversores, `monto_inversion` del detalle queda en 0; el capital vive en `fdi_dat_inversor_devolucion` | El diálogo suma las devoluciones por moneda | `fdi_liquidacion_detalle_dialog.dart` | Cliente | Hecho |
+| L5 | Liquidación 39: Vendido ≠ Inversión + Ganancia (faltaban 47.15 USD) | `fdi_v_aporte_linea` no asignaba los ajustes de compra financiados; la liquidación general no devolvía costos de recepción; el trigger rechazaba filas `costo_recepcion` | Ajustes repartidos por línea, costos de recepción en la liquidación general y tope propio en el trigger | `14_capital_ajustes_y_costo_recepcion.sql` | No existe | Aplicado en newa |
+| L6 | Datos de la liquidación 39 sin el capital de L5 | Creada antes de 14 | Completa 20 026 CUP + 23.59 USD en las cuentas de los inversores | `15_reparar_liquidacion_39_newa.sql` (solo newa) | No aplica | Aplicado en newa |
+| L7 | Paso 2 mostraba la inversión completa aunque se marcara extraer; ganancia al fondo no respetaba «partes iguales» ni enteros | La pantalla usaba `tramo.monto` y un reparto propio | `_alFondo(tramo)` y `repartirGanancia` en la ganancia al fondo | `fdi_liquidacion_screen.dart` | Cliente | Hecho |
+| L8 | Listado de liquidaciones y «Ya liquidado en este período» con Inversión 0 | Mismo origen que L4: `monto_inversion` del detalle en 0 | `fn_fdi_liquidaciones` devuelve el capital devuelto por moneda cuando el guardado es 0 (no escribe la columna: la lee `fn_fdi_ajuste_correccion_liquidacion`) | `16_liquidaciones_inversion_devuelta.sql` | No existe | Aplicado en newa |
+| L9 | % de «Inversión por inversor» (aporte) distinto del de «Cuenta de cada inversor» | Arriba el % de aporte en la compra; abajo la parte del capital de la liquidación. Difieren cuando un inversor financió solo él un costo de recepción | Todos muestran la parte del capital de la liquidación (`_pctTramo`) | `fdi_liquidacion_screen.dart` | Cliente | Hecho |
+| L10 | Liquidación 40: capital + ganancia > vendido (21 572.97 CUP y 25.37 USD de más en ganancia) | La ganancia salía del reporte (precio promedio, 2.2093 USD/u) y el capital del costo de compra (2.2357 USD/u); la RPC no veía el capital al validar porque `monto_inversion` queda en 0 | Pantalla: con capital, ganancia por moneda = vendido − capital. Servidor: `LIQUIDACION_EXCEDE_VENDIDO` por moneda | `fdi_liquidacion_screen.dart` + `17_liquidacion_tope_vendido.sql` | No existe | Aplicado en newa |
+| L11 | Datos de la liquidación 40 con la ganancia de más (pendiente de pago, sin pagar) | Creada antes de L10 | Decidido por el dueño: bajar la ganancia pendiente a vendido − capital. Queda 75 182.50 CUP y 88.44 USD por inversor (+0.01 USD de remanente a Yoelvis); cuadra exacto en las dos monedas | `18_reparar_liquidacion_40_newa.sql` (solo newa) | No aplica | Aplicado en newa |
+| L12 | Ganancia repartida con centavos (liq. 41: 105 484.99 CUP y 124.09 USD por inversor, remanente 0.03), aunque la pantalla la muestra en enteros | El trigger `fn_fdi_repartir_ganancia` se reescribió en `compra/01_motor_dinero.sql` (l. 264) con `trunc(…, 2)` y, en reparto por %, el último inversor absorbe la diferencia. El diseño original (`fondo_inversion_inversores.sql` l. 121) truncaba a enteros y dejaba el resto como remanente en el fondo. `sql_updates/fix_fdi_reparto_ganancia_retirada_cero.sql` copió el cuerpo con centavos. El cliente (`repartirGanancia`) sigue en enteros, así que preview y servidor no coinciden | Decidido por el dueño: `trunc(…)` entero en los dos modos, sin que el último absorba; el resto queda en `remanente` del de mayor % (lo escribe 04). Liq. 41 reparada: lo pedido era 316 455.00 CUP y 372.30 USD → 105 485 CUP c/u (remanente 0) y 124 USD c/u (+0.30 de remanente a Yoelvis) | `19_reparto_ganancia_enteros.sql` + `20_reparar_liquidacion_41_newa.sql` (solo newa) | Main tiene el cuerpo con centavos: viaja el 19 | Aplicado en newa |
+
+Falta: una liquidación nueva en newa con ventas CUP+USD y una compra con ajuste y costo de recepción, para ver el flujo completo con el SQL ya corregido.
+
 ## Listas de precios por TPV (F0–F5a) — 2026-12-10
 
 Trabajo del plan `tasks/plan_listas_precios_tpv.md`. Todo aplicado **solo en newa**;
