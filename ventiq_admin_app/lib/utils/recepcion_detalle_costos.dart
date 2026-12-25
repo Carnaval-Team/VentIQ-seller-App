@@ -6,6 +6,8 @@
 /// cuando la factura era 2.00.
 library;
 
+import 'costo_recepcion.dart';
+
 /// Un concepto cobrado en la recepción (importadora, flete, aduana…).
 class CostoAdicionalDetalle {
   /// Denominación del tipo de costo; nunca vacía.
@@ -61,7 +63,9 @@ List<CostoAdicionalDetalle> costosAdicionalesDesde(Object? raw) {
     final monto = _num(item['monto_usd'] ?? item['monto']);
     final unitario = item.containsKey('monto_unitario')
         ? _num(item['monto_unitario'])
-        : (monto == 0 ? 0.0 : monto); // sin unidad declarada: se muestra el total
+        : (monto == 0
+              ? 0.0
+              : monto); // sin unidad declarada: se muestra el total
     if (!monto.isFinite) continue;
     costos.add(
       CostoAdicionalDetalle(
@@ -79,12 +83,18 @@ double totalCostosAdicionales(List<CostoAdicionalDetalle> costos) =>
     costos.fold<double>(0, (acc, c) => acc + c.monto);
 
 /// `Importadora: 5,000.00 USD (0.20/u) · Flete: 100.00 USD (0.04/u)`.
-String textoCostosAdicionales(List<CostoAdicionalDetalle> costos) => costos
+///
+/// Con [cantidad], el unitario usa los decimales justos para que
+/// `cantidad × unitario` reconstruya el importe del concepto.
+String textoCostosAdicionales(
+  List<CostoAdicionalDetalle> costos, {
+  double? cantidad,
+}) => costos
     .where((c) => c.conImporte)
     .map(
       (c) =>
           '${c.concepto}: ${_grupo(c.monto)} USD '
-          '(${c.unitario.toStringAsFixed(2)}/u)',
+          '(${formatCostoUnitario(c.unitario, cantidad: cantidad, importe: c.monto)}/u)',
     )
     .join(' · ');
 

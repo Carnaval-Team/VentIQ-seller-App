@@ -2903,7 +2903,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                           ] else if (item['precio_unitario'] != null) ...[
                             const SizedBox(height: 4),
                             Text(
-                              '${_asItemNum(item['costo_real']) > 0 ? 'Costo factura' : 'Precio'}: \$${_formatFieldValue(_itemDisplayUnitPrice(item, precioEsUnidadBase: precioEsUnidadBase))}',
+                              '${_asItemNum(item['costo_real']) > 0 ? 'Costo factura' : 'Precio'}: \$${_textoUnitarioLinea(item, precioEsUnidadBase: precioEsUnidadBase)}',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -2922,7 +2922,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                                   0.0001) ...[
                             const SizedBox(height: 2),
                             Text(
-                              'Costo final: \$${_formatFieldValue(_asItemNum(item['costo_real']))}',
+                              'Costo final: \$${formatCostoUnitario(_asItemNum(item['costo_real']), cantidad: _asItemNum(item['cantidad'] ?? item['cantidad_fisica']), importe: _itemLineTotal(item, precioEsUnidadBase: precioEsUnidadBase))}',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -2933,7 +2933,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                             if (costosLinea.isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                'Incluye: ${textoCostosAdicionales(costosLinea)}',
+                                'Incluye: ${textoCostosAdicionales(costosLinea, cantidad: _asItemNum(item['cantidad'] ?? item['cantidad_fisica']))}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: Colors.teal[600],
@@ -3226,6 +3226,21 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     if (tipo.contains('extraccion') || tipo.contains('extracción')) return true;
     // Merma, consumo, devolución proveedor, etc. (salida de inventario).
     return accion == 'salida';
+  }
+
+  /// Unitario de la línea: 2 decimales si reconstruyen el importe; si no, más.
+  String _textoUnitarioLinea(
+    Map<String, dynamic> item, {
+    bool precioEsUnidadBase = false,
+  }) {
+    final unitario = _itemDisplayUnitPrice(
+      item,
+      precioEsUnidadBase: precioEsUnidadBase,
+    );
+    return formatCostoUnitario(
+      unitario,
+      cantidad: _asItemNum(item['cantidad'] ?? item['cantidad_fisica']),
+    );
   }
 
   /// Precio a mostrar junto a la cantidad de la línea (por 1 de esa presentación).
@@ -5702,6 +5717,9 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                 precioEsUnidadBase: precioEsBase,
               );
         final subCup = _itemLineTotal(item, precioEsUnidadBase: precioEsBase);
+        final cantidadLinea = _asItemNum(
+          item['cantidad'] ?? item['cantidad_fisica'],
+        );
         totalCup += subCup;
         if (usdRate != null && usdRate > 0) totalUsd += subCup / usdRate;
         rows.add({
@@ -5709,9 +5727,11 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
           'denominacion': denom,
           'descripcion': (item['descripcion'] ?? '').toString(),
           'cantidad': cantTxt,
-          'precio_cup': _money(precioCup),
-          'precio_usd':
-              usdRate != null && usdRate > 0 ? _money(precioCup / usdRate) : '—',
+          'precio_cup':
+              '\$${formatCostoUnitario(precioCup, cantidad: cantidadLinea, importe: subCup)}',
+          'precio_usd': usdRate != null && usdRate > 0
+              ? '\$${formatCostoUnitario(precioCup / usdRate, cantidad: cantidadLinea, importe: subCup / usdRate)}'
+              : '—',
           'subtotal_cup': _money(subCup),
           'subtotal_usd':
               usdRate != null && usdRate > 0 ? _money(subCup / usdRate) : '—',
