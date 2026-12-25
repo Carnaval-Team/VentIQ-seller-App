@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../config/app_colors.dart';
 import '../../models/aportes_resumen.dart';
 import '../../models/compra.dart';
+import '../../utils/costo_recepcion.dart';
 import '../../services/compra_service.dart';
 import '../../services/financial_service.dart';
 import '../../widgets/admin_drawer.dart';
@@ -559,7 +560,8 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
         final tamano = comprasTamanoDe(constraints.maxWidth);
         final acciones = _accionesDisponibles(detalle);
         final conLateral =
-            constraints.maxWidth >= comprasAnchoExpandido && acciones.isNotEmpty;
+            constraints.maxWidth >= comprasAnchoExpandido &&
+            acciones.isNotEmpty;
 
         final principal = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -605,9 +607,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: SingleChildScrollView(child: principal),
-                ),
+                Expanded(child: SingleChildScrollView(child: principal)),
                 const SizedBox(width: 16),
                 SizedBox(
                   width: 300,
@@ -829,9 +829,9 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
       await _cargar();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_mensajeDe(e))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_mensajeDe(e))));
     }
   }
 
@@ -1076,7 +1076,9 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
             ),
             const SizedBox(height: 8),
             Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              data: Theme.of(
+                context,
+              ).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(top: 8),
@@ -1378,8 +1380,9 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
         final nombre = den.isEmpty ? 'Costo adicional' : den;
         final monto = (c['monto'] as num?)?.toDouble() ?? 0;
         if (monto == 0) continue;
-        costosPorConcepto[nombre] =
-            redondear2((costosPorConcepto[nombre] ?? 0) + monto);
+        costosPorConcepto[nombre] = redondear2(
+          (costosPorConcepto[nombre] ?? 0) + monto,
+        );
       }
     }
 
@@ -1423,132 +1426,126 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
           'incluidos aquí y en el desglose de cada producto.',
         ),
         const SizedBox(height: 8),
+        fila(
+          'Valor recibido',
+          formatearImporteMoneda(numero('valor_vinculado'), moneda),
+        ),
+        if (costosPorConcepto.isNotEmpty) ...[
+          for (final entry in costosPorConcepto.entries)
+            fila(entry.key, formatearImporteMoneda(entry.value, moneda)),
+        ] else if (numero('cargo_importadora') > 0)
           fila(
-            'Valor recibido',
-            formatearImporteMoneda(numero('valor_vinculado'), moneda),
+            'Costos adicionales',
+            formatearImporteMoneda(numero('cargo_importadora'), moneda),
           ),
-          if (costosPorConcepto.isNotEmpty) ...[
-            for (final entry in costosPorConcepto.entries)
-              fila(
-                entry.key,
-                formatearImporteMoneda(entry.value, moneda),
-              ),
-          ] else if (numero('cargo_importadora') > 0)
+        if (numero('reembolso_importadora') > 0) ...[
+          fila(
+            'Cargo bruto',
+            formatearImporteMoneda(numero('cargo_bruto_importadora'), moneda),
+          ),
+          fila(
+            'Devolución',
+            formatearImporteMoneda(numero('reembolso_importadora'), moneda),
+          ),
+        ],
+        if (pctDecl != null)
+          textoMetaCompras(
+            'Importadora: declarado ${formatearCantidad(pctDecl)} % · '
+            'efectivo ${pctEf == null ? '—' : '${formatearCantidad(pctEf)} %'}',
+          ),
+        if (desvio != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: avisoCompras(
+              desvio == 0
+                  ? 'Desvío de importadora: el cargo coincide con lo declarado.'
+                  : 'Desvío de importadora: ${desvio > 0 ? '+' : ''}'
+                        '${formatearImporteMoneda(desvio, moneda)} '
+                        '(${desvio < 0 ? 'el cargo quedó por debajo de lo pactado' : 'el cargo superó lo pactado'}). '
+                        'No se corrige solo: decida si reembolsa o ajusta el %.',
+              color: desvio == 0 ? AppColors.success : AppColors.warning,
+              icono: desvio == 0
+                  ? Icons.check_circle_outline
+                  : Icons.warning_amber_rounded,
+            ),
+          ),
+        if (ajustes > 0) ...[
+          if (numero('ajustes_por_asignar') > 0.005) ...[
+            fila('Costos adicionales', formatearImporteMoneda(ajustes, moneda)),
             fila(
-              'Costos adicionales',
-              formatearImporteMoneda(numero('cargo_importadora'), moneda),
-            ),
-          if (numero('reembolso_importadora') > 0) ...[
-            fila(
-              'Cargo bruto',
-              formatearImporteMoneda(
-                numero('cargo_bruto_importadora'),
-                moneda,
-              ),
+              'Aplicado (${formatearCantidad(numero('pct_recibido') * 100)} % recibido)',
+              formatearImporteMoneda(numero('ajustes_aplicados'), moneda),
             ),
             fila(
-              'Devolución',
-              formatearImporteMoneda(numero('reembolso_importadora'), moneda),
+              'Por asignar',
+              formatearImporteMoneda(numero('ajustes_por_asignar'), moneda),
             ),
-          ],
-          if (pctDecl != null)
-            textoMetaCompras(
-              'Importadora: declarado ${formatearCantidad(pctDecl)} % · '
-              'efectivo ${pctEf == null ? '—' : '${formatearCantidad(pctEf)} %'}',
+          ] else
+            fila(
+              'Costos adicionales aplicados',
+              formatearImporteMoneda(numero('ajustes_aplicados'), moneda),
             ),
-          if (desvio != null)
+        ],
+        const Divider(height: 20),
+        fila(
+          'Total aterrizado',
+          formatearImporteMoneda(numero('total_aterrizado'), moneda),
+          destacada: true,
+        ),
+        if (lineas.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          textoMetaCompras(
+            'El costo real por producto está en la lista de arriba. '
+            'Aquí solo el resumen de recepción (${lineas.length} línea(s) '
+            'recibida(s)).',
+          ),
+        ],
+        if (vinculos.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          textoMetaCompras('Recepciones vinculadas (${vinculos.length})'),
+          for (final v in vinculos)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: avisoCompras(
-                desvio == 0
-                    ? 'Desvío de importadora: el cargo coincide con lo declarado.'
-                    : 'Desvío de importadora: ${desvio > 0 ? '+' : ''}'
-                          '${formatearImporteMoneda(desvio, moneda)} '
-                          '(${desvio < 0 ? 'el cargo quedó por debajo de lo pactado' : 'el cargo superó lo pactado'}). '
-                          'No se corrige solo: decida si reembolsa o ajusta el %.',
-                color: desvio == 0 ? AppColors.success : AppColors.warning,
-                icono: desvio == 0
-                    ? Icons.check_circle_outline
-                    : Icons.warning_amber_rounded,
-              ),
-            ),
-          if (ajustes > 0) ...[
-            if (numero('ajustes_por_asignar') > 0.005) ...[
-              fila('Costos adicionales', formatearImporteMoneda(ajustes, moneda)),
-              fila(
-                'Aplicado (${formatearCantidad(numero('pct_recibido') * 100)} % recibido)',
-                formatearImporteMoneda(numero('ajustes_aplicados'), moneda),
-              ),
-              fila(
-                'Por asignar',
-                formatearImporteMoneda(numero('ajustes_por_asignar'), moneda),
-              ),
-            ] else
-              fila(
-                'Costos adicionales aplicados',
-                formatearImporteMoneda(numero('ajustes_aplicados'), moneda),
-              ),
-          ],
-          const Divider(height: 20),
-          fila(
-            'Total aterrizado',
-            formatearImporteMoneda(numero('total_aterrizado'), moneda),
-            destacada: true,
-          ),
-          if (lineas.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            textoMetaCompras(
-              'El costo real por producto está en la lista de arriba. '
-              'Aquí solo el resumen de recepción (${lineas.length} línea(s) '
-              'recibida(s)).',
-            ),
-          ],
-          if (vinculos.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            textoMetaCompras('Recepciones vinculadas (${vinculos.length})'),
-            for (final v in vinculos)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Recepción #${v['id_operacion']} · base '
-                        '${formatearImporteMoneda(num.tryParse('${v['base_importadora']}') ?? 0, moneda)}'
-                        ' · cargo '
-                        '${formatearImporteMoneda(num.tryParse('${v['monto_importadora']}') ?? 0, moneda)}',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Recepción #${v['id_operacion']} · base '
+                      '${formatearImporteMoneda(num.tryParse('${v['base_importadora']}') ?? 0, moneda)}'
+                      ' · cargo '
+                      '${formatearImporteMoneda(num.tryParse('${v['monto_importadora']}') ?? 0, moneda)}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if ((num.tryParse('${v['filas_revertidas']}') ?? 0) > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Tooltip(
+                        message:
+                            'Costo revertido: la recepción se canceló o devolvió',
+                        child: Icon(
+                          Icons.undo,
+                          size: 16,
+                          color: AppColors.warning,
                         ),
                       ),
                     ),
-                    if ((num.tryParse('${v['filas_revertidas']}') ?? 0) > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Tooltip(
-                          message:
-                              'Costo revertido: la recepción se canceló o devolvió',
-                          child: Icon(
-                            Icons.undo,
-                            size: 16,
-                            color: AppColors.warning,
-                          ),
-                        ),
+                  if (_puedeAterrizar(v))
+                    TextButton(
+                      onPressed: () => _aterrizarVinculo(
+                        (v['id_compra_recepcion'] as num).toInt(),
                       ),
-                    if (_puedeAterrizar(v))
-                      TextButton(
-                        onPressed: () => _aterrizarVinculo(
-                          (v['id_compra_recepcion'] as num).toInt(),
-                        ),
-                        child: const Text('Aterrizar cargo'),
-                      ),
-                  ],
-                ),
+                      child: const Text('Aterrizar cargo'),
+                    ),
+                ],
               ),
-          ],
+            ),
         ],
+      ],
     );
   }
 
@@ -1949,8 +1946,9 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   /// vive en cada producto («Ver desglose»).
   Widget _panelAjustesPendientes(CompraDetalle detalle) {
     if (detalle.compra.cierreCredito) return const SizedBox.shrink();
-    final pendientes =
-        detalle.ajustes.where((a) => a.estado == 'por_financiar').toList();
+    final pendientes = detalle.ajustes
+        .where((a) => a.estado == 'por_financiar')
+        .toList();
     if (pendientes.isEmpty) return const SizedBox.shrink();
     final moneda = detalle.compra.monedaTotal;
     return Padding(
@@ -2092,18 +2090,35 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    formatearImporteMoneda(
-                      ((r['valor_recibido'] ?? r['monto_valorizado']) as num?)
-                              ?.toDouble() ??
-                          0,
-                      (r['moneda'] ?? moneda).toString(),
-                    ),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
+                  Builder(
+                    builder: (_) {
+                      final monedaRecepcion = (r['moneda'] ?? moneda)
+                          .toString();
+                      final aterrizado = valorRecepcionAterrizado(r);
+                      final factura = valorRecepcionFactura(r);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            formatearImporteMoneda(aterrizado, monedaRecepcion),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          if ((aterrizado - factura).abs() > 0.004)
+                            Text(
+                              'factura ${formatearImporteMoneda(factura, monedaRecepcion)}',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.textSecondary,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                   _chipEstadoRecepcion(estados[(r['id'] as num?)?.toInt()]),
                 ],

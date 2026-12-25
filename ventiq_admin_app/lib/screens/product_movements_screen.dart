@@ -14,6 +14,7 @@ import '../services/product_movements_service.dart';
 import '../services/user_preferences_service.dart';
 import '../config/app_colors.dart';
 import '../utils/stock_mixto_formatter.dart';
+import '../utils/costo_recepcion.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/web_download_stub.dart'
     if (dart.library.html) '../services/web_download_web.dart'
@@ -4362,17 +4363,21 @@ class _ProductMovementsScreenState extends State<ProductMovementsScreen> {
                 _buildDetailRow(
                     'Cantidad Final', '${movement['cantidad_final']}'),
               if (movement['precio_unitario'] != null)
-                _buildDetailRow('Precio Unitario',
+                _buildDetailRow(
+                    movement['costo_real'] != null
+                        ? 'Costo factura unitario'
+                        : 'Precio Unitario',
                     '\$${(movement['precio_unitario'] as num).toStringAsFixed(2)}'),
               if (movement['costo_real'] != null)
-                _buildDetailRow('Costo Real',
+                _buildDetailRow('Costo final unitario',
                     '\$${(movement['costo_real'] as num).toStringAsFixed(2)}'),
-              if (movement['importe_real'] != null)
+              if (movement['importe_real'] != null ||
+                  movement['costo_real'] != null)
                 _buildDetailRow(
                     movement['cantidad_orden'] != null
                         ? 'Importe actual en la orden'
                         : 'Importe Real',
-                    '\$${(movement['importe_real'] as num).toStringAsFixed(2)}'),
+                    '\$${((movement['importe_real'] as num?)?.toDouble() ?? importeLineaRecepcion(movement)).toStringAsFixed(2)}'),
               if (_hasText(movement['entregado_por']))
                 _buildDetailRow(
                     'Entregado por', movement['entregado_por'] as String),

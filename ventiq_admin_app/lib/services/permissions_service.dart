@@ -990,6 +990,16 @@ class PermissionsService {
   /// Gerente le llegan únicamente los movimientos de inventario.
   static bool puedeVerPreciosIpvPara(UserRole rol) => rol == UserRole.dueno;
 
+  /// Detalle de una operación de Apertura/Cierre de caja en Inventario →
+  /// Movimientos. El Dueño entra (antes quedaba fuera de la lista y recibía
+  /// «Acceso Denegado» aunque la operación ya estuviera visible). Comparar el
+  /// enum evita depender del nombre en español del rol.
+  static bool puedeVerDetallesAperturaCierre(UserRole rol) =>
+      rol == UserRole.dueno ||
+      rol == UserRole.gerente ||
+      rol == UserRole.supervisor ||
+      rol == UserRole.almacenero;
+
   // =====================================================
   // IMPORTES DE COMPRAS (fase 9: pendientes y facturas)
   // =====================================================

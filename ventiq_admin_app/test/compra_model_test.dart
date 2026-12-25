@@ -310,6 +310,9 @@ void main() {
         'costo_unitario': 40.0,
         'id_almacen': 2,
         'id_ubicacion': 9,
+        // CompraLinea.toJson lo emite siempre (también null): la RPC inserta
+        // clave a clave y una clave ausente se ignora en silencio.
+        'isotanque': null,
       });
       expect(l.costoLinea, 100.0, reason: 'costo_linea se calcula sin red');
     });

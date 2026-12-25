@@ -17,6 +17,7 @@ import '../utils/operation_client_utils.dart';
 import '../utils/operation_invoice_data.dart';
 import '../utils/operation_payment_currency.dart';
 import '../utils/recepcion_detalle_costos.dart';
+import '../utils/costo_recepcion.dart';
 import '../utils/stock_mixto_formatter.dart';
 
 class InventoryOperationsScreen extends StatefulWidget {
@@ -2902,7 +2903,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
                           ] else if (item['precio_unitario'] != null) ...[
                             const SizedBox(height: 4),
                             Text(
-                              'Precio: \$${_formatFieldValue(_itemDisplayUnitPrice(item, precioEsUnidadBase: precioEsUnidadBase))}',
+                              '${_asItemNum(item['costo_real']) > 0 ? 'Costo factura' : 'Precio'}: \$${_formatFieldValue(_itemDisplayUnitPrice(item, precioEsUnidadBase: precioEsUnidadBase))}',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -3245,6 +3246,15 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
     Map<String, dynamic> item, {
     bool precioEsUnidadBase = false,
   }) {
+    // Recepción: el importe que vale para el inventario es el costo aterrizado
+    // (`costo_real` × cantidad), no la factura del proveedor. El
+    // `precio_unitario` de la recepción es solo la base de factura.
+    final costoReal = _asItemNum(item['costo_real']);
+    if (costoReal > 0) {
+      final cantidad = _asItemNum(item['cantidad'] ?? item['cantidad_fisica']);
+      if (cantidad > 0) return cantidad * costoReal;
+    }
+
     final precio = _asItemNum(
       item['precio_unitario'] ?? item['costo_unitario'],
     );
@@ -4560,10 +4570,7 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
   }
 
   bool _hasAccessToOpeningDetails(UserRole role) {
-    return role == UserRole.dueno ||
-        role == UserRole.gerente ||
-        role == UserRole.supervisor ||
-        role == UserRole.almacenero;
+    return PermissionsService.puedeVerDetallesAperturaCierre(role);
   }
 
   void _showAccessDeniedDialog() {
@@ -5687,10 +5694,13 @@ class InventoryOperationsScreenState extends State<InventoryOperationsScreen> {
         final presTxt = _getPresentacionTexto(item);
         final denom = _getProductName(item) +
             (presTxt.isNotEmpty ? ' · $presTxt' : '');
-        final precioCup = _itemDisplayUnitPrice(
-          item,
-          precioEsUnidadBase: precioEsBase,
-        );
+        final costoReal = _asItemNum(item['costo_real']);
+        final precioCup = costoReal > 0
+            ? costoReal
+            : _itemDisplayUnitPrice(
+                item,
+                precioEsUnidadBase: precioEsBase,
+              );
         final subCup = _itemLineTotal(item, precioEsUnidadBase: precioEsBase);
         totalCup += subCup;
         if (usdRate != null && usdRate > 0) totalUsd += subCup / usdRate;
