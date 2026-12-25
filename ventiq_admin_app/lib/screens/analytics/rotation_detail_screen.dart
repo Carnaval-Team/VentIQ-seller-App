@@ -1,10 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../config/app_colors.dart';
-import '../../models/analytics/inventory_metrics.dart';
+import '../../models/analytics/product_rotation.dart';
 import '../../services/analytics_service.dart';
+import '../../services/export_service.dart';
+import '../../services/user_preferences_service.dart';
 import '../../widgets/admin_navigation_chrome.dart';
 import '../../widgets/admin_drawer.dart';
 
+/// Rotación de productos con datos reales (unidades vendidas en ventas
+/// completadas ÷ stock actual, anualizado), período 30/90/180 días y
+/// exportación a Excel/PDF de la tabla visible. Ordenada de menor a mayor
+/// rotación para revisar primero el bajo movimiento.
 class RotationDetailScreen extends StatefulWidget {
   const RotationDetailScreen({super.key});
 
@@ -13,830 +22,539 @@ class RotationDetailScreen extends StatefulWidget {
 }
 
 class _RotationDetailScreenState extends State<RotationDetailScreen> {
-  InventoryMetrics? _metrics;
+  static final _fmtCantidad = NumberFormat('#,##0.##');
+  static final _fmtFecha = DateFormat('dd/MM/yyyy');
+
+  int _dias = 90;
+  RotationReport? _report;
   bool _isLoading = true;
-  List<Map<String, dynamic>> _rotationCategories = [];
+  String? _error;
+  bool _exporting = false;
+  String? _exportingFormat;
+  String _query = '';
+  final _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _loadRotationData();
+    _load();
   }
 
-  Future<void> _loadRotationData() async {
-    setState(() => _isLoading = true);
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
+  Future<void> _load() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
-      final metrics = await AnalyticsService.getInventoryMetrics();
-
-      // ✅ OBTENER TODOS LOS PRODUCTOS para categorización real
-      final allProducts = await AnalyticsService.getProductMovements(
-        limit: 100, // Obtener todos los productos
-      );
-
-      // ✅ CATEGORIZAR DESDE DATOS REALES
-      final rotationCategories = _categorizeRotationLevels(
-        metrics,
-        allProducts, // Pasar productos reales
-      );
-
+      final report = await AnalyticsService.getRotationByProduct(dias: _dias);
+      if (!mounted) return;
       setState(() {
-        _metrics = metrics;
-        _rotationCategories = rotationCategories;
+        _report = report;
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error cargando datos: $e')));
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
     }
   }
 
-  List<Map<String, dynamic>> _categorizeRotationLevels(
-    InventoryMetrics metrics,
-    List products, // ✅ Recibir productos reales
-  ) {
-    // ✅ CONTAR PRODUCTOS REALES por nivel de rotación
-    int highRotation = 0; // >= 12
-    int goodRotation = 0; // 6-12
-    int regularRotation = 0; // 3-6
-    int slowRotation = 0; // < 3
+  List<ProductRotation> get _filasVisible {
+    final productos = _report?.productos ?? const <ProductRotation>[];
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return productos;
+    return productos
+        .where(
+          (p) =>
+              p.denominacion.toLowerCase().contains(q) ||
+              (p.sku ?? '').toLowerCase().contains(q) ||
+              p.categoria.toLowerCase().contains(q),
+        )
+        .toList();
+  }
 
-    print('🔄 Analizando rotación de productos...');
-    print('  Total productos en inventario: ${metrics.totalProducts}');
-    print('  Productos con datos de movimiento: ${products.length}');
+  Future<String> _nombreTienda() async {
+    try {
+      final idTienda = await UserPreferencesService().getIdTienda();
+      if (idTienda == null) return 'Tienda';
+      final row = await Supabase.instance.client
+          .from('app_dat_tienda')
+          .select('denominacion')
+          .eq('id', idTienda)
+          .maybeSingle();
+      return row?['denominacion']?.toString() ?? 'Tienda $idTienda';
+    } catch (_) {
+      return 'Tienda';
+    }
+  }
 
-    for (final product in products) {
-      final rotationRate = product.rotationRate;
-      print('    - ${product.productName}: ${rotationRate.toStringAsFixed(2)}');
-
-      if (rotationRate >= 12) {
-        highRotation++;
-      } else if (rotationRate >= 6) {
-        goodRotation++;
-      } else if (rotationRate >= 3) {
-        regularRotation++;
-      } else {
-        slowRotation++;
+  Future<void> _exportar(String format) async {
+    final filas = _filasVisible;
+    if (filas.isEmpty || _exporting) return;
+    setState(() {
+      _exporting = true;
+      _exportingFormat = format;
+    });
+    try {
+      final report = _report!;
+      await ExportService().exportRotationReport(
+        context: context,
+        storeName: await _nombreTienda(),
+        dias: _dias,
+        filas: filas.map((p) => p.toExportRow()).toList(),
+        format: format,
+        resumenLinea:
+            '${report.totalProductos} productos · '
+            '${report.sinMovimiento} sin movimiento · '
+            '${report.lenta} lentos · '
+            'rotación promedio ${report.rotacionPromedio == null ? '—' : '${report.rotacionPromedio!.toStringAsFixed(2)}/año'}',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _exporting = false;
+          _exportingFormat = null;
+        });
       }
     }
-
-    // Productos sin datos de movimiento
-    final productsWithoutData = metrics.totalProducts - products.length;
-
-    print('� Distribución de rotación:');
-    print('  Alta (>=12): $highRotation');
-    print('  Buena (6-12): $goodRotation');
-    print('  Regular (3-6): $regularRotation');
-    print('  Lenta (<3): $slowRotation');
-    print('  Sin datos: $productsWithoutData');
-    print(
-      '  Total: ${highRotation + goodRotation + regularRotation + slowRotation + productsWithoutData}',
-    );
-
-    // Usar el total de productos con datos de movimiento para porcentajes
-    final totalWithData = products.length;
-
-    return [
-      {
-        'category': 'Rotación Alta',
-        'range': '12+ veces/año',
-        'count': highRotation, // ✅ Conteo real
-        'percentage':
-            totalWithData > 0 ? (highRotation / totalWithData * 100) : 0.0,
-        'color': Colors.green,
-        'icon': Icons.trending_up,
-        'description': 'Productos con excelente movimiento',
-        'benchmark': 'Ideal: >12 rotaciones anuales',
-      },
-      {
-        'category': 'Rotación Buena',
-        'range': '6-12 veces/año',
-        'count': goodRotation, // ✅ Conteo real
-        'percentage':
-            totalWithData > 0 ? (goodRotation / totalWithData * 100) : 0.0,
-        'color': Colors.blue,
-        'icon': Icons.trending_up,
-        'description': 'Productos con buen movimiento',
-        'benchmark': 'Aceptable: 6-12 rotaciones anuales',
-      },
-      {
-        'category': 'Rotación Regular',
-        'range': '3-6 veces/año',
-        'count': regularRotation, // ✅ Conteo real
-        'percentage':
-            totalWithData > 0 ? (regularRotation / totalWithData * 100) : 0.0,
-        'color': Colors.orange,
-        'icon': Icons.trending_flat,
-        'description': 'Productos con movimiento moderado',
-        'benchmark': 'Mejorable: 3-6 rotaciones anuales',
-      },
-      {
-        'category': 'Rotación Lenta',
-        'range': '<3 veces/año',
-        'count': slowRotation, // ✅ Conteo real
-        'percentage':
-            totalWithData > 0 ? (slowRotation / totalWithData * 100) : 0.0,
-        'color': Colors.red,
-        'icon': Icons.trending_down,
-        'description': 'Productos con movimiento lento',
-        'benchmark': 'Crítico: <3 rotaciones anuales',
-      },
-      {
-        'category': 'Sin datos',
-        'range': 'Sin datos',
-        'count': productsWithoutData,
-        'percentage':
-            metrics.totalProducts > 0
-                ? (productsWithoutData / metrics.totalProducts * 100)
-                : 0.0,
-        'color': Colors.grey,
-        'icon': Icons.warning,
-        'description': 'Productos sin datos de movimiento',
-        'benchmark': 'No hay datos para evaluar',
-      },
-    ];
   }
+
+  Color _colorClasificacion(String c) {
+    switch (c) {
+      case 'Alta':
+        return AppColors.success;
+      case 'Buena':
+        return AppColors.primary;
+      case 'Regular':
+        return AppColors.warning;
+      case 'Lenta':
+      case 'Agotado':
+        return AppColors.error;
+      default:
+        return AppColors.textSecondary;
+    }
+  }
+
+  String _num(double v) => _fmtCantidad.format(v);
+  String _numOrNull(double? v, String pattern) =>
+      v == null ? '—' : NumberFormat(pattern).format(v);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
         leading: const AdminBackButton(color: Colors.white),
         actions: const [EndDrawerButton()],
-        title: const Text('Rotación de Inventario - Análisis Detallado'),
+        title: const Text('Rotación de productos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
       ),
       endDrawer: const AdminDrawer(),
-      body: _isLoading ? _buildLoadingState() : _buildContent(),
+      body: _isLoading
+          ? const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 16),
+                  Text('Cargando rotación…'),
+                ],
+              ),
+            )
+          : _error != null
+          ? _buildError()
+          : _buildContent(),
     );
   }
 
-  Widget _buildLoadingState() {
-    return const Center(
+  Widget _buildError() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.cloud_off_outlined,
+              size: 40,
+              color: AppColors.textSecondary,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'No se pudo cargar la rotación de productos.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11, color: AppColors.textLight),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Reintentar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _card({required Widget child, Color accent = AppColors.primary}) {
+    return Material(
+      color: AppColors.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppColors.border),
+      ),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CircularProgressIndicator(),
-          SizedBox(height: 16),
-          Text('Analizando rotación de inventario...'),
+          Container(height: 3, color: accent),
+          Padding(padding: const EdgeInsets.all(16), child: child),
+        ],
+      ),
+    );
+  }
+
+  Widget _resumenChip(String etiqueta, String valor, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            etiqueta.toUpperCase(),
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            valor,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ],
       ),
     );
   }
 
   Widget _buildContent() {
-    if (_metrics == null) {
-      return const Center(child: Text('No se pudieron cargar los datos'));
-    }
-
+    final report = _report!;
+    final filas = _filasVisible;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildOverviewCard(),
-          const SizedBox(height: 24),
-          _buildRotationLevelsExplanation(),
-          const SizedBox(height: 24),
-          _buildRotationDistribution(),
-          const SizedBox(height: 24),
-          _buildImprovementStrategies(),
-          const SizedBox(height: 24),
-          _buildCalculationMethod(),
-          const SizedBox(height: 24),
-          _buildBenchmarks(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildOverviewCard() {
-    final rotationColor = _getRotationColor(_metrics!.rotationLevel);
-    final rotationValue = _metrics!.averageRotation;
-
-    return Card(
-      elevation: 4,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: rotationColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    _getRotationIcon(_metrics!.rotationLevel),
-                    color: rotationColor,
-                    size: 32,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Rotación: ${_metrics!.rotationLevel}',
-                        style: Theme.of(
-                          context,
-                        ).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: rotationColor,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${rotationValue.toStringAsFixed(1)} veces por año',
-                        style: Theme.of(context).textTheme.headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Cada ${(365 / rotationValue).round()} días en promedio',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Colors.grey[600],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            LinearProgressIndicator(
-              value: (rotationValue / 12).clamp(
-                0.0,
-                1.0,
-              ), // Normalizado a 12 como máximo ideal
-              backgroundColor: Colors.grey[200],
-              valueColor: AlwaysStoppedAnimation<Color>(rotationColor),
-              minHeight: 8,
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '0 veces/año',
-                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                ),
-                Text(
-                  '12+ veces/año (Ideal)',
-                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRotationLevelsExplanation() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Niveles de Rotación de Inventario',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            _buildRotationLevelItem(
-              'Excelente',
-              '12+ veces/año',
-              Colors.green,
-              Icons.trending_up,
-              'Inventario se renueva cada mes',
-              'Capital optimizado, alta eficiencia',
-            ),
-            _buildRotationLevelItem(
-              'Buena',
-              '6-12 veces/año',
-              Colors.blue,
-              Icons.trending_up,
-              'Inventario se renueva cada 1-2 meses',
-              'Buen equilibrio entre stock y ventas',
-            ),
-            _buildRotationLevelItem(
-              'Regular',
-              '3-6 veces/año',
-              Colors.orange,
-              Icons.trending_flat,
-              'Inventario se renueva cada 2-4 meses',
-              'Hay oportunidades de mejora',
-            ),
-            _buildRotationLevelItem(
-              'Lenta',
-              '<3 veces/año',
-              Colors.red,
-              Icons.trending_down,
-              'Inventario se renueva más de 4 meses',
-              'Capital inmovilizado, riesgo de obsolescencia',
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRotationLevelItem(
-    String level,
-    String range,
-    Color color,
-    IconData icon,
-    String frequency,
-    String impact,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      level,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: color,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      range,
-                      style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                    ),
-                  ],
-                ),
-                Text(
-                  frequency,
-                  style: TextStyle(color: Colors.grey[700], fontSize: 12),
-                ),
-                Text(
-                  impact,
-                  style: TextStyle(
-                    color: Colors.grey[600],
-                    fontSize: 11,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRotationDistribution() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Distribución de Productos por Rotación',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            ..._rotationCategories.map(
-              (category) => _buildRotationCategoryCard(category),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRotationCategoryCard(Map<String, dynamic> category) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: category['color'], width: 4)),
-        color: category['color'].withOpacity(0.05),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(category['icon'], color: category['color'], size: 24),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          category['category'],
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          '${category['count']} productos',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: category['color'],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      category['range'],
-                      style: TextStyle(
-                        color: Colors.grey[600],
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            category['description'],
-            style: TextStyle(color: Colors.grey[600], fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: category['percentage'] / 100,
-            backgroundColor: Colors.grey[200],
-            valueColor: AlwaysStoppedAnimation<Color>(category['color']),
-            minHeight: 4,
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '${category['percentage'].toStringAsFixed(1)}% del inventario',
-                style: TextStyle(color: Colors.grey[600], fontSize: 11),
-              ),
-              Text(
-                category['benchmark'],
-                style: TextStyle(
-                  color: category['color'],
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildImprovementStrategies() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Estrategias para Mejorar la Rotación',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            _buildStrategyItem(
-              1,
-              'Análisis ABC de Productos',
-              'Clasificar productos por importancia y ajustar stock',
-              Icons.analytics,
-              Colors.blue,
-              [
-                'Identificar productos A (alta rotación)',
-                'Reducir stock de productos C (baja rotación)',
-              ],
-            ),
-            _buildStrategyItem(
-              2,
-              'Optimizar Pronósticos',
-              'Mejorar predicción de demanda para ajustar compras',
-              Icons.trending_up,
-              Colors.green,
-              [
-                'Usar datos históricos de ventas',
-                'Considerar estacionalidad y tendencias',
-              ],
-            ),
-            _buildStrategyItem(
-              3,
-              'Promociones Estratégicas',
-              'Impulsar venta de productos de lenta rotación',
-              Icons.local_offer,
-              Colors.orange,
-              [
-                'Descuentos en productos lentos',
-                'Combos con productos rápidos',
-              ],
-            ),
-            _buildStrategyItem(
-              4,
-              'Gestión de Proveedores',
-              'Negociar entregas más frecuentes y menores',
-              Icons.business,
-              Colors.purple,
-              ['Entregas JIT (Just In Time)', 'Acuerdos de consignación'],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStrategyItem(
-    int step,
-    String title,
-    String description,
-    IconData icon,
-    Color color,
-    List<String> actions,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Center(
-              child: Text(
-                step.toString(),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Icon(icon, color: color, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                ...actions.map(
-                  (action) => Padding(
-                    padding: const EdgeInsets.only(left: 8, bottom: 2),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            action,
-                            style: TextStyle(
-                              color: Colors.grey[700],
-                              fontSize: 11,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCalculationMethod() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Cómo se Calcula la Rotación',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              Row(
                 children: [
-                  const Text(
-                    'Fórmula Básica:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Rotación = Costo de Ventas / Inventario Promedio',
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Interpretación:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '• Rotación actual: ${_metrics!.averageRotation.toStringAsFixed(1)} veces/año\n'
-                    '• Días para rotar: ${(365 / _metrics!.averageRotation).round()} días\n'
-                    '• Nivel: ${_metrics!.rotationLevel}',
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Factores que Influyen:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '• Demanda del producto\n'
-                    '• Política de inventarios\n'
-                    '• Estacionalidad\n'
-                    '• Eficiencia de compras\n'
-                    '• Gestión de proveedores',
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBenchmarks() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Benchmarks por Industria',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            _buildBenchmarkItem(
-              'Supermercados',
-              '12-24 veces/año',
-              Colors.green,
-            ),
-            _buildBenchmarkItem('Restaurantes', '24-52 veces/año', Colors.blue),
-            _buildBenchmarkItem('Farmacias', '8-12 veces/año', Colors.orange),
-            _buildBenchmarkItem('Ropa/Moda', '4-6 veces/año', Colors.purple),
-            _buildBenchmarkItem('Electrónicos', '6-8 veces/año', Colors.teal),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.blue[50],
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.blue[200]!),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info, color: Colors.blue[700], size: 20),
-                  const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      'Tu rotación actual (${_metrics!.averageRotation.toStringAsFixed(1)}) se considera ${_metrics!.rotationLevel.toLowerCase()}',
-                      style: TextStyle(
-                        color: Colors.blue[700],
-                        fontWeight: FontWeight.w500,
-                      ),
+                    child: SegmentedButton<int>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: 30, label: Text('30 días')),
+                        ButtonSegment(value: 90, label: Text('90 días')),
+                        ButtonSegment(value: 180, label: Text('180 días')),
+                      ],
+                      selected: {_dias},
+                      onSelectionChanged: _isLoading
+                          ? null
+                          : (next) {
+                              setState(() => _dias = next.first);
+                              _load();
+                            },
                     ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton.icon(
+                    onPressed: (_exporting || filas.isEmpty)
+                        ? null
+                        : () => _exportar('excel'),
+                    icon: _exportingFormat == 'excel'
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.table_chart_outlined, size: 18),
+                    label: const Text('Excel'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: (_exporting || filas.isEmpty)
+                        ? null
+                        : () => _exportar('pdf'),
+                    icon: _exportingFormat == 'pdf'
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    label: const Text('PDF'),
                   ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 16),
+              _card(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        _resumenChip(
+                          'Con stock',
+                          '${report.conStock}',
+                          AppColors.primary,
+                        ),
+                        _resumenChip(
+                          'Sin movimiento',
+                          '${report.sinMovimiento}',
+                          AppColors.textSecondary,
+                        ),
+                        _resumenChip(
+                          'Lenta',
+                          '${report.lenta}',
+                          AppColors.error,
+                        ),
+                        _resumenChip(
+                          'Alta',
+                          '${report.alta}',
+                          AppColors.success,
+                        ),
+                        _resumenChip(
+                          'Rotación promedio/año',
+                          report.rotacionPromedio == null
+                              ? '—'
+                              : report.rotacionPromedio!.toStringAsFixed(2),
+                          AppColors.primary,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Rotación (${_dias}d) = vendidas ÷ stock actual (1.00× = '
+                      'vendiste una vez tu stock en estos $_dias días; < 1× = '
+                      'aún no se vendió completo). Rotación/año = ese mismo '
+                      'ritmo proyectado a 12 meses. Cobertura = días que dura '
+                      'el stock actual al ritmo de ventas del período.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _searchCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'Buscar producto, SKU o categoría…',
+                  prefixIcon: Icon(Icons.search, size: 20),
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                  filled: true,
+                  fillColor: AppColors.surface,
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+              const SizedBox(height: 12),
+              _card(
+                accent: AppColors.success,
+                child: filas.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: Text(
+                            'Sin productos para mostrar en este período.',
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: DataTable(
+                          columns: [
+                            const DataColumn(label: Text('Producto')),
+                            const DataColumn(label: Text('Categoría')),
+                            const DataColumn(label: Text('Stock'), numeric: true),
+                            const DataColumn(
+                              label: Text('Vendidas'),
+                              numeric: true,
+                            ),
+                            DataColumn(
+                              label: Text('Rotación (${_dias}d)'),
+                              tooltip:
+                                  'Veces que vendiste tu stock actual en los '
+                                  'últimos $_dias días (vendidas ÷ stock).',
+                              numeric: true,
+                            ),
+                            DataColumn(
+                              label: const Text('Rotación/año'),
+                              tooltip:
+                                  'Veces que renovarías tu stock en un año si '
+                                  'mantienes el ritmo de los últimos $_dias días.',
+                              numeric: true,
+                            ),
+                            const DataColumn(
+                              label: Text('Cobertura días'),
+                              tooltip:
+                                  'Días que alcanza el stock actual al ritmo '
+                                  'de ventas del período.',
+                              numeric: true,
+                            ),
+                            const DataColumn(label: Text('Última venta')),
+                            const DataColumn(label: Text('Estado')),
+                          ],
+                          rows: [
+                            for (final p in filas)
+                              DataRow(
+                                cells: [
+                                  DataCell(
+                                    SizedBox(
+                                      width: 230,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            p.denominacion,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          if ((p.sku ?? '').isNotEmpty)
+                                            Text(
+                                              p.sku!,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: AppColors.textSecondary,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(Text(p.categoria)),
+                                  DataCell(Text(_num(p.stockActual))),
+                                  DataCell(Text(_num(p.unidadesVendidas))),
+                                  DataCell(
+                                    Text(
+                                      p.rotacionPeriodo == null
+                                          ? '—'
+                                          : '${_numOrNull(p.rotacionPeriodo, '#,##0.00')}×',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      p.rotacionAnual == null
+                                          ? '—'
+                                          : '${_numOrNull(p.rotacionAnual, '#,##0.00')}×',
+                                      style: const TextStyle(
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(_numOrNull(p.diasCobertura, '#,##0')),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      p.ultimaVenta == null
+                                          ? '—'
+                                          : _fmtFecha.format(p.ultimaVenta!),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _colorClasificacion(
+                                          p.clasificacion,
+                                        ).withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        p.clasificacion,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: _colorClasificacion(
+                                            p.clasificacion,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${filas.length} de ${report.totalProductos} productos · '
+                'La exportación incluye las filas visibles con el filtro actual.',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
+              ),
+            ],
+          ),
         ),
       ),
     );
-  }
-
-  Widget _buildBenchmarkItem(String industry, String rotation, Color color) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              industry,
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-          ),
-          Text(
-            rotation,
-            style: TextStyle(color: color, fontWeight: FontWeight.bold),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Color _getRotationColor(String rotationLevel) {
-    switch (rotationLevel.toLowerCase()) {
-      case 'excelente':
-        return Colors.green;
-      case 'buena':
-        return Colors.blue;
-      case 'regular':
-        return Colors.orange;
-      case 'lenta':
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
-
-  IconData _getRotationIcon(String rotationLevel) {
-    switch (rotationLevel.toLowerCase()) {
-      case 'excelente':
-        return Icons.trending_up;
-      case 'buena':
-        return Icons.trending_up;
-      case 'regular':
-        return Icons.trending_flat;
-      case 'lenta':
-        return Icons.trending_down;
-      default:
-        return Icons.help;
-    }
   }
 }

@@ -17,7 +17,8 @@ class DashboardService {
   DashboardService._internal();
 
   static bool hasDirectStoreRole(Iterable<String> roles) => roles.any(
-    (role) => const {'gerente', 'dueño', 'dueno'}.contains(role.trim().toLowerCase()),
+    (role) =>
+        const {'gerente', 'dueño', 'dueno'}.contains(role.trim().toLowerCase()),
   );
 
   static Future<bool> validateSupervisorStore() async {
@@ -34,7 +35,9 @@ class DashboardService {
       final rolesByStore = await _prefsService.getUserRolesByStore();
       final hasDirectRole = hasDirectStoreRole(rolesByStore.values);
       if (hasDirectRole) {
-        print('✅ User is Gerente — store access granted without supervisor check');
+        print(
+          '✅ User is Gerente — store access granted without supervisor check',
+        );
         return true;
       }
 
@@ -241,20 +244,34 @@ class DashboardService {
               .lte('created_at', endOfMonth.toIso8601String());
 
           if (comprasResponse != null && comprasResponse.isNotEmpty) {
+            // Tasa canónica de la tienda: solo se aplica si la recepción no
+            // trae una tasa real (> 1). Una recepción en USD guardada con
+            // tasa 1 hacía que el total se leyera como CUP sin convertir
+            // (tienda 44: 39 950 USD como «CUP 39 950.00»).
+            final tasaTienda = await _usdCupRateTienda(userStoreId);
             for (final operacion in comprasResponse) {
               final recepcionData = operacion['app_dat_operacion_recepcion'];
               final productos =
                   operacion['app_dat_recepcion_productos'] as List? ?? [];
 
-              final monedaFactura = recepcionData?['moneda_factura'] ?? 'CUP';
-              final tasaCambio =
-                  (recepcionData?['tasa_cambio_aplicada'] ?? 1.0) as double;
+              final monedaFactura =
+                  (recepcionData?['moneda_factura']?.toString() ?? 'CUP')
+                      .trim()
+                      .toUpperCase();
+              var tasaCambio =
+                  (recepcionData?['tasa_cambio_aplicada'] as num?)
+                      ?.toDouble() ??
+                  1.0;
+              if (tasaCambio <= 1 && tasaTienda > 1) {
+                tasaCambio = tasaTienda;
+              }
 
               double totalOperacion = 0.0;
               for (final producto in productos) {
-                final cantidad = (producto['cantidad'] ?? 0.0) as double;
+                final cantidad =
+                    (producto['cantidad'] as num?)?.toDouble() ?? 0;
                 final precioUnitario =
-                    (producto['precio_unitario'] ?? 0.0) as double;
+                    (producto['precio_unitario'] as num?)?.toDouble() ?? 0;
                 totalOperacion += cantidad * precioUnitario;
               }
 
@@ -297,12 +314,10 @@ class DashboardService {
           'numero_operaciones': comprasResponse?.length ?? 0,
         },
         'lead_time_promedio': 18.4,
-        'porcentaje_activos':
-            suppliers.isEmpty
-                ? 0.0
-                : (suppliers.where((s) => s.isActive).length /
-                        suppliers.length) *
-                    100,
+        'porcentaje_activos': suppliers.isEmpty
+            ? 0.0
+            : (suppliers.where((s) => s.isActive).length / suppliers.length) *
+                  100,
         'top_suppliers': topSuppliers,
         'performance_score': _calculatePerformance(suppliers),
       };
@@ -316,6 +331,22 @@ class DashboardService {
         'top_suppliers': [],
         'performance_score': 0.0,
       };
+    }
+  }
+
+  /// Tasa USD->CUP canónica de la tienda (`fn_get_usd_cup_rate`): la activa
+  /// de la tienda y, como respaldo, la global. Devuelve 0 si no hay una tasa
+  /// real (> 1) para que la recepción mande con la suya.
+  static Future<double> _usdCupRateTienda(int idTienda) async {
+    try {
+      final r = await _supabase.rpc(
+        'fn_get_usd_cup_rate',
+        params: {'p_id_tienda': idTienda},
+      );
+      final t = (r as num?)?.toDouble() ?? 0;
+      return t > 1 ? t : 0;
+    } catch (_) {
+      return 0;
     }
   }
 
@@ -340,7 +371,8 @@ class DashboardService {
     }
   }
 
-  static Future<Map<String, double>> getMainKPIs({int? storeId}) async {    try {
+  static Future<Map<String, double>> getMainKPIs({int? storeId}) async {
+    try {
       final metrics = await AnalyticsService.getInventoryMetrics(
         storeId: storeId,
       );
@@ -443,8 +475,9 @@ class DashboardService {
     // Interacciones reales de la tienda (últimas registradas).
     var interacciones = 0;
     try {
-      final filas = await InteraccionesService()
-          .getUltimasInteraccionesTienda(currentStoreId);
+      final filas = await InteraccionesService().getUltimasInteraccionesTienda(
+        currentStoreId,
+      );
       interacciones = filas.length;
     } catch (e) {
       print('❌ Error obteniendo interacciones: $e');
@@ -494,11 +527,10 @@ class DashboardService {
       final supplierDashboard = results[3] as Map<String, dynamic>;
 
       return {
-        'inventory_supplier_ratio':
-            supplierDashboard['total_proveedores'] > 0
-                ? inventoryMetrics.totalProducts /
-                    supplierDashboard['total_proveedores']
-                : 0.0,
+        'inventory_supplier_ratio': supplierDashboard['total_proveedores'] > 0
+            ? inventoryMetrics.totalProducts /
+                  supplierDashboard['total_proveedores']
+            : 0.0,
         'supply_chain_health': 85.0, // Placeholder
       };
     } catch (e) {
@@ -591,14 +623,14 @@ class DashboardService {
       return {
         'valor_total': valorTotal,
         'numero_recepciones': comprasResponse.length,
-        'promedio_por_recepcion':
-            comprasResponse.isNotEmpty
-                ? valorTotal / comprasResponse.length
-                : 0.0,
+        'promedio_por_recepcion': comprasResponse.isNotEmpty
+            ? valorTotal / comprasResponse.length
+            : 0.0,
         'mes': now.month,
         'año': now.year,
-        'recepciones':
-            comprasResponse.take(5).toList(), // Últimas 5 recepciones
+        'recepciones': comprasResponse
+            .take(5)
+            .toList(), // Últimas 5 recepciones
       };
     } catch (e) {
       print('❌ Error obteniendo estadísticas de compras: $e');

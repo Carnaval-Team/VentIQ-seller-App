@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/analytics/inventory_metrics.dart';
+import '../models/analytics/product_rotation.dart';
 import 'user_preferences_service.dart';
 
 // Clases auxiliares para analytics
@@ -39,14 +40,14 @@ class ProductMovementMetric {
       productId: json['productId'] ?? json['product_id'] ?? 0,
       productName: json['productName'] ?? json['product_name'] ?? '',
       category: json['category'] ?? '',
-      totalMovement:
-          (json['totalMovement'] ?? json['total_movement'] ?? 0).toDouble(),
+      totalMovement: (json['totalMovement'] ?? json['total_movement'] ?? 0)
+          .toDouble(),
       averageMovement:
           (json['averageMovement'] ?? json['average_movement'] ?? 0).toDouble(),
       transactionCount:
           json['transactionCount'] ?? json['transaction_count'] ?? 0,
-      rotationRate:
-          (json['rotationRate'] ?? json['rotation_rate'] ?? 0).toDouble(),
+      rotationRate: (json['rotationRate'] ?? json['rotation_rate'] ?? 0)
+          .toDouble(),
       lastMovement:
           DateTime.tryParse(
             json['lastMovement'] ?? json['last_movement'] ?? '',
@@ -144,7 +145,8 @@ class AnalyticsService {
     // Soporte para AMBOS formatos:
     // 1) fn_analytics_inventory_metrics → claves planas en camelCase
     // 2) get_inventario_analisis_tienda_json → metricas_principales / detalles_adicionales
-    final hasFlatFormat = response.containsKey('totalProducts') ||
+    final hasFlatFormat =
+        response.containsKey('totalProducts') ||
         response.containsKey('totalValue');
 
     int totalProducts;
@@ -304,11 +306,10 @@ class AnalyticsService {
         },
       );
 
-      final movements =
-          response.map<ProductMovementMetric>((json) {
-            final movement = ProductMovementMetric.fromJson(json);
-            return movement;
-          }).toList();
+      final movements = response.map<ProductMovementMetric>((json) {
+        final movement = ProductMovementMetric.fromJson(json);
+        return movement;
+      }).toList();
 
       print('📊 Total registros recibidos: ${movements.length}');
 
@@ -362,6 +363,10 @@ class AnalyticsService {
   }
 
   /// Obtener productos con menor rotación
+  ///
+  /// Ojo: viene de `fn_analytics_product_movements`, que estima la rotación
+  /// desde el stock actual sin mirar ventas. Para rotación real por producto
+  /// usar [getRotationByProduct].
   static Future<List<ProductMovementMetric>> getSlowMovingProducts({
     int? storeId,
     int limit = 10,
@@ -371,6 +376,28 @@ class AnalyticsService {
       orderBy: 'rotation_rate_asc',
       limit: limit,
     );
+  }
+
+  /// Rotación real por producto en unidades de los últimos [dias] días:
+  /// unidades vendidas en ventas completadas ÷ stock actual, anualizado, con
+  /// días de cobertura. Lanza si la RPC falla (la pantalla muestra error con
+  /// reintento en vez de datos vacíos disfrazados de medición).
+  static Future<RotationReport> getRotationByProduct({
+    int? storeId,
+    int dias = 90,
+  }) async {
+    final userStoreId = storeId ?? await _prefsService.getIdTienda();
+    if (userStoreId == null) {
+      throw StateError('No se encontró la tienda actual');
+    }
+    final response = await _supabase.rpc(
+      'fn_analytics_rotation_by_product',
+      params: {'p_id_tienda': userStoreId, 'p_dias': dias},
+    );
+    if (response is! Map) {
+      throw StateError('Respuesta inesperada de rotación: $response');
+    }
+    return RotationReport.fromJson(Map<String, dynamic>.from(response));
   }
 
   // ==================== ALERTAS DE STOCK ====================
@@ -411,49 +438,43 @@ class AnalyticsService {
 
         // ⚠️ FILTRADO ADICIONAL DE SEGURIDAD
         // Filtrar primero por tienda en el response original
-        final filteredResponse =
-            response.where((alertData) {
-              if (alertData.containsKey('storeId') ||
-                  alertData.containsKey('store_id')) {
-                final alertStoreId =
-                    alertData['storeId'] ?? alertData['store_id'];
-                return alertStoreId == userStoreId;
-              }
-              // Si no tiene storeId, asumir que es válida (fallback)
-              return true;
-            }).toList();
+        final filteredResponse = response.where((alertData) {
+          if (alertData.containsKey('storeId') ||
+              alertData.containsKey('store_id')) {
+            final alertStoreId = alertData['storeId'] ?? alertData['store_id'];
+            return alertStoreId == userStoreId;
+          }
+          // Si no tiene storeId, asumir que es válida (fallback)
+          return true;
+        }).toList();
 
         print(
           '🔒 Alertas filtradas por tienda: ${filteredResponse.length} de ${response.length}',
         );
 
-        final alerts =
-            filteredResponse.map<StockAlert>((alertData) {
-              print('🔄 Procesando: $alertData');
+        final alerts = filteredResponse.map<StockAlert>((alertData) {
+          print('🔄 Procesando: $alertData');
 
-              // Los datos ya vienen en formato correcto
-              final alertJson = <String, dynamic>{
-                'product_id': alertData['productId'] ?? 0,
-                'product_name':
-                    alertData['productName'] ?? 'Producto Desconocido',
-                'alert_type': alertData['alertType'] ?? 'unknown',
-                'severity': alertData['severity'] ?? 'info',
-                'current_stock': alertData['currentStock'] ?? 0,
-                'min_stock': alertData['minStock'],
-                'message': alertData['message'] ?? '',
-                'created_at':
-                    alertData['createdAt'] ?? DateTime.now().toIso8601String(),
-                'is_active': true,
-                'id_lote': alertData['idLote'] ?? alertData['id_lote'],
-                'codigo_lote':
-                    alertData['codigoLote'] ?? alertData['codigo_lote'],
-                'fecha_vencimiento':
-                    alertData['fechaVencimiento'] ??
-                    alertData['fecha_vencimiento'],
-              };
+          // Los datos ya vienen en formato correcto
+          final alertJson = <String, dynamic>{
+            'product_id': alertData['productId'] ?? 0,
+            'product_name': alertData['productName'] ?? 'Producto Desconocido',
+            'alert_type': alertData['alertType'] ?? 'unknown',
+            'severity': alertData['severity'] ?? 'info',
+            'current_stock': alertData['currentStock'] ?? 0,
+            'min_stock': alertData['minStock'],
+            'message': alertData['message'] ?? '',
+            'created_at':
+                alertData['createdAt'] ?? DateTime.now().toIso8601String(),
+            'is_active': true,
+            'id_lote': alertData['idLote'] ?? alertData['id_lote'],
+            'codigo_lote': alertData['codigoLote'] ?? alertData['codigo_lote'],
+            'fecha_vencimiento':
+                alertData['fechaVencimiento'] ?? alertData['fecha_vencimiento'],
+          };
 
-              return StockAlert.fromJson(alertJson);
-            }).toList();
+          return StockAlert.fromJson(alertJson);
+        }).toList();
 
         print('✅ Alertas procesadas: ${alerts.length}');
         return alerts;

@@ -70,6 +70,8 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
 
   List<Map<String, dynamic>> _inversores = [];
   List<Map<String, dynamic>> _historial = [];
+  List<Map<String, dynamic>> _saldosPendientes = [];
+  List<Map<String, dynamic>> _movimientosCc = [];
   List<FdiCuenta> _cuentas = [];
   DateTimeRange? _periodo;
   bool _loading = true;
@@ -110,6 +112,12 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
               hasta: _periodo?.end,
             )
           : <Map<String, dynamic>>[];
+      final cc = _esPagos
+          ? await _service.cuentaCorrienteInversores(widget.idTienda)
+          : (
+              saldos: <Map<String, dynamic>>[],
+              movimientos: <Map<String, dynamic>>[],
+            );
       final cuentas = _esPagos
           ? await _service.listCuentas(widget.idTienda)
           : <FdiCuenta>[];
@@ -118,6 +126,8 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
         _allowed = true;
         _inversores = inversores;
         _historial = historial;
+        _saldosPendientes = cc.saldos;
+        _movimientosCc = cc.movimientos;
         _cuentas = cuentas;
         _loading = false;
       });
@@ -498,20 +508,185 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
 
   List<_Acumulado> _resumenDe(int idInversor, String nombre) {
     final map = <String, _Acumulado>{};
-    for (final r in _historial) {
-      if ((r['id_inversor'] as num?)?.toInt() != idInversor) continue;
-      final moneda = r['moneda']?.toString() ?? '';
+    for (final s in _saldosPendientes) {
+      if ((s['id_inversor'] as num?)?.toInt() != idInversor) continue;
+      final moneda = s['moneda']?.toString() ?? '';
+      if (moneda.isEmpty) continue;
       final item = map.putIfAbsent(moneda, () => _Acumulado(nombre, moneda));
-      final monto = (r['monto'] as num?)?.toDouble() ?? 0;
-      if (r['pagado_at'] == null) {
-        item.pendiente += monto;
-      } else {
-        item.pagado += monto;
+      item.pendiente += (s['pendiente'] as num?)?.toDouble() ?? 0;
+      item.pagado += (s['pagado'] as num?)?.toDouble() ?? 0;
+    }
+    if (map.isEmpty) {
+      for (final r in _historial) {
+        if ((r['id_inversor'] as num?)?.toInt() != idInversor) continue;
+        final moneda = r['moneda']?.toString() ?? '';
+        final item = map.putIfAbsent(moneda, () => _Acumulado(nombre, moneda));
+        final monto = (r['monto'] as num?)?.toDouble() ?? 0;
+        if (r['pagado_at'] == null) {
+          item.pendiente += monto;
+        } else {
+          item.pagado += monto;
+        }
       }
     }
     final items = map.values.toList()
       ..sort((a, b) => a.moneda.compareTo(b.moneda));
     return items;
+  }
+
+  Future<void> _generarPago(
+    Map<String, dynamic> inv, {
+    Future<void> Function()? onDone,
+  }) async {
+    final idInversor = (inv['id'] as num).toInt();
+    final nombre = inv['nombre']?.toString() ?? 'Inversor';
+    final pendientes = _resumenDe(idInversor, nombre)
+        .where((r) => r.pendiente > 0.009)
+        .toList();
+    if (pendientes.isEmpty) return;
+
+    var monedaSel = pendientes.first.moneda;
+    double pendienteDe(String m) => pendientes
+        .firstWhere((e) => e.moneda == m, orElse: () => pendientes.first)
+        .pendiente;
+
+    final montoCtrl = TextEditingController(
+      text: pendienteDe(monedaSel).toStringAsFixed(2),
+    );
+    final refCtrl = TextEditingController();
+    final obsCtrl = TextEditingController();
+    final form = GlobalKey<FormState>();
+    final idem = _service.newIdempotencyKey();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final maxPend = pendienteDe(monedaSel);
+          return AlertDialog(
+            title: Text('Generar pago · $nombre'),
+            content: SingleChildScrollView(
+              child: Form(
+                key: form,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (pendientes.length > 1)
+                      DropdownButtonFormField<String>(
+                        value: monedaSel,
+                        decoration: const InputDecoration(
+                          labelText: 'Moneda',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: [
+                          for (final p in pendientes)
+                            DropdownMenuItem(
+                              value: p.moneda,
+                              child: Text(
+                                '${p.moneda} (pendiente: ${_fmtEspacio(p.pendiente)})',
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setD(() {
+                            monedaSel = v;
+                            montoCtrl.text = pendienteDe(v).toStringAsFixed(2);
+                          });
+                        },
+                      )
+                    else
+                      Text(
+                        'Pendiente en $monedaSel: ${_fmtEspacio(maxPend)} $monedaSel',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: montoCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'Monto a pagar ($monedaSel)',
+                        helperText:
+                            'Máximo disponible: ${_fmtEspacio(maxPend)} $monedaSel',
+                        border: const OutlineInputBorder(),
+                      ),
+                      validator: (s) {
+                        final v = double.tryParse(
+                          (s ?? '').trim().replaceAll(',', '.'),
+                        );
+                        if (v == null || v <= 0) {
+                          return 'Indica un monto positivo';
+                        }
+                        if (v > maxPend + 0.001) {
+                          return 'No puede superar ${_fmtEspacio(maxPend)} $monedaSel';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: refCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Referencia o comprobante',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (s) => s == null || s.trim().isEmpty
+                          ? 'Indica la referencia'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: obsCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nota (opcional)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (form.currentState!.validate()) Navigator.pop(ctx, true);
+                },
+                child: const Text('Registrar pago'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (ok == true && mounted) {
+      final monto = double.parse(montoCtrl.text.trim().replaceAll(',', '.'));
+      await _run(
+        () => _service.registrarPagoInversor(
+          idTienda: widget.idTienda,
+          idInversor: idInversor,
+          moneda: monedaSel,
+          monto: double.parse(monto.toStringAsFixed(2)),
+          referencia: refCtrl.text.trim(),
+          observacion: obsCtrl.text.trim().isEmpty ? null : obsCtrl.text.trim(),
+          idempotencyKey: idem,
+        ),
+      );
+      if (onDone != null) await onDone();
+    }
+    montoCtrl.dispose();
+    refCtrl.dispose();
+    obsCtrl.dispose();
   }
 
   Widget _cardInversor(Map<String, dynamic> inv) {
@@ -619,13 +794,24 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
                     fontSize: 13,
                   ),
                 ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _busy ? null : () => _dialogoCuenta(idInversor: id),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Agregar cuenta'),
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (resumen.any((r) => r.pendiente > 0.009))
+                      FilledButton.tonalIcon(
+                        onPressed: _busy ? null : () => _generarPago(inv),
+                        icon: const Icon(Icons.payments_outlined, size: 18),
+                        label: const Text('Generar pago'),
+                      ),
+                    TextButton.icon(
+                      onPressed:
+                          _busy ? null : () => _dialogoCuenta(idInversor: id),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Agregar cuenta'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -633,6 +819,105 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
         ),
       ),
     );
+  }
+
+  List<Widget> _buildMovimientosCc(int idInversor) {
+    final movs = _movimientosCc
+        .where((m) => (m['id_inversor'] as num?)?.toInt() == idInversor)
+        .toList();
+    if (movs.isEmpty) {
+      return const [
+        Text(
+          'Sin acreditaciones ni pagos registrados todavía.',
+          style: _ayuda,
+        ),
+      ];
+    }
+    final out = <Widget>[];
+    for (var i = 0; i < movs.length; i++) {
+      if (i > 0) out.add(const Divider(height: 1, color: AppColors.border));
+      final m = movs[i];
+      final esPago = m['tipo'] == 'pago';
+      final monto = (m['monto'] as num?)?.toDouble() ?? 0;
+      final moneda = m['moneda']?.toString() ?? '';
+      final fecha = _momento(m['created_at']);
+      final idLiq = m['id_liquidacion'];
+      final titulo = esPago
+          ? 'Pago realizado'
+          : 'Liquidación ${idLiq != null ? '#$idLiq' : ''}';
+      final detalle = [
+        if (!esPago && m['fecha_desde'] != null && m['fecha_hasta'] != null)
+          '${_dia(m['fecha_desde'])} – ${_dia(m['fecha_hasta'])}',
+        if (m['referencia'] != null &&
+            m['referencia'].toString().trim().isNotEmpty)
+          'Ref: ${m['referencia']}',
+        if (m['observacion'] != null &&
+            m['observacion'].toString().trim().isNotEmpty)
+          m['observacion'].toString(),
+        if (fecha.isNotEmpty) fecha,
+      ].join(' · ');
+      out.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: (esPago ? AppColors.primary : AppColors.success)
+                      .withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  esPago ? Icons.payments_outlined : Icons.add_circle_outline,
+                  size: 18,
+                  color: esPago ? AppColors.primary : AppColors.success,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      titulo,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    if (detalle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        detalle,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '${esPago ? '−' : '+'}${_fmtEspacio(monto)} $moneda',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: esPago ? AppColors.primary : AppColors.success,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return out;
   }
 
   Future<void> _abrirDetalle(Map<String, dynamic> inv) async {
@@ -645,7 +930,6 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheet) {
-            final filas = _filasDe(id);
             final cuentas = _cuentas.where((c) => c.idInversor == id).toList();
             Future<void> refrescar() async {
               await _load();
@@ -732,23 +1016,24 @@ class _FdiInversoresSectionState extends State<FdiInversoresSection> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text('Historial de pagos', style: _titulo),
-                    const SizedBox(height: 8),
-                    if (filas.isEmpty)
-                      const Text(
-                        'No hay repartos para este inversor en el filtro actual.',
-                        style: _ayuda,
-                      )
-                    else
-                      for (var i = 0; i < filas.length; i++) ...[
-                        if (i > 0)
-                          const Divider(height: 1, color: AppColors.border),
-                        _filaHistorial(
-                          filas[i],
-                          mostrarNombre: false,
-                          onChanged: refrescar,
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Cuenta corriente', style: _titulo),
                         ),
+                        if (_resumenDe(id, nombre)
+                            .any((r) => r.pendiente > 0.009))
+                          FilledButton.tonalIcon(
+                            onPressed: _busy
+                                ? null
+                                : () => _generarPago(inv, onDone: refrescar),
+                            icon: const Icon(Icons.payments_outlined, size: 18),
+                            label: const Text('Generar pago'),
+                          ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    ..._buildMovimientosCc(id),
                   ],
                 );
               },

@@ -238,8 +238,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    // Cuatro KPIs + las cinco tarjetas, cada uno dentro de su Reveal.
-    expect(find.byType(Reveal).evaluate().length, 9);
+    // Cuatro KPIs + las seis tarjetas (incluida la de rotación, visible para
+    // todos los roles), cada uno dentro de su Reveal.
+    expect(find.byType(Reveal).evaluate().length, 10);
     expect(find.text('Más vendidos del mes'), findsOneWidget);
     expect(find.text('Caducidades'), findsOneWidget);
     expect(find.text('Proveedores'), findsOneWidget);

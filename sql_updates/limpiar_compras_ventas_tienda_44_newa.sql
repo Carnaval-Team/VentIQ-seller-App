@@ -41,8 +41,11 @@ ALTER TABLE public.app_dat_recepcion_productos DISABLE TRIGGER USER;
 ALTER TABLE public.app_dat_operaciones DISABLE TRIGGER USER;
 
 -- -----------------------------------------------------------------------------
--- 1) Liquidaciones FDI + capital congelado + repartos (hijos primero)
+-- 1) Liquidaciones FDI + capital congelado + repartos + pagos a inversores (hijos primero)
 -- -----------------------------------------------------------------------------
+DELETE FROM public.fdi_dat_inversor_pago
+ WHERE id_tienda = 44;
+
 DELETE FROM public.fdi_dat_inversor_reparto
  WHERE id_tienda = 44
     OR id_detalle IN (
@@ -334,6 +337,7 @@ DECLARE
     v_trf  int;
     v_invf int;
     v_inv  int;
+    v_pago int;
 BEGIN
     SELECT count(*) INTO v_ops  FROM public.app_dat_operaciones WHERE id_tienda = 44;
     SELECT count(*) INTO v_comp FROM public.fdi_dat_compra      WHERE id_tienda = 44;
@@ -341,13 +345,14 @@ BEGIN
     SELECT count(*) INTO v_mov  FROM public.fdi_dat_movimiento  WHERE id_tienda = 44;
     SELECT count(*) INTO v_trf  FROM public.fdi_dat_transferencia WHERE id_tienda = 44;
     SELECT count(*) INTO v_invf FROM public.fdi_dat_inversion   WHERE id_tienda = 44;
+    SELECT count(*) INTO v_pago FROM public.fdi_dat_inversor_pago WHERE id_tienda = 44;
     SELECT count(*) INTO v_inv
       FROM public.app_dat_inventario_productos
      WHERE id_producto IN (SELECT id FROM public.app_dat_producto WHERE id_tienda = 44);
-    IF v_ops > 0 OR v_comp > 0 OR v_liq > 0 OR v_mov > 0 OR v_trf > 0 OR v_invf > 0 OR v_inv > 0 THEN
+    IF v_ops > 0 OR v_comp > 0 OR v_liq > 0 OR v_mov > 0 OR v_trf > 0 OR v_invf > 0 OR v_inv > 0 OR v_pago > 0 THEN
         RAISE EXCEPTION
-            'Limpieza incompleta: ops=%, compras=%, liqs=%, movs=%, trf=%, inv_fdi=%, inv=%',
-            v_ops, v_comp, v_liq, v_mov, v_trf, v_invf, v_inv;
+            'Limpieza incompleta: ops=%, compras=%, liqs=%, movs=%, trf=%, inv_fdi=%, inv=%, pagos_inv=%',
+            v_ops, v_comp, v_liq, v_mov, v_trf, v_invf, v_inv, v_pago;
     END IF;
 END;
 $check$;

@@ -23,9 +23,9 @@ List<double> repartirGanancia(
   return [
     for (final porcentaje in unidades)
       (repartirIgual
-              ? centavos ~/ (unidades.length * 100)
-              : centavos * porcentaje ~/ 100000000)
-          .toDouble(),
+              ? centavos ~/ unidades.length
+              : centavos * porcentaje ~/ 1000000) /
+          100.0,
   ];
 }
 

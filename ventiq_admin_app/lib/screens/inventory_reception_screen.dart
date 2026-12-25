@@ -3134,6 +3134,9 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     // El número que manda es el del servidor al confirmar (y el de `_v2` al
     // capitalizar); si la factura no es USD, el aterrizado por línea lo
     // calcula el servidor con su tasa.
+    final usd = _selectedCurrency == 'USD';
+    final cargo = _cargoImportadora;
+    final adicionales = _adicionalesSeleccionados;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -3152,11 +3155,21 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
           // Widget de total con conversión de monedas
           ReceptionTotalWidget(
             totalAmount: _totalAmount,
-            landedAmount: _selectedProducts.isEmpty || !_previewCompraLista
-                ? null
-                : _costoAterrizadoTotal,
             invoiceCurrency: _selectedCurrency,
             selectedProducts: _selectedProducts,
+            costosAdicionales: _conCompra
+                ? (usd ? cargo + adicionales : (cargo != 0 ? cargo : null))
+                : null,
+            costosAdicionalesMoneda: usd ? 'USD' : _selectedCurrency,
+            costoAterrizado: (_conCompra && usd && _previewCompraLista)
+                ? _costoAterrizadoTotal
+                : null,
+            costoAterrizadoMoneda: 'USD',
+            notaAdicionales: (_conCompra && !usd)
+                ? 'Los adicionales se capturan en USD: el costo aterrizado '
+                      'por línea lo calcula el servidor con la tasa de la '
+                      'factura.'
+                : null,
             onTotalConverted: (convertedAmount, currency) {
               print('Total convertido: $convertedAmount $currency');
             },

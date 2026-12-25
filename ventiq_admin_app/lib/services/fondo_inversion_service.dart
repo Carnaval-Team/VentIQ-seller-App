@@ -340,6 +340,48 @@ class FondoInversionService {
     );
   }
 
+  Future<({
+    List<Map<String, dynamic>> saldos,
+    List<Map<String, dynamic>> movimientos,
+  })> cuentaCorrienteInversores(int idTienda) async {
+    final res = await _supabase.rpc(
+      'fn_fdi_cuenta_corriente_inversores',
+      params: {'p_id_tienda': idTienda},
+    );
+    final map = Map<String, dynamic>.from(res as Map);
+    final saldos = (map['saldos'] as List? ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final movimientos = (map['movimientos'] as List? ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    return (saldos: saldos, movimientos: movimientos);
+  }
+
+  Future<Map<String, dynamic>> registrarPagoInversor({
+    required int idTienda,
+    required int idInversor,
+    required String moneda,
+    required double monto,
+    required String referencia,
+    String? observacion,
+    String? idempotencyKey,
+  }) async {
+    final res = await _supabase.rpc(
+      'fn_fdi_registrar_pago_inversor',
+      params: {
+        'p_id_tienda': idTienda,
+        'p_id_inversor': idInversor,
+        'p_moneda': moneda,
+        'p_monto': monto,
+        'p_referencia': referencia,
+        'p_observacion': observacion,
+        'p_idempotency_key': idempotencyKey,
+      },
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
   Future<int> getDiasAlertaRevision(int idTienda) async {
     final row = await _supabase
         .from('fdi_dat_config')
