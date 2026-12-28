@@ -30,7 +30,11 @@ void main() {
         {'monto_usd': 10},
         {'denominacion': '   ', 'monto_usd': 10},
         'no soy un mapa',
-        {'denominacion': 'Flete', 'monto_usd': '100.50', 'monto_unitario': 0.25},
+        {
+          'denominacion': 'Flete',
+          'monto_usd': '100.50',
+          'monto_unitario': 0.25,
+        },
       ]);
       expect(costos, hasLength(1));
       expect(costos.first.concepto, 'Flete');
@@ -66,7 +70,10 @@ void main() {
         {'denominacion': 'Aduana', 'monto_usd': 1234.5, 'monto_unitario': 0.49},
       ]);
       final texto = textoCostosAdicionales(costos);
-      expect(texto, 'Flete: 100.00 USD (0.04/u) · Aduana: 1,234.50 USD (0.49/u)');
+      expect(
+        texto,
+        'Flete: 100.00 USD (0.04/u) · Aduana: 1,234.50 USD (0.49/u)',
+      );
     });
 
     test('un concepto en cero no aparece', () {
@@ -74,6 +81,21 @@ void main() {
         {'denominacion': 'Flete', 'monto_usd': 0, 'monto_unitario': 0},
       ]);
       expect(textoCostosAdicionales(costos), isEmpty);
+    });
+
+    test('con cantidad el unitario reconstruye el importe del flete', () {
+      final costos = costosAdicionalesDesde([
+        {
+          'denominacion': 'Flete',
+          'monto_usd': 5000,
+          'monto_unitario': 5000 / 23500,
+        },
+      ]);
+      final texto = textoCostosAdicionales(costos, cantidad: 23500);
+      expect(texto, contains('Flete: 5,000.00 USD ('));
+      expect(texto, isNot(contains('(0.21/u)')));
+      final unitario = texto.split('(').last.split('/u').first;
+      expect((23500 * double.parse(unitario)).toStringAsFixed(2), '5000.00');
     });
   });
 
@@ -88,7 +110,12 @@ void main() {
 
   group('numeroCompraDesde', () {
     test('lee el bloque compra del detalle', () {
-      expect(numeroCompraDesde({'compra': {'numero_compra': 1}}), 1);
+      expect(
+        numeroCompraDesde({
+          'compra': {'numero_compra': 1},
+        }),
+        1,
+      );
     });
 
     test('acepta el bloque compra ya extraído', () {
@@ -99,7 +126,12 @@ void main() {
       expect(numeroCompraDesde(null), isNull);
       expect(numeroCompraDesde({}), isNull);
       expect(numeroCompraDesde({'compra': {}}), isNull);
-      expect(numeroCompraDesde({'compra': {'numero_compra': 'x'}}), isNull);
+      expect(
+        numeroCompraDesde({
+          'compra': {'numero_compra': 'x'},
+        }),
+        isNull,
+      );
     });
   });
 }

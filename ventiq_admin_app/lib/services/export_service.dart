@@ -1838,6 +1838,279 @@ class ExportService {
     }
   }
 
+  // ── Rotación de productos ──────────────────────────────────────────────
+
+  static List<String> _rotacionHeaders(int dias) => [
+    'Producto',
+    'SKU',
+    'Categoría',
+    'Stock',
+    'Vendidas (${dias}d)',
+    'Operaciones',
+    'Rotación (${dias}d)',
+    'Rotación/año',
+    'Cobertura (días)',
+    'Última venta',
+    'Clasificación',
+  ];
+
+  static String _rotNum(dynamic v, String pattern) =>
+      NumberFormat(pattern).format(_num(v));
+
+  static String _rotNullableNum(dynamic v, String pattern) =>
+      v == null ? '—' : NumberFormat(pattern).format(_num(v));
+
+  static String _rotFecha(dynamic v) {
+    final DateTime? f = switch (v) {
+      DateTime dt => dt,
+      String s => DateTime.tryParse(s),
+      _ => null,
+    };
+    return f == null ? '—' : DateFormat('dd/MM/yyyy').format(f);
+  }
+
+  /// Exporta la rotación por producto (Excel o PDF) ya calculada por la
+  /// pantalla: [filas] son mapas de `ProductRotation.toExportRow()`.
+  Future<void> exportRotationReport({
+    required BuildContext context,
+    required String storeName,
+    required int dias,
+    required List<Map<String, dynamic>> filas,
+    required String format,
+    String resumenLinea = '',
+  }) async {
+    final ahora = DateTime.now();
+    final marca = DateFormat('yyyyMMdd_HHmmss').format(ahora);
+    final isPdf = format == 'pdf';
+    final fileName =
+        'Rotacion_productos_${dias}d_$marca.${isPdf ? 'pdf' : 'xlsx'}';
+    final mimeType = isPdf
+        ? 'application/pdf'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    try {
+      final bytes = isPdf
+          ? await generateRotationPdf(
+              storeName: storeName,
+              dias: dias,
+              generatedAt: ahora,
+              filas: filas,
+              resumenLinea: resumenLinea,
+            )
+          : generateRotationExcel(
+              storeName: storeName,
+              dias: dias,
+              generatedAt: ahora,
+              filas: filas,
+              resumenLinea: resumenLinea,
+            );
+
+      if (kIsWeb) {
+        _downloadFileWeb(bytes, fileName, mimeType);
+      } else {
+        await _saveOrShareFile(
+          context,
+          bytes: bytes,
+          fileName: fileName,
+          mimeType: mimeType,
+          subject: 'Rotación de productos — últimos $dias días',
+          text:
+              'Generado el ${DateFormat('dd/MM/yyyy HH:mm').format(ahora)}',
+        );
+      }
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Reporte de rotación exportado (${filas.length} productos)',
+            ),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al exportar la rotación: $e'),
+            backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    }
+  }
+
+  @visibleForTesting
+  Uint8List generateRotationExcel({
+    required String storeName,
+    required int dias,
+    required DateTime generatedAt,
+    required List<Map<String, dynamic>> filas,
+    String resumenLinea = '',
+  }) {
+    final excel = Excel.createExcel();
+    const hoja = 'Rotación';
+    final defaultSheet = excel.getDefaultSheet();
+    if (defaultSheet != null && defaultSheet != hoja) {
+      excel.rename(defaultSheet, hoja);
+    }
+    final sheet = excel[hoja];
+
+    sheet.appendRow([
+      TextCellValue('Rotación de productos — últimos $dias días'),
+    ]);
+    sheet.appendRow([
+      TextCellValue('Tienda'),
+      TextCellValue(storeName),
+      TextCellValue('Generado'),
+      TextCellValue(DateFormat('dd/MM/yyyy HH:mm').format(generatedAt)),
+    ]);
+    if (resumenLinea.isNotEmpty) {
+      sheet.appendRow([TextCellValue(resumenLinea)]);
+    }
+    sheet.appendRow([TextCellValue('')]);
+
+    final headerStyle = CellStyle(
+      backgroundColorHex: ExcelColor.blue,
+      fontColorHex: ExcelColor.white,
+      bold: true,
+    );
+    final headers = _rotacionHeaders(dias);
+    final headerRow = sheet.maxRows;
+    sheet.appendRow([
+      for (final h in headers) TextCellValue(h),
+    ]);
+    for (var c = 0; c < headers.length; c++) {
+      sheet
+          .cell(
+            CellIndex.indexByColumnRow(columnIndex: c, rowIndex: headerRow),
+          )
+          .cellStyle = headerStyle;
+    }
+
+    for (final f in filas) {
+      sheet.appendRow([
+        TextCellValue(f['denominacion']?.toString() ?? ''),
+        TextCellValue(f['sku']?.toString() ?? ''),
+        TextCellValue(f['categoria']?.toString() ?? ''),
+        DoubleCellValue(_num(f['stock_actual'])),
+        DoubleCellValue(_num(f['unidades_vendidas'])),
+        IntCellValue((_num(f['operaciones'])).toInt()),
+        f['rotacion_periodo'] == null
+            ? TextCellValue('—')
+            : DoubleCellValue(_num(f['rotacion_periodo'])),
+        f['rotacion_anual'] == null
+            ? TextCellValue('—')
+            : DoubleCellValue(_num(f['rotacion_anual'])),
+        f['dias_cobertura'] == null
+            ? TextCellValue('—')
+            : DoubleCellValue(_num(f['dias_cobertura'])),
+        TextCellValue(_rotFecha(f['ultima_venta'])),
+        TextCellValue(f['clasificacion']?.toString() ?? ''),
+      ]);
+    }
+
+    final encoded = excel.encode();
+    if (encoded == null) {
+      throw Exception('No se pudo generar el archivo Excel');
+    }
+    return Uint8List.fromList(encoded);
+  }
+
+  @visibleForTesting
+  Future<Uint8List> generateRotationPdf({
+    required String storeName,
+    required int dias,
+    required DateTime generatedAt,
+    required List<Map<String, dynamic>> filas,
+    String resumenLinea = '',
+    pw.Font? regularFont,
+    pw.Font? boldFont,
+  }) async {
+    regularFont ??= await _getRegularFont();
+    boldFont ??= await _getBoldFont();
+    final pdf = pw.Document();
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(28),
+        theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
+        header: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Rotación de productos — últimos $dias días',
+              style: pw.TextStyle(
+                font: boldFont,
+                fontSize: 18,
+                color: PdfColors.indigo700,
+              ),
+            ),
+            pw.SizedBox(height: 4),
+            pw.Text(
+              '$storeName · ${DateFormat('dd/MM/yyyy HH:mm').format(generatedAt)}'
+              '${resumenLinea.isEmpty ? '' : ' · $resumenLinea'}',
+              style: pw.TextStyle(
+                font: regularFont,
+                fontSize: 9,
+                color: PdfColors.grey700,
+              ),
+            ),
+            pw.SizedBox(height: 12),
+          ],
+        ),
+        footer: (context) => pw.Text(
+          'Página ${context.pageNumber} de ${context.pagesCount}',
+          style: pw.TextStyle(font: regularFont, fontSize: 8),
+          textAlign: pw.TextAlign.center,
+        ),
+        build: (_) => [
+          pw.TableHelper.fromTextArray(
+            headers: _rotacionHeaders(dias),
+            data: [
+              for (final f in filas)
+                [
+                  f['denominacion']?.toString() ?? '',
+                  f['sku']?.toString() ?? '',
+                  f['categoria']?.toString() ?? '',
+                  _rotNum(f['stock_actual'], '#,##0.##'),
+                  _rotNum(f['unidades_vendidas'], '#,##0.##'),
+                  _rotNum(f['operaciones'], '#,##0'),
+                  _rotNullableNum(f['rotacion_periodo'], '#,##0.00'),
+                  _rotNullableNum(f['rotacion_anual'], '#,##0.00'),
+                  _rotNullableNum(f['dias_cobertura'], '#,##0'),
+                  _rotFecha(f['ultima_venta']),
+                  f['clasificacion']?.toString() ?? '',
+                ],
+            ],
+            headerStyle: pw.TextStyle(
+              font: boldFont,
+              fontSize: 9,
+              color: PdfColors.white,
+            ),
+            cellStyle: pw.TextStyle(font: regularFont, fontSize: 9),
+            headerDecoration: const pw.BoxDecoration(
+              color: PdfColors.indigo700,
+            ),
+            cellAlignments: const {
+              3: pw.Alignment.centerRight,
+              4: pw.Alignment.centerRight,
+              5: pw.Alignment.centerRight,
+              6: pw.Alignment.centerRight,
+              7: pw.Alignment.centerRight,
+            },
+            border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+          ),
+        ],
+      ),
+    );
+
+    return pdf.save();
+  }
+
   Future<void> exportPriceList({
     required BuildContext context,
     required String listaNombre,

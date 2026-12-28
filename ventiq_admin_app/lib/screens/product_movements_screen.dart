@@ -4367,10 +4367,10 @@ class _ProductMovementsScreenState extends State<ProductMovementsScreen> {
                     movement['costo_real'] != null
                         ? 'Costo factura unitario'
                         : 'Precio Unitario',
-                    '\$${(movement['precio_unitario'] as num).toStringAsFixed(2)}'),
+                    '\$${formatCostoUnitario((movement['precio_unitario'] as num).toDouble(), cantidad: ((movement['cantidad'] as num?) ?? (movement['cantidad_orden'] as num?))?.toDouble().abs())}'),
               if (movement['costo_real'] != null)
                 _buildDetailRow('Costo final unitario',
-                    '\$${(movement['costo_real'] as num).toStringAsFixed(2)}'),
+                    '\$${formatCostoUnitario((movement['costo_real'] as num).toDouble(), cantidad: ((movement['cantidad'] as num?) ?? (movement['cantidad_orden'] as num?))?.toDouble().abs(), importe: (movement['importe_real'] as num?)?.toDouble())}'),
               if (movement['importe_real'] != null ||
                   movement['costo_real'] != null)
                 _buildDetailRow(

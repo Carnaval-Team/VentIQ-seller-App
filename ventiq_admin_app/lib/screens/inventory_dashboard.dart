@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
 import '../models/analytics/inventory_metrics.dart';
+import '../models/analytics/product_rotation.dart';
+import '../services/analytics_service.dart';
 import '../services/dashboard_service.dart';
 import '../services/permissions_service.dart';
 import '../services/sales_service.dart';
@@ -56,12 +58,18 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
   /// el listado de "más movimiento" del RPC, que ordenaba por stock actual).
   List<_Vendido> _topVendidos = [];
 
+  /// Resumen de rotación (30 días) para la tarjeta del Resumen. Si la RPC
+  /// falla queda en null y la tarjeta lo dice, sin inventar cifras.
+  RotationReport? _rotationSummary;
+  bool _isLoadingRotation = true;
+
   @override
   void initState() {
     super.initState();
     _loadDashboard();
     _loadProfitPermission();
     _loadMonthlySalesMetrics();
+    _loadRotationSummary();
   }
 
   // ── Carga ───────────────────────────────────────────────────────────────
@@ -151,6 +159,23 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
     }
   }
 
+  /// Resumen de rotación de los últimos 30 días (unidades) para la tarjeta
+  /// del Resumen. El detalle permite 30/90/180 días y exportar.
+  Future<void> _loadRotationSummary() async {
+    if (mounted) setState(() => _isLoadingRotation = true);
+    try {
+      final report = await AnalyticsService.getRotationByProduct(dias: 30);
+      if (!mounted) return;
+      setState(() {
+        _rotationSummary = report;
+        _isLoadingRotation = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoadingRotation = false);
+    }
+  }
+
   // ── Datos derivados (valores corregidos) ────────────────────────────────
 
   InventoryMetrics get _metrics =>
@@ -183,6 +208,12 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
   double get _comprasMes =>
       (_suppliers['valor_compras_mes'] as num?)?.toDouble() ?? 0;
 
+  /// Mismo total de compras del mes en USD (detalle de la RPC de proveedores).
+  double get _comprasMesUsd {
+    final detalle = _suppliers['compras_detalle'] as Map<String, dynamic>?;
+    return (detalle?['total_usd'] as num?)?.toDouble() ?? 0;
+  }
+
   /// Alertas de stock reales. Los conteos de stock salen de las métricas del
   /// RPC (una alerta por producto); las de caducidad, de las alertas, porque
   /// son las únicas que distinguen lote y vencimiento. Antes se contaba por
@@ -191,15 +222,16 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
 
   int get _stockBajo => _metrics.lowStockProducts;
 
-  int get _porVencer =>
-      _alerts.where((a) => a.alertType == 'expiring').length;
+  int get _porVencer => _alerts.where((a) => a.alertType == 'expiring').length;
 
   int get _vencidos => _alerts.where((a) => a.alertType == 'expired').length;
 
   /// Productos que sí llevan inventario (los servicios no cuentan).
   int get _productosConStock =>
-      (_metrics.totalProducts - _metrics.outOfStockProducts)
-          .clamp(0, _metrics.totalProducts);
+      (_metrics.totalProducts - _metrics.outOfStockProducts).clamp(
+        0,
+        _metrics.totalProducts,
+      );
 
   /// Rotación anualizada: costo de ventas del mes / valor del inventario a
   /// costo, ambos en CUP, anualizado por los días transcurridos del mes. Antes
@@ -219,16 +251,18 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
 
   // ── Navegación ──────────────────────────────────────────────────────────
 
-  void _openStockHealth() => Navigator.of(context).push(
-    MaterialPageRoute(builder: (_) => const StockHealthDetailScreen()),
-  );
+  void _openStockHealth() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute(builder: (_) => const StockHealthDetailScreen()));
 
-  void _openRotation() => Navigator.of(context).push(
-    MaterialPageRoute(builder: (_) => const RotationDetailScreen()),
-  );
+  void _openRotation() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute(builder: (_) => const RotationDetailScreen()));
 
   void _openEstudioInversion() => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => const ProductosConExistenciaScreen()),
+    MaterialPageRoute<void>(
+      builder: (_) => const ProductosConExistenciaScreen(),
+    ),
   );
 
   void _openAlerts(String filter) => Navigator.of(context).push(
@@ -237,9 +271,9 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
     ),
   );
 
-  void _openCaducidades(String tab) => Navigator.of(context).push(
-    MaterialPageRoute(builder: (_) => CaducidadesScreen(initialTab: tab)),
-  );
+  void _openCaducidades(String tab) => Navigator.of(
+    context,
+  ).push(MaterialPageRoute(builder: (_) => CaducidadesScreen(initialTab: tab)));
 
   // ── Build ───────────────────────────────────────────────────────────────
 
@@ -247,7 +281,11 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
   Widget build(BuildContext context) {
     return RefreshIndicator(
       onRefresh: () async {
-        await Future.wait([_loadDashboard(), _loadMonthlySalesMetrics()]);
+        await Future.wait([
+          _loadDashboard(),
+          _loadMonthlySalesMetrics(),
+          _loadRotationSummary(),
+        ]);
       },
       child: _buildContent(),
     );
@@ -275,7 +313,13 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
         // columna izquierda y luego la derecha; en móvil, una detrás de otra.
         final orden = isWeb
             ? (alertas: 0, top: 1, comercial: 2, proveedores: 3, caducidades: 4)
-            : (alertas: 0, top: 4, comercial: 1, proveedores: 2, caducidades: 3);
+            : (
+                alertas: 0,
+                top: 4,
+                comercial: 1,
+                proveedores: 2,
+                caducidades: 3,
+              );
 
         final left = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -287,6 +331,8 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
               const SizedBox(height: 16),
               Reveal(index: orden.top, child: _buildTopProductsCard()),
             ],
+            const SizedBox(height: 16),
+            Reveal(index: 5, child: _buildRotationCard()),
           ],
         );
 
@@ -382,10 +428,7 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
               ),
             hueco,
             _skeletonCard(height: 210, lineas: 3),
-            if (isWeb) ...[
-              hueco,
-              _skeletonCard(height: 220, lineas: 5),
-            ],
+            if (isWeb) ...[hueco, _skeletonCard(height: 220, lineas: 5)],
           ],
         );
 
@@ -397,10 +440,7 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
             _skeletonCard(height: 120, lineas: 1),
             hueco,
             _skeletonCard(height: 110, lineas: 1),
-            if (!isWeb) ...[
-              hueco,
-              _skeletonCard(height: 200, lineas: 4),
-            ],
+            if (!isWeb) ...[hueco, _skeletonCard(height: 200, lineas: 4)],
           ],
         );
 
@@ -582,6 +622,7 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
           onPressed: () => Future.wait([
             _loadDashboard(),
             _loadMonthlySalesMetrics(),
+            _loadRotationSummary(),
           ]),
           icon: const Icon(
             Icons.refresh_rounded,
@@ -667,7 +708,8 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
         value: '${_metrics.totalProducts}',
         countValue: _metrics.totalProducts.toDouble(),
         formatValue: (v) => '${v.round()}',
-        subtitle: '$_productosConStock con stock · '
+        subtitle:
+            '$_productosConStock con stock · '
             '${_metrics.outOfStockProducts} sin stock',
         icon: Icons.inventory_2_outlined,
         accent: AppColors.primary,
@@ -723,7 +765,9 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
             children: [
               for (var i = 0; i < cards.length; i++) ...[
                 if (i > 0) const SizedBox(width: 12),
-                Expanded(child: Reveal(index: i, child: cards[i])),
+                Expanded(
+                  child: Reveal(index: i, child: cards[i]),
+                ),
               ],
             ],
           ),
@@ -799,12 +843,23 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
           const SizedBox(height: 10),
           _hairline(),
           if (alerts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 18),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 18),
               child: Center(
+                // Los contadores salen de las métricas (cuentan también los
+                // productos sin fila de inventario); la lista solo trae
+                // detalle de caducidad/stock bajo con fila. Si hay contadores
+                // pero no detalle, se dice eso en vez de «sin alertas».
                 child: Text(
-                  'Sin alertas de stock',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.textLight),
+                  (_sinStock > 0 || _stockBajo > 0)
+                      ? 'Sin detalle en esta lista: $_sinStock sin stock · '
+                            '$_stockBajo con stock bajo'
+                      : 'Sin alertas de stock',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textLight,
+                  ),
                 ),
               ),
             )
@@ -930,7 +985,8 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
             _labelValue(
               'Ventas',
               'CUP ${NumberFormatter.formatCurrency(_ventasDelMes)}',
-              secondary: '≈ ${NumberFormatter.formatCurrency(_ventasDelMesUsd)} USD',
+              secondary:
+                  '≈ ${NumberFormatter.formatCurrency(_ventasDelMesUsd)} USD',
             ),
             _labelValue(
               'Costo de ventas',
@@ -984,10 +1040,8 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
   // ── Proveedores ─────────────────────────────────────────────────────────
 
   Widget _buildSuppliersCard() {
-    final total =
-        (_suppliers['total_proveedores'] as num?)?.toInt() ?? 0;
-    final activos =
-        (_suppliers['proveedores_activos'] as num?)?.toInt() ?? 0;
+    final total = (_suppliers['total_proveedores'] as num?)?.toInt() ?? 0;
+    final activos = (_suppliers['proveedores_activos'] as num?)?.toInt() ?? 0;
 
     return _panel(
       child: Column(
@@ -1022,6 +1076,9 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
           _labelValue(
             'Compras del mes',
             'CUP ${NumberFormatter.formatCurrency(_comprasMes)}',
+            secondary: _comprasMesUsd > 0
+                ? '≈ ${NumberFormatter.formatCurrency(_comprasMesUsd)} USD'
+                : null,
           ),
         ],
       ),
@@ -1115,6 +1172,88 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
     );
   }
 
+  // ── Rotación de productos ───────────────────────────────────────────────
+
+  /// Tarjeta de rotación siempre visible (también para quien puede ver
+  /// ganancias, que es justo quien no veía el KPI de rotación). Resume los
+  /// últimos 30 días; el detalle cambia el período y exporta a Excel/PDF.
+  Widget _buildRotationCard() {
+    final report = _rotationSummary;
+    return _panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _panelHeader(
+            'Rotación de productos',
+            trailing: TextButton(
+              onPressed: _openRotation,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 28),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text(
+                'Ver detalle',
+                style: TextStyle(fontSize: 11.5),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _hairline(),
+          const SizedBox(height: 8),
+          if (_isLoadingRotation && report == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 18),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (report == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 18),
+              child: Center(
+                child: Text(
+                  'Sin datos de rotación',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textLight),
+                ),
+              ),
+            )
+          else ...[
+            _labelValue(
+              'Sin movimiento',
+              '${report.sinMovimiento} productos',
+              color: report.sinMovimiento > 0
+                  ? AppColors.error
+                  : AppColors.textSecondary,
+            ),
+            _labelValue(
+              'Rotación lenta',
+              '${report.lenta} productos',
+              color: report.lenta > 0
+                  ? AppColors.warning
+                  : AppColors.textSecondary,
+            ),
+            _labelValue(
+              'Rotación promedio',
+              report.rotacionPromedio == null
+                  ? '—'
+                  : '${report.rotacionPromedio!.toStringAsFixed(2)}/año',
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Últimos 30 días · unidades vendidas ÷ stock actual. '
+              'En el detalle puedes cambiar el período (30/90/180 días) '
+              'y exportar a Excel o PDF.',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   // ── Productos destacados ────────────────────────────────────────────────
 
   Widget _buildTopProductsCard() {
@@ -1133,7 +1272,10 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              child: const Text('Ver todos', style: TextStyle(fontSize: 11.5)),
+              child: const Text(
+                'Ver rotación',
+                style: TextStyle(fontSize: 11.5),
+              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -1213,18 +1355,12 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
     // Con movimiento reducido aparece y desaparece sin animar.
     if (prefersReducedMotion(context)) {
       return aviso
-          ? Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: _hintBox(),
-            )
+          ? Padding(padding: const EdgeInsets.only(top: 16), child: _hintBox())
           : const SizedBox(width: double.infinity, height: 0);
     }
 
     final contenido = aviso
-        ? Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: _hintBox(),
-          )
+        ? Padding(padding: const EdgeInsets.only(top: 16), child: _hintBox())
         : const SizedBox(width: double.infinity, height: 0);
 
     return AnimatedSize(
@@ -1439,7 +1575,11 @@ class _InventoryDashboardState extends State<InventoryDashboard> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.inventory_2_outlined, size: 44, color: AppColors.textLight),
+          Icon(
+            Icons.inventory_2_outlined,
+            size: 44,
+            color: AppColors.textLight,
+          ),
           SizedBox(height: 12),
           Text(
             'Sin datos de inventario',
@@ -1586,7 +1726,9 @@ class _KpiCard extends StatelessWidget {
       fontSize: 19,
       fontWeight: FontWeight.w700,
       letterSpacing: -0.4,
-      color: accent == AppColors.error ? AppColors.error : AppColors.textPrimary,
+      color: accent == AppColors.error
+          ? AppColors.error
+          : AppColors.textPrimary,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 

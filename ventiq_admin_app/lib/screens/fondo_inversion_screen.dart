@@ -155,7 +155,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
             Tab(text: 'Movimientos'),
             Tab(text: 'Liquidaciones'),
             Tab(text: 'Transferencias'),
-            Tab(text: 'Inversores'),
+            Tab(text: 'Ganancia disponible por cobrar'),
             Tab(text: 'Config'),
           ],
         ),

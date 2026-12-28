@@ -227,6 +227,7 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
             'perros': 0,
           },
           'umbrales': {},
+          'disponible': false,
         };
       });
 
@@ -265,7 +266,12 @@ class _ProductsDashboardScreenState extends State<ProductsDashboardScreen>
           _topProducts = _topProducts.isEmpty ? [] : _topProducts;
           _bcgAnalysis =
               _bcgAnalysis.isEmpty
-                  ? {'productos': [], 'resumen': {}, 'umbrales': {}}
+                  ? {
+                    'productos': [],
+                    'resumen': {},
+                    'umbrales': {},
+                    'disponible': false,
+                  }
                   : _bcgAnalysis;
         });
       }
@@ -1601,7 +1607,44 @@ title: const Text(
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
 
+  static const _minProductosBcg = 4;
+
+  Map<String, dynamic> get _bcgUmbrales =>
+      (_bcgAnalysis['umbrales'] as Map<String, dynamic>?) ?? const {};
+
   Widget _buildBCGTab() {
+    if (_isLoadingCharts && _bcgAnalysis.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_bcgAnalysis['disponible'] == false) {
+      return _tabScroll(
+        child: _panel(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.cloud_off_outlined,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'No se pudo cargar el análisis de portafolio.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: _isLoadingCharts ? null : _loadChartsData,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Reintentar'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final estrellas = (_bcgResumen['estrellas'] as num?)?.toInt() ?? 0;
     final vacas = (_bcgResumen['vacas_lecheras'] as num?)?.toInt() ?? 0;
     final interrogantes = (_bcgResumen['interrogantes'] as num?)?.toInt() ?? 0;
@@ -1609,6 +1652,43 @@ title: const Text(
     final total =
         (_bcgResumen['total_productos'] as num?)?.toInt() ??
         (estrellas + vacas + interrogantes + perros);
+
+    // Cada producto se compara con el promedio de la tienda: con pocos
+    // productos ese promedio es casi el propio producto y la clasificación
+    // sale arbitraria (1 SKU siempre es «Perro»).
+    if (total < _minProductosBcg) {
+      return _tabScroll(
+        child: _panel(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.insights_outlined,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Datos insuficientes para clasificar',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'La matriz necesita al menos $_minProductosBcg productos '
+                  'con ventas completadas en los últimos 30 días '
+                  '(hay $total).',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     String pct(int value) =>
         total <= 0 ? '0 %' : '${(value / total * 100).toStringAsFixed(0)} %';
@@ -1765,10 +1845,16 @@ title: const Text(
     return LayoutBuilder(
       builder: (context, constraints) {
         final ancho = constraints.maxWidth;
-        var maxCrecimiento = 100.0;
+        final umbralCuota =
+            (_bcgUmbrales['umbral_cuota'] as num?)?.toDouble() ?? 50;
+        final umbralCrec =
+            (_bcgUmbrales['umbral_crecimiento'] as num?)?.toDouble() ?? 0;
+        var minCrecimiento = umbralCrec;
+        var maxCrecimiento = umbralCrec;
         for (final p in productos) {
           final crec = (p['tasa_crecimiento'] as num?)?.toDouble() ?? 0;
           if (crec > maxCrecimiento) maxCrecimiento = crec;
+          if (crec < minCrecimiento) minCrecimiento = crec;
         }
 
         Widget fondo(Color color) => Container(color: color.withOpacity(0.05));
@@ -1840,6 +1926,9 @@ title: const Text(
                 productos[i],
                 ancho: ancho,
                 alto: alto,
+                umbralCuota: umbralCuota,
+                umbralCrecimiento: umbralCrec,
+                minCrecimiento: minCrecimiento,
                 maxCrecimiento: maxCrecimiento,
                 orden: ordenEntrada[i],
               ),
@@ -1892,6 +1981,9 @@ title: const Text(
     Map<String, dynamic> producto, {
     required double ancho,
     required double alto,
+    required double umbralCuota,
+    required double umbralCrecimiento,
+    required double minCrecimiento,
     required double maxCrecimiento,
     required int orden,
   }) {
@@ -1900,21 +1992,27 @@ title: const Text(
       100.0,
     );
     final crecimiento =
-        ((producto['tasa_crecimiento'] as num?)?.toDouble() ?? 0).clamp(
-          0.0,
-          maxCrecimiento,
-        );
+        (producto['tasa_crecimiento'] as num?)?.toDouble() ?? 0;
     final tamano = 18.0 + 16.0 * (cuota / 100);
     final color = _colorClasificacion(
       producto['clasificacion_tradicional']?.toString(),
     );
 
     // Cuota alta a la izquierda, crecimiento alto arriba (convención BCG).
-    // La posición se calcula una vez y **no se anima**: animar `left`/`top`
-    // movería la burbuja de su cuadrante y recalcularía el layout en cada
-    // frame. Lo que entra es el `scale` y la opacidad de dentro.
-    final x = (1 - cuota / 100) * ancho - tamano / 2;
-    final y = (1 - crecimiento / maxCrecimiento) * alto - tamano / 2;
+    // Las líneas centrales son los umbrales del servidor (promedios de la
+    // tienda) y "alto" es estrictamente mayor que el umbral, igual que en
+    // `get_bcg_productos_sin_log`: así la burbuja cae en el cuadrante de su
+    // clasificación. La posición **no se anima**: lo que entra es el `scale`
+    // y la opacidad de dentro.
+    final fCuota = _fraccionEje(cuota, umbralCuota, 0, 100);
+    final fCrec = _fraccionEje(
+      crecimiento,
+      umbralCrecimiento,
+      minCrecimiento,
+      maxCrecimiento,
+    );
+    final x = (1 - fCuota) * ancho - tamano / 2;
+    final y = (1 - fCrec) * alto - tamano / 2;
 
     return Positioned(
       left: x.clamp(0.0, ancho - tamano),
@@ -1924,8 +2022,11 @@ title: const Text(
         child: Tooltip(
           message:
               '${producto['denominacion'] ?? 'Producto'}\n'
-              'Cuota ${cuota.toStringAsFixed(1)} % · '
-              'Crecimiento ${crecimiento.toStringAsFixed(0)} %',
+              '${producto['clasificacion_tradicional'] ?? ''} · '
+              'Cuota ${cuota.toStringAsFixed(1)} % '
+              '(prom. ${umbralCuota.toStringAsFixed(1)} %) · '
+              'Crecimiento ${crecimiento.toStringAsFixed(0)} % '
+              '(prom. ${umbralCrecimiento.toStringAsFixed(0)} %)',
           child: Container(
             width: tamano,
             height: tamano,
@@ -1938,6 +2039,20 @@ title: const Text(
         ),
       ),
     );
+  }
+
+  /// Posición 0–1 en un eje donde el umbral queda en 0,5. Por encima del
+  /// umbral (estricto) ocupa la mitad alta; igual o por debajo, la baja. El
+  /// mínimo de 0,08 evita que un punto quede pegado a la línea divisoria.
+  double _fraccionEje(double valor, double umbral, double min, double max) {
+    if (valor > umbral) {
+      final rango = max - umbral;
+      final f = rango <= 0 ? 1.0 : ((valor - umbral) / rango).clamp(0.0, 1.0);
+      return 0.5 + 0.5 * (f < 0.08 ? 0.08 : f);
+    }
+    final rango = umbral - min;
+    final f = rango <= 0 ? 1.0 : ((umbral - valor) / rango).clamp(0.0, 1.0);
+    return 0.5 - 0.5 * (f < 0.08 ? 0.08 : f);
   }
 
   Widget _buildBcgDiagnosisPanel({
@@ -1953,19 +2068,19 @@ title: const Text(
     final items = [
       (
         AppColors.success,
-        'El $pct(estrellas) del catálogo son Estrellas ($estrellas SKU): sostener su disponibilidad y defender el margen.',
+        'El ${pct(estrellas)} del catálogo son Estrellas ($estrellas SKU): sostener su disponibilidad y defender el margen.',
       ),
       (
         AppColors.primary,
-        'Las Vacas lecheras ($pct(vacas), $vacas SKU) sostienen la caja; priorizar su reposición y negociar costo.',
+        'Las Vacas lecheras (${pct(vacas)}, $vacas SKU) sostienen la caja; priorizar su reposición y negociar costo.',
       ),
       (
         AppColors.warning,
-        'Interrogantes ($pct(interrogantes), $interrogantes SKU): revisar precio y rotación antes del próximo ciclo de compras.',
+        'Interrogantes (${pct(interrogantes)}, $interrogantes SKU): revisar precio y rotación antes del próximo ciclo de compras.',
       ),
       (
         AppColors.error,
-        'Perros ($pct(perros), $perros SKU): evaluar descontinuación o liquidación para liberar capital.',
+        'Perros (${pct(perros)}, $perros SKU): evaluar descontinuación o liquidación para liberar capital.',
       ),
     ];
 

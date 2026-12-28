@@ -61,3 +61,38 @@ double valorRecepcionAterrizado(Map<String, dynamic> r) {
   if (aterrizado > 0) return aterrizado;
   return valorRecepcionFactura(r);
 }
+
+/// Unitario de costo con los decimales justos para que `cantidad × unitario`
+/// reconstruya el importe de la línea a centavos.
+///
+/// Con 2 decimales, 23.500 × 1,91 = 44.885 y el total real es 44.950. El
+/// mínimo sigue siendo 2; solo se alarga cuando el redondeo pierde dinero.
+/// Sin cantidad, recorta ceros de más y deja al menos 2 decimales.
+String formatCostoUnitario(
+  double unitario, {
+  double? cantidad,
+  double? importe,
+  int maxDecimals = 8,
+}) {
+  if (!unitario.isFinite) return '0.00';
+  final qty = cantidad;
+  final target = importe ?? ((qty != null && qty > 0) ? qty * unitario : null);
+
+  if (qty != null && qty > 0 && target != null && target.isFinite) {
+    final targetTxt = target.toStringAsFixed(2);
+    for (var decimals = 2; decimals <= maxDecimals; decimals++) {
+      final shown = unitario.toStringAsFixed(decimals);
+      final recon = (qty * double.parse(shown)).toStringAsFixed(2);
+      if (recon == targetTxt) return shown;
+    }
+    return unitario.toStringAsFixed(maxDecimals);
+  }
+
+  var text = unitario.toStringAsFixed(maxDecimals);
+  while (text.contains('.') &&
+      text.split('.').last.length > 2 &&
+      text.endsWith('0')) {
+    text = text.substring(0, text.length - 1);
+  }
+  return text;
+}

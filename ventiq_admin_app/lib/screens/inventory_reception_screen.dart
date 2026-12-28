@@ -26,6 +26,7 @@ import '../services/currency_service.dart';
 import '../services/financial_service.dart';
 import '../utils/recepcion_combustible.dart';
 import '../utils/recepcion_costo_previsto.dart';
+import '../utils/costo_recepcion.dart';
 import '../utils/aterrizaje_recepcion.dart';
 import 'compras/compras_widgets.dart';
 import '../widgets/admin_navigation_chrome.dart';
@@ -2268,9 +2269,9 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     final finalUnit = _costoAterrizadoUnit(item);
     final extra = finalUnit - precio < 0 ? 0.0 : finalUnit - precio;
 
-    return 'Costo final estimado: ${finalUnit.toStringAsFixed(2)} '
-        '$_selectedCurrency/u (factura ${precio.toStringAsFixed(2)} + '
-        '${extra.toStringAsFixed(2)})';
+    return 'Costo final estimado: ${formatCostoUnitario(finalUnit, cantidad: cantidad)} '
+        '$_selectedCurrency/u (factura ${formatCostoUnitario(precio, cantidad: cantidad)} + '
+        '${formatCostoUnitario(extra, cantidad: cantidad)})';
   }
 
   Widget _buildCompraSection() {
@@ -2500,10 +2501,10 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
         _detalleCompra!.compra.id == _compraSeleccionada?.id;
     final aterrizado = linea.costoUnitario + _ajusteCompraPorUnidad;
     final textoCosto = conDetalle
-        ? 'costo factura ${linea.costoUnitario.toStringAsFixed(2)} → '
-              'aterrizado ${aterrizado.toStringAsFixed(2)} '
+        ? 'costo factura ${formatCostoUnitario(linea.costoUnitario, cantidad: cantidad)} → '
+              'aterrizado ${formatCostoUnitario(aterrizado, cantidad: cantidad)} '
               '$_selectedCurrency/u'
-        : 'costo factura ${linea.costoUnitario.toStringAsFixed(2)} '
+        : 'costo factura ${formatCostoUnitario(linea.costoUnitario, cantidad: cantidad)} '
               '$_selectedCurrency/u';
     // Isotanque heredado de la compra, en solo lectura: aquí no se cambia.
     final etiquetaIsotanque = etiquetaIsotanqueLinea(
@@ -3125,7 +3126,8 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
 
   String _buildPriceDisplay(Map<String, dynamic> item) {
     final precio = (item['precio_unitario'] as num?)?.toDouble() ?? 0.0;
-    return 'Costo factura: \$${precio.toStringAsFixed(2)} $_selectedCurrency';
+    final cantidad = (item['cantidad'] as num?)?.toDouble();
+    return 'Costo factura: \$${formatCostoUnitario(precio, cantidad: cantidad)} $_selectedCurrency';
   }
 
   Widget _buildBottomSection() {
@@ -3134,6 +3136,9 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
     // El número que manda es el del servidor al confirmar (y el de `_v2` al
     // capitalizar); si la factura no es USD, el aterrizado por línea lo
     // calcula el servidor con su tasa.
+    final usd = _selectedCurrency == 'USD';
+    final cargo = _cargoImportadora;
+    final adicionales = _adicionalesSeleccionados;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -3152,11 +3157,21 @@ class _InventoryReceptionScreenState extends State<InventoryReceptionScreen> {
           // Widget de total con conversión de monedas
           ReceptionTotalWidget(
             totalAmount: _totalAmount,
-            landedAmount: _selectedProducts.isEmpty || !_previewCompraLista
-                ? null
-                : _costoAterrizadoTotal,
             invoiceCurrency: _selectedCurrency,
             selectedProducts: _selectedProducts,
+            costosAdicionales: _conCompra
+                ? (usd ? cargo + adicionales : (cargo != 0 ? cargo : null))
+                : null,
+            costosAdicionalesMoneda: usd ? 'USD' : _selectedCurrency,
+            costoAterrizado: (_conCompra && usd && _previewCompraLista)
+                ? _costoAterrizadoTotal
+                : null,
+            costoAterrizadoMoneda: 'USD',
+            notaAdicionales: (_conCompra && !usd)
+                ? 'Los adicionales se capturan en USD: el costo aterrizado '
+                      'por línea lo calcula el servidor con la tasa de la '
+                      'factura.'
+                : null,
             onTotalConverted: (convertedAmount, currency) {
               print('Total convertido: $convertedAmount $currency');
             },

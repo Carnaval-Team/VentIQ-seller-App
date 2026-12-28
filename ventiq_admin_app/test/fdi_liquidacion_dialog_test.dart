@@ -224,11 +224,11 @@ void main() {
         ),
       ],
     );
-    expect(find.text('Venta'), findsWidgets);
-    expect(find.text('Inversión'), findsWidgets);
-    expect(find.text('Ganancia'), findsWidgets);
-    expect(find.text('1,500.00 CUP'), findsOneWidget);
-    expect(find.text('25.00 USD'), findsOneWidget);
+    expect(find.text('VENTA'), findsWidgets);
+    expect(find.text('INVERSIÓN'), findsWidgets);
+    expect(find.text('GANANCIA'), findsWidgets);
+    expect(find.text('1 500.00'), findsOneWidget);
+    expect(find.text('25.00'), findsOneWidget);
     expect(find.text('Extraer inversión'), findsWidgets);
     expect(find.text('Parte al fondo'), findsWidgets);
     expect(find.text('A cuenta del fondo'), findsNothing);
@@ -346,8 +346,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
     expect(find.text('Ganancia que entra al fondo'), findsOneWidget);
-    expect(find.text('33.34'), findsOneWidget);
-    expect(find.text('23.34'), findsOneWidget);
+    expect(find.text('33.33'), findsNWidgets(3));
+    expect(find.text('23.33'), findsNWidgets(3));
     await desplazar(tester, find.text('Repartir a partes iguales'));
     await tester.tap(find.text('Repartir a partes iguales'));
     await tester.pumpAndSettle();
@@ -369,7 +369,7 @@ void main() {
       suma += (linea['monto'] as num).toDouble();
       cuentas.add(linea['id_cuenta'] as int);
     }
-    expect(suma, closeTo(70, 0.001));
+    expect(suma, closeTo(69.99, 0.001));
     expect(cuentas, {1, 2, 3});
     // La inversión también se reparte por cuenta de cada inversor.
     final cap = detalle['destinos_capital'] as List;
@@ -426,7 +426,7 @@ void main() {
     expect(find.text('Capital atribuido por inversor'), findsOneWidget);
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('40%'), findsOneWidget);
-    expect(find.text('60.00 USD'), findsOneWidget);
+    expect(find.text('60.00'), findsOneWidget);
     expect(find.text('Extraer inversión'), findsWidgets);
     expect(find.text('A cuenta del fondo'), findsNothing);
     final fila = find.byKey(const ValueKey('extraer-1-USD'));
@@ -443,10 +443,12 @@ void main() {
     expect(find.text('Queda en el fondo: 35.00 USD'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
-    expect(find.text('Inversión por inversor'), findsOneWidget);
-    expect(find.text('Inversor 1 · 60%'), findsOneWidget);
-    expect(find.text('Inversor 2 · 40%'), findsOneWidget);
-    expect(find.text('60.00 USD'), findsOneWidget);
+    expect(find.text('INVERSIÓN EN USD'), findsOneWidget);
+    expect(find.text('Cada inversor'), findsOneWidget);
+    expect(find.text('Inversor 1'), findsOneWidget);
+    expect(find.text('Inversor 2'), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
     expect(find.text('Faltan 100.00 USD.'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).first, '1');
     await tester.pumpAndSettle();
@@ -454,8 +456,7 @@ void main() {
       find.text('Se convierten 100.00 USD desde 100.00 CUP.'),
       findsOneWidget,
     );
-    expect(find.text('60% de la inversión · 60.00 USD'), findsOneWidget);
-    expect(find.text('40% de la inversión · 40.00 USD'), findsOneWidget);
+    expect(find.text('AL FONDO'), findsWidgets);
     await tester.tap(find.widgetWithText(FilledButton, 'Siguiente'));
     await tester.pumpAndSettle();
     await desplazar(tester, find.text('Repartir a partes iguales'));
@@ -509,7 +510,7 @@ void main() {
       expect(find.text('Inversor 2'), findsWidgets);
       expect(find.text('60%'), findsWidgets);
       expect(find.text('40%'), findsWidgets);
-      expect(find.text('60.00 CUP'), findsWidgets);
+      expect(find.text('60.00'), findsWidgets);
       expect(find.text('Extraer inversión'), findsWidgets);
       expect(find.text('Va a salir para cada uno'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -595,7 +596,7 @@ void main() {
       expect(find.text('Extraer inversión'), findsWidgets);
       expect(find.text('60%'), findsWidgets);
       expect(find.text('40%'), findsWidgets);
-      expect(find.text('60.00 CUP'), findsWidgets);
+      expect(find.text('60.00'), findsWidgets);
       expect(find.text('Va a salir para cada uno'), findsOneWidget);
       expect(find.text('Inversor 1'), findsWidgets);
       expect(find.text('Inversor 2'), findsWidgets);

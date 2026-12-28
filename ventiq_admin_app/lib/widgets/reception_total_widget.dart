@@ -5,21 +5,33 @@ import '../services/currency_display_service.dart';
 /// Widget para mostrar el total de la recepción con conversión de monedas
 class ReceptionTotalWidget extends StatefulWidget {
   final double totalAmount;
-
-  /// Costo aterrizado estimado (factura + costos de la recepción y de la
-  /// compra). Si falta o coincide con la factura no se pinta.
-  final double? landedAmount;
   final String invoiceCurrency;
   final List<Map<String, dynamic>> selectedProducts;
   final Function(double, String)? onTotalConverted;
 
+  /// Costos adicionales de la recepción (solo con compra): se muestran en una
+  /// sola fila junto al total, sin una tarjeta aparte de «cifras».
+  final double? costosAdicionales;
+  final String? costosAdicionalesMoneda;
+
+  /// Costo aterrizado estimado (total + adicionales), si aplica.
+  final double? costoAterrizado;
+  final String? costoAterrizadoMoneda;
+
+  /// Nota cuando el aterrizado no se puede adelantar (factura no-USD).
+  final String? notaAdicionales;
+
   const ReceptionTotalWidget({
     Key? key,
     required this.totalAmount,
-    this.landedAmount,
     required this.invoiceCurrency,
     required this.selectedProducts,
     this.onTotalConverted,
+    this.costosAdicionales,
+    this.costosAdicionalesMoneda,
+    this.costoAterrizado,
+    this.costoAterrizadoMoneda,
+    this.notaAdicionales,
   }) : super(key: key);
 
   @override
@@ -56,7 +68,6 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
     }
     // Always reload the exchange rate if amount or currency changes.
     if (oldWidget.totalAmount != widget.totalAmount ||
-        oldWidget.landedAmount != widget.landedAmount ||
         oldWidget.invoiceCurrency != widget.invoiceCurrency) {
       _loadExchangeRate();
     }
@@ -76,18 +87,11 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
     }
   }
 
-  /// Total que se cobra: el aterrizado cuando ya se conoce; si no, la factura.
-  double get _montoPrincipal {
-    final landed = widget.landedAmount;
-    if (landed != null && landed.isFinite && landed > 0) return landed;
-    return widget.totalAmount;
-  }
-
   Future<void> _loadExchangeRate() async {
     if (widget.invoiceCurrency == _comparisonCurrency) {
       setState(() {
         _exchangeRate = 1.0;
-        _convertedAmount = _montoPrincipal;
+        _convertedAmount = widget.totalAmount;
       });
       return;
     }
@@ -101,7 +105,7 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
       if (mounted) {
         setState(() {
           _exchangeRate = rate;
-          _convertedAmount = _montoPrincipal * rate;
+          _convertedAmount = widget.totalAmount * rate;
           _isLoading = false;
         });
 
@@ -138,22 +142,42 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
     }
   }
 
-  bool get _mostrarAterrizado {
-    final landed = widget.landedAmount;
-    return landed != null &&
-        landed.isFinite &&
-        landed > 0 &&
-        (landed - widget.totalAmount).abs() >= 0.005;
-  }
-
   String get _resumenEncabezado {
     final simbolo = _getCurrencySymbol(widget.invoiceCurrency);
-    final base =
-        '${widget.selectedProducts.length} productos • '
-        '$simbolo${_montoPrincipal.toStringAsFixed(2)} ${widget.invoiceCurrency}';
-    if (!_mostrarAterrizado) return base;
-    return '$base (aterrizado · factura '
-        '$simbolo${widget.totalAmount.toStringAsFixed(2)})';
+    return '${widget.selectedProducts.length} productos • '
+        '$simbolo${widget.totalAmount.toStringAsFixed(2)} ${widget.invoiceCurrency}';
+  }
+
+  Widget _filaCifra(
+    String etiqueta,
+    double valor,
+    String moneda, {
+    bool destacada = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              etiqueta,
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          Text(
+            '${valor.toStringAsFixed(2)} $moneda',
+            style: TextStyle(
+              fontSize: destacada ? 18 : 14,
+              fontWeight: destacada ? FontWeight.w700 : FontWeight.w600,
+              color: destacada ? AppColors.primary : AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -239,9 +263,7 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _mostrarAterrizado
-                                ? 'Total a cobrar (aterrizado)'
-                                : 'Total en ${widget.invoiceCurrency}',
+                            'Total en ${widget.invoiceCurrency}',
                             style: TextStyle(
                               fontSize: 14,
                               color: AppColors.primary,
@@ -249,22 +271,13 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
                             ),
                           ),
                           Text(
-                            '${_getCurrencySymbol(widget.invoiceCurrency)}${_montoPrincipal.toStringAsFixed(2)} ${widget.invoiceCurrency}',
+                            '${_getCurrencySymbol(widget.invoiceCurrency)}${widget.totalAmount.toStringAsFixed(2)} ${widget.invoiceCurrency}',
                             style: TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
                               color: AppColors.primary,
                             ),
                           ),
-                          if (_mostrarAterrizado)
-                            Text(
-                              'Factura: ${_getCurrencySymbol(widget.invoiceCurrency)}'
-                              '${widget.totalAmount.toStringAsFixed(2)} ${widget.invoiceCurrency}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
                         ],
                       ),
                     ),
@@ -272,59 +285,38 @@ class _ReceptionTotalWidgetState extends State<ReceptionTotalWidget> {
                 ),
               ),
 
-              if (_mostrarAterrizado) ...[
+              if (widget.costosAdicionales != null) ...[
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.success.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: AppColors.success.withOpacity(0.3),
-                    ),
+                _filaCifra(
+                  'Costos adicionales',
+                  widget.costosAdicionales!,
+                  widget.costosAdicionalesMoneda ?? widget.invoiceCurrency,
+                ),
+              ],
+              if (widget.costoAterrizado != null) ...[
+                const Divider(height: 16),
+                _filaCifra(
+                  'Costo aterrizado',
+                  widget.costoAterrizado!,
+                  widget.costoAterrizadoMoneda ?? 'USD',
+                  destacada: true,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Estimado: se aplica al confirmar y el promedio lo '
+                  'recalcula el servidor.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.inventory_2_outlined,
-                        color: AppColors.success,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Costo aterrizado estimado',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.success,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            Text(
-                              '${_getCurrencySymbol(widget.invoiceCurrency)}'
-                              '${widget.landedAmount!.toStringAsFixed(2)} '
-                              '${widget.invoiceCurrency}',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.success,
-                              ),
-                            ),
-                            Text(
-                              'Incluye los costos de la compra y de esta '
-                              'recepción.',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                ),
+              ] else if (widget.notaAdicionales != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  widget.notaAdicionales!,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
                   ),
                 ),
               ],

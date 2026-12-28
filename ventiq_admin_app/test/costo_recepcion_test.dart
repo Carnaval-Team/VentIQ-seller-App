@@ -69,11 +69,7 @@ void main() {
     test('suma las líneas a costo_real e ignora basura', () {
       final total = totalRecepcionAterrizado([
         linea(costoReal: 52540 / 23500),
-        {
-          'cantidad': 10,
-          'precio_unitario': 1,
-          'costo_real': 1.5,
-        },
+        {'cantidad': 10, 'precio_unitario': 1, 'costo_real': 1.5},
         'no es un mapa',
         null,
       ]);
@@ -99,7 +95,42 @@ void main() {
 
     test('usa monto_valorizado si no hay valor_recibido', () {
       expect(valorRecepcionFactura({'monto_valorizado': 1234}), 1234);
-      expect(valorRecepcionAterrizado({'valor_aterrizado': 0, 'monto_valorizado': 1234}), 1234);
+      expect(
+        valorRecepcionAterrizado({
+          'valor_aterrizado': 0,
+          'monto_valorizado': 1234,
+        }),
+        1234,
+      );
+    });
+  });
+
+  group('formatCostoUnitario', () {
+    test('un unitario exacto se queda en 2 decimales', () {
+      expect(formatCostoUnitario(1.7, cantidad: 23500), '1.70');
+      expect(formatCostoUnitario(2, cantidad: 10), '2.00');
+    });
+
+    test('recepción 441: el unitario reconstruye 44.950, no 1.91', () {
+      final unitario = 44950 / 23500;
+      final texto = formatCostoUnitario(
+        unitario,
+        cantidad: 23500,
+        importe: 44950,
+      );
+      expect(texto, isNot('1.91'));
+      expect((23500 * double.parse(texto)).toStringAsFixed(2), '44950.00');
+      expect((23500 * 1.91).toStringAsFixed(2), '44885.00');
+    });
+
+    test('el flete 5.000 / 23.500 no se queda en 0.21', () {
+      final texto = formatCostoUnitario(
+        5000 / 23500,
+        cantidad: 23500,
+        importe: 5000,
+      );
+      expect(texto, isNot('0.21'));
+      expect((23500 * double.parse(texto)).toStringAsFixed(2), '5000.00');
     });
   });
 }
