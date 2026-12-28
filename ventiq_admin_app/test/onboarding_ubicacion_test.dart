@@ -80,10 +80,14 @@ void main() {
       );
     });
 
-    test('la entrada del drawer sigue existiendo', () {
-      // Quitarla dejaría a quien descartó el checklist sin vía de recuperación.
+    test('la entrada «Pon en marcha tu tienda» ya no está en el drawer', () {
+      // El único acceso al checklist y al Go Live es el aviso flotante.
       final drawer = File('lib/widgets/admin_drawer.dart').readAsStringSync();
-      expect(drawer, contains('Pon en marcha tu tienda'));
+      expect(
+        drawer,
+        isNot(contains('Pon en marcha tu tienda')),
+        reason: 'la entrada del menú se sustituyó por el botón flotante',
+      );
     });
   });
 

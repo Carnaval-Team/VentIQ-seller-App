@@ -178,7 +178,7 @@ class _OnboardingChecklistVistaState extends State<OnboardingChecklistVista> {
             key: const Key('onboarding_descartar'),
             icon: const Icon(Icons.close),
             tooltip:
-                'Descartar el checklist (puedes recuperarlo desde el menú)',
+                'Descartar el checklist (puedes recuperarlo cuando quieras)',
             onPressed: widget.onDescartar,
           ),
         ],

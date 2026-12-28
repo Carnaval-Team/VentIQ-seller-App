@@ -28,6 +28,7 @@ Future<bool> mostrarGoLive(
   required List<TareaOnboarding> tareas,
   OnboardingService? servicio,
   Map<String, dynamic> resumenInicial = const {},
+  Future<Map<String, dynamic>> Function()? activar,
 }) async {
   final activada = await showDialog<bool>(
     context: context,
@@ -36,6 +37,7 @@ Future<bool> mostrarGoLive(
       tareas: tareas,
       servicio: servicio,
       resumenInicial: resumenInicial,
+      activar: activar,
     ),
   );
   return activada ?? false;

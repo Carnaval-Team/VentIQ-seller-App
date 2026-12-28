@@ -3,7 +3,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'carnaval_service.dart';
 import 'cocina_service.dart';
-import 'onboarding_service.dart';
 import 'permissions_service.dart';
 import 'subscription_guard_service.dart';
 import 'subscription_service.dart';
@@ -74,8 +73,6 @@ class DrawerMenuService {
         resolve(route, () async =>
             (guard.isRouteAllowedWithoutSubscription(route) || hasSubscription) &&
             await permissions.canAccessScreen(route)),
-      resolve('borrador', () async =>
-          (await OnboardingService().leerEstadoTienda()).estadoOnboarding == 'borrador'),
       resolve('restaurante', () async =>
           (await CocinaService.leerConfigCocina()).modoRestaurante),
       resolve('carnaval', () => CarnavalService.isStoreSyncedWithCarnaval(storeId)),

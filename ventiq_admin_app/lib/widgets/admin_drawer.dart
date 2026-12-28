@@ -181,19 +181,6 @@ class _AdminDrawerState extends State<AdminDrawer> {
     return SynchronousFuture(DrawerMenuService.visible('restaurante'));
   }
 
-  /// Verificar si la tienda sigue en borrador (no ha hecho Go Live).
-  ///
-  /// Manda solo `estado_onboarding`, no `onboarding_descartado_en`: la entrada
-  /// del menú es **la vía de recuperación** del checklist, así que tiene que
-  /// seguir visible después de descartarlo. Ojo con el nombre de la columna:
-  /// `app_dat_tienda.estado` es el código de provincia geográfico y no tiene
-  /// nada que ver (desviación registrada en el plan).
-  ///
-  /// Ante error se oculta la entrada: en una tienda activa este acceso sobra, y
-  /// es preferible no mostrarlo a mandar al usuario a una pantalla que no aplica.
-  Future<bool> _tiendaEnBorrador() =>
-      SynchronousFuture(DrawerMenuService.visible('borrador'));
-
   /// Verificar si el usuario puede acceder al módulo de Recursos Humanos
   Future<bool> _canAccessHR(BuildContext context) => SynchronousFuture(
     DrawerMenuService.visible('/hr-dashboard') && DrawerMenuService.visible('hrPro'),
@@ -289,39 +276,6 @@ class _AdminDrawerState extends State<AdminDrawer> {
                   },
                 ),
                 const Divider(height: 1),
-
-                // Poner en marcha la tienda: solo mientras el estado de
-                // onboarding sea `borrador`. Sigue visible aunque el checklist
-                // se haya descartado, porque es la vía para recuperarlo.
-                FutureBuilder<bool>(
-                  future: _tiendaEnBorrador(),
-                  builder: (context, borradorSnap) {
-                    if (borradorSnap.data != true) {
-                      return const SizedBox.shrink();
-                    }
-                    return Column(
-                      children: [
-                        _buildDrawerItem(
-                          context,
-                          icon: Icons.rocket_launch_outlined,
-                          title: 'Pon en marcha tu tienda',
-                          subtitle: 'Los pasos para abrir tu tienda',
-                          // Vuelve al dashboard en vez de abrir la pantalla
-                          // completa: allí vive la burbuja flotante del
-                          // checklist, que es donde se resuelve cada paso sin
-                          // sacar al usuario de la app.
-                          onTap: () {
-                            NavigationGuard.navigateAndRemoveUntil(
-                              context,
-                              '/dashboard',
-                            );
-                          },
-                        ),
-                        const Divider(height: 1),
-                      ],
-                    );
-                  },
-                ),
 
                 // Productos (solo Gerente y Supervisor)
                 FutureBuilder<bool>(

@@ -62,11 +62,10 @@ Current phase: — · Recommended next: revisión y pase a main
   importa `onboarding_service`), y `screens/activacion_tienda_screen.dart` solo
   aporta las consultas. Sin esa separación, el humo de UI tendría que
   inicializar Supabase en el test.
-- **Fase 3 (UI): la entrada del menú sigue visible con el checklist
-  descartado.** `_tiendaEnBorrador()` del drawer mira solo
-  `estado_onboarding == 'borrador'`, nunca `onboarding_descartado_en`: la
-  entrada es la vía de recuperación exigida por NN/g y Shopify, así que
-  ocultarla al descartar la rompería.
+- **Fase 3 (UI): la entrada del menú se retiró en la cuarta vuelta.** La
+  decisión original de mantenerla visible con el checklist descartado se
+  sustituyó por dejar el aviso flotante como única vía, tal como se registra
+  abajo.
 - **Fase 3 (UI): el selector de tipo de negocio se abre solo si el tipo es
   nulo.** Con un tipo ya declarado se pinta como texto con «Cambiar», para no
   ocupar media pantalla con 4 tarjetas en cada visita.
@@ -224,6 +223,19 @@ USD→CUP 970 activa, y las dos tareas seguían sin el check.
   ruta los TPV se acaban de crear y el cliente no tiene sus ids, así que
   `p_tpv_id` va nulo y `fn_insertar_trabajador_completo` asigna el primero de la
   tienda: en un alta nueva es exactamente la caja que corresponde.
+
+### Cuarta vuelta: activar desde el flotante y sin entrada en el drawer
+
+- **El botón flotante verde abre el Go Live directamente.** Cuando todas las
+  tareas están completas (`puedeActivar` y no quedan pasos), tocar la píldora
+  abre `GoLiveSheet` en vez de desplegar el checklist; al confirmar, la tienda
+  queda activa, el aviso desaparece y se muestra «Tu tienda está en marcha.».
+- **El panel también ofrece activar cuando lo esencial está listo.** Si quedan
+  avisos opcionales, el panel conserva la lista y añade el botón «Poner en
+  marcha», que abre el mismo preflight. Si faltan esenciales, no se ofrece.
+- **Se quitó «Pon en marcha tu tienda» de `AdminDrawer`.** También se retiró la
+  entrada `borrador` de `DrawerMenuService`: el flotante es el único acceso y
+  no hace falta consultar el onboarding para pintar el menú.
 
 
 
@@ -447,12 +459,12 @@ tono informativo y descartable.
     GOV.UK: completada (negro, sin fondo), pendiente (azul), bloqueada (gris,
     sin enlace, con el motivo visible), error (rojo, solo errores reales).
   - Acción primaria única por fila; secundaria solo si hay una alternativa real.
-  - Botón «Descartar» (X) y forma de recuperarla desde el menú cuando se
-    descarta.
+  - Botón «Descartar» (X) y forma de recuperarla desde el propio aviso cuando
+    se descarta.
   - Sin modales automáticos al cargar.
 - (nuevo) `ventiq_admin_app/lib/widgets/onboarding_tarea_tile.dart` — la fila.
-- `admin_drawer.dart` — entrada «Pon en marcha tu tienda» visible mientras el
-  estado sea `borrador`, **también cuando el checklist se ha descartado**.
+- `admin_drawer.dart` — sin entrada de onboarding: el acceso vive solo en el
+  aviso flotante.
 - `dashboard_screen.dart` — si `estadoOnboarding == 'borrador'`, una tarjeta compacta
   arriba con el contador y el acceso, no el dashboard con ceros (hoy
   `_loadMockData` muestra ceros sin avisar: `dashboard_screen.dart:221-294`).
@@ -488,7 +500,7 @@ Reglas de las tareas condicionales:
 - [ ] `construirTareas` cubre los 4 tipos y tiene pruebas unitarias sin Flutter
 - [ ] Una tienda en borrador sin nada ve las 6 tareas esenciales
 - [ ] Cambiar el tipo de negocio cambia las tareas sin tocar los flags
-- [ ] Descartar el checklist no borra las tareas ni la entrada del menú
+- [ ] Descartar el checklist no borra las tareas ni el aviso flotante
 
 **Exit criteria:**
 

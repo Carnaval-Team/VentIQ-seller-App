@@ -26,6 +26,28 @@ List<TareaOnboarding> tareasNuevas({bool conDatosDeTienda = false}) {
   );
 }
 
+/// Tareas de una tienda retail con todo listo. Con [conAvisos] se deja una
+/// tarea opcional pendiente: los cuatro esenciales siguen completos y la
+/// tienda se puede activar igualmente.
+List<TareaOnboarding> tareasListas({bool conAvisos = false}) {
+  return construirTareas(
+    tipoNegocio: 'retail',
+    hechos: HechosTienda(
+      tieneNombreTienda: true,
+      tieneDireccion: true,
+      tieneUbicacion: true,
+      tieneAlmacen: true,
+      tieneZona: !conAvisos,
+      tieneTpv: true,
+      tieneProducto: true,
+      tieneVendedorAsignado: true,
+      tienePersonal: true,
+      tieneExistencias: true,
+      tieneTasaCambio: true,
+    ),
+  );
+}
+
 /// Monta la burbuja dentro de un `Scaffold` que hace de dashboard.
 ///
 /// El tamaño se fija con `tester.view`, no con `MediaQuery`: `Positioned` se
@@ -35,6 +57,7 @@ List<TareaOnboarding> tareasNuevas({bool conDatosDeTienda = false}) {
 Widget conDashboard({
   required List<TareaOnboarding> tareas,
   bool abierto = false,
+  Future<Map<String, dynamic>> Function()? activar,
 }) {
   return MaterialApp(
     home: Scaffold(
@@ -45,6 +68,7 @@ Widget conDashboard({
             tareasIniciales: tareas,
             estadoInicial: 'borrador',
             abiertoInicial: abierto,
+            activar: activar,
           ),
         ],
       ),
@@ -252,6 +276,98 @@ void main() {
       final cobro = tareasNuevas().firstWhere((t) => t.clave == 'cobro');
       expect(cobro.beneficio, contains('Dependiente'));
       expect(cobro.beneficio.toLowerCase(), contains('usuario'));
+    });
+  });
+
+  group('punto 5: la tienda se activa desde el flotante', () {
+    testWidgets('con todo verde, el botón abre el preflight y activa', (
+      tester,
+    ) async {
+      fijarVentana(tester, const Size(1200, 900));
+      var llamadas = 0;
+
+      await tester.pumpWidget(
+        conDashboard(
+          tareas: tareasListas(),
+          activar: () async {
+            llamadas++;
+            return {'success': true};
+          },
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Poner en marcha'), findsOneWidget);
+
+      await tester.tap(find.byKey(OnboardingBurbuja.claveBoton));
+      await tester.pumpAndSettle();
+
+      // Va directo al preflight, no al panel del checklist.
+      expect(find.byKey(OnboardingBurbuja.clavePanel), findsNothing);
+      expect(find.text('Activar tienda'), findsOneWidget);
+
+      await tester.tap(find.text('Activar tienda'));
+      await tester.pumpAndSettle();
+
+      expect(llamadas, 1, reason: 'la activación se pide una sola vez');
+      expect(find.byKey(OnboardingBurbuja.claveBoton), findsNothing);
+      expect(find.text('Tu tienda está en marcha.'), findsOneWidget);
+    });
+
+    testWidgets(
+      'con los esenciales listos y avisos, el panel ofrece activar',
+      (tester) async {
+        fijarVentana(tester, const Size(1200, 900));
+        var llamadas = 0;
+
+        await tester.pumpWidget(
+          conDashboard(
+            tareas: tareasListas(conAvisos: true),
+            activar: () async {
+              llamadas++;
+              return {'success': true};
+            },
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(OnboardingBurbuja.claveBoton));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(OnboardingBurbuja.clavePanel), findsOneWidget);
+        expect(find.byKey(OnboardingBurbuja.claveActivar), findsOneWidget);
+
+        await tester.tap(find.byKey(OnboardingBurbuja.claveActivar));
+        await tester.pumpAndSettle();
+        expect(find.text('Activar tienda'), findsOneWidget);
+
+        await tester.tap(find.text('Activar tienda'));
+        await tester.pumpAndSettle();
+
+        expect(llamadas, 1);
+        expect(find.byKey(OnboardingBurbuja.claveBoton), findsNothing);
+      },
+    );
+
+    testWidgets('si faltan esenciales, el panel no permite activar', (
+      tester,
+    ) async {
+      fijarVentana(tester, const Size(1200, 900));
+
+      await tester.pumpWidget(
+        conDashboard(
+          tareas: tareasNuevas(),
+          activar: () async => {'success': true},
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(OnboardingBurbuja.claveBoton));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(OnboardingBurbuja.clavePanel), findsOneWidget);
+      expect(find.byKey(OnboardingBurbuja.claveActivar), findsNothing);
+      expect(find.text('Activar tienda'), findsNothing);
     });
   });
 

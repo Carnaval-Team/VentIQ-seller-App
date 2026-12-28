@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -62,6 +62,13 @@ class _SalesScreenState extends State<SalesScreen>
   /// Filas producto × moneda (Tiempo real). Independientes; no se suman entre sí.
   List<ProductSalesReportPorMoneda> _productSalesByMoneda = [];
   List<TotalesPorMonedaProducto> _totalesPorMoneda = [];
+
+  /// Columnas ocultas en el reporte «Ventas por Producto» (Tiempo real).
+  /// «Producto» nunca entra aquí: el nombre siempre es obligatorio.
+  final Set<String> _hiddenProductReportColumns = <String>{};
+
+  /// Columnas ocultas en «Análisis de Productos». «Producto» es obligatoria.
+  final Set<String> _hiddenAnalysisColumns = <String>{};
   bool _isLoading = true;
   bool _isLoadingProducts = true;
   bool _isLoadingVendors = true;
@@ -2588,7 +2595,7 @@ class _SalesScreenState extends State<SalesScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-title: const Text(
+        title: const Text(
           'Monitoreo de Ventas',
           style: TextStyle(
             color: Colors.white,
@@ -3781,17 +3788,16 @@ title: const Text(
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: () async {
-                      final liquidada =
-                          await Navigator.pushNamed<Object?>(
-                            context,
-                            '/fondo-inversion/liquidacion',
-                            arguments: {
-                              'desde': _startDate,
-                              'hasta': _endDate,
-                              'totalesPorMoneda': _totalesPorMoneda,
-                              'mostrarSelectorFechas': false,
-                            },
-                          );
+                      final liquidada = await Navigator.pushNamed<Object?>(
+                        context,
+                        '/fondo-inversion/liquidacion',
+                        arguments: {
+                          'desde': _startDate,
+                          'hasta': _endDate,
+                          'totalesPorMoneda': _totalesPorMoneda,
+                          'mostrarSelectorFechas': false,
+                        },
+                      );
                       if (liquidada == true && mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
@@ -4841,8 +4847,8 @@ title: const Text(
               child: _buildPeriodSelector(
                 expanded: _analisisFiltrosExpandidos,
                 onToggle: () => setState(
-                  () => _analisisFiltrosExpandidos =
-                      !_analisisFiltrosExpandidos,
+                  () =>
+                      _analisisFiltrosExpandidos = !_analisisFiltrosExpandidos,
                 ),
               ),
             ),
@@ -7168,6 +7174,354 @@ title: const Text(
     verticalController.dispose();
   }
 
+  /// Columnas del reporte «Ventas por Producto» (mismo orden en cabecera,
+  /// filas y totales). Las de utilidad solo existen con permiso de ganancias.
+  List<String> get _productReportColumnIds => [
+    'producto',
+    'moneda',
+    'precio',
+    'cantidad',
+    'totalVenta',
+    if (_canViewGanancias) ...['costoUnit', 'totalCosto', 'ganancia'],
+  ];
+
+  String _productReportColumnLabel(String id) {
+    switch (id) {
+      case 'producto':
+        return 'Producto';
+      case 'moneda':
+        return 'Moneda';
+      case 'precio':
+        return 'Precio (u)';
+      case 'cantidad':
+        return 'Cant Vendidos';
+      case 'totalVenta':
+        return 'Total Venta';
+      case 'costoUnit':
+        return 'Costo (u)';
+      case 'totalCosto':
+        return 'Total Costo';
+      case 'ganancia':
+        return 'Ganancias';
+    }
+    return id;
+  }
+
+  double _productReportColumnMinWidth(String id) {
+    switch (id) {
+      case 'producto':
+        return 230;
+      case 'moneda':
+        return 90;
+      case 'precio':
+        return 125;
+      case 'cantidad':
+        return 120;
+      case 'totalVenta':
+        return 145;
+      case 'costoUnit':
+        return 125;
+      case 'totalCosto':
+        return 145;
+      case 'ganancia':
+        return 145;
+    }
+    return 120;
+  }
+
+  bool _isProductReportColumnVisible(String id) {
+    if (id == 'producto') return true;
+    return !_hiddenProductReportColumns.contains(id);
+  }
+
+  void _toggleProductReportColumn(String id) {
+    if (id == 'producto') return;
+    setState(() {
+      if (_hiddenProductReportColumns.contains(id)) {
+        _hiddenProductReportColumns.remove(id);
+      } else {
+        _hiddenProductReportColumns.add(id);
+      }
+    });
+  }
+
+  DataColumn _buildProductReportDataColumn(String id, double width) {
+    final numeric = const {
+      'precio',
+      'cantidad',
+      'totalVenta',
+      'costoUnit',
+      'totalCosto',
+      'ganancia',
+    }.contains(id);
+    return DataColumn(
+      numeric: numeric,
+      columnWidth: FixedColumnWidth(width),
+      label: Text(
+        _productReportColumnLabel(id),
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  DataCell _buildProductReportDataCell(
+    String id,
+    ProductSalesReportPorMoneda report,
+  ) {
+    switch (id) {
+      case 'producto':
+        return DataCell(
+          SizedBox(
+            width: 180,
+            child: Text(
+              _etiquetaProductoPorMoneda(report),
+              overflow: TextOverflow.visible,
+              softWrap: true,
+              maxLines: 2,
+              style: TextStyle(
+                fontWeight: FontWeight.w500,
+                fontSize: 13,
+                color: report.esPrecioLista ? AppColors.info : null,
+              ),
+            ),
+          ),
+        );
+      case 'moneda':
+        return DataCell(
+          Text(
+            report.moneda,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+          ),
+        );
+      case 'precio':
+        return DataCell(
+          Text(
+            _formatearNativo(report.precioVentaNativo, report.moneda),
+            style: const TextStyle(color: AppColors.info),
+          ),
+        );
+      case 'cantidad':
+        return DataCell(
+          Text(
+            report.cantidadFormateada.isNotEmpty
+                ? report.cantidadFormateada
+                : _formatCantidadDecimal(report.totalVendido),
+            style: const TextStyle(color: AppColors.primary),
+          ),
+        );
+      case 'totalVenta':
+        return DataCell(
+          Text(
+            _formatearNativo(report.ingresosNativos, report.moneda),
+            style: const TextStyle(
+              color: AppColors.success,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        );
+      case 'costoUnit':
+        final sinUtilidad = !report.utilidadDisponible;
+        return DataCell(
+          sinUtilidad
+              ? Text(
+                  report.precioCostoUsd > 0 ? 'sin tasa/costo' : '—',
+                  style: TextStyle(
+                    color: Colors.orange.shade800,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                )
+              : Text(
+                  _formatearNativo(report.precioCostoNativo, report.moneda),
+                  style: const TextStyle(color: AppColors.warning),
+                ),
+        );
+      case 'totalCosto':
+        final sinUtilidad = !report.utilidadDisponible;
+        return DataCell(
+          sinUtilidad
+              ? Text('—', style: TextStyle(color: Colors.orange.shade800))
+              : Text(
+                  _formatearNativo(report.costoNativo, report.moneda),
+                  style: const TextStyle(
+                    color: AppColors.warning,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+        );
+      case 'ganancia':
+        final sinUtilidad = !report.utilidadDisponible;
+        final ganancia = report.gananciaNativa ?? 0.0;
+        return DataCell(
+          Text(
+            sinUtilidad ? '—' : _formatearNativo(ganancia, report.moneda),
+            style: TextStyle(
+              color: sinUtilidad
+                  ? Colors.grey
+                  : (ganancia >= 0 ? AppColors.success : AppColors.error),
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        );
+    }
+    return const DataCell(Text('—'));
+  }
+
+  DataCell _buildProductReportTotalCell(String id, TotalesPorMonedaProducto t) {
+    switch (id) {
+      case 'producto':
+        return DataCell(
+          Text(
+            'TOTAL ${t.moneda}',
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: AppColors.primary,
+            ),
+          ),
+        );
+      case 'moneda':
+        return DataCell(
+          Text(t.moneda, style: const TextStyle(fontWeight: FontWeight.bold)),
+        );
+      case 'precio':
+        return const DataCell(Text('-'));
+      case 'cantidad':
+        return DataCell(
+          Text(
+            _formatCantidadDecimal(t.cantidadBase),
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: AppColors.primary,
+            ),
+          ),
+        );
+      case 'totalVenta':
+        return DataCell(
+          Text(
+            _formatearNativo(t.ingresos, t.moneda),
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: AppColors.success,
+            ),
+          ),
+        );
+      case 'costoUnit':
+        return const DataCell(Text('-'));
+      case 'totalCosto':
+        return DataCell(
+          Text(
+            _formatearNativo(t.costo, t.moneda),
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: AppColors.warning,
+            ),
+          ),
+        );
+      case 'ganancia':
+        return DataCell(
+          Text(
+            _formatearNativo(t.ganancia, t.moneda),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: (t.ganancia ?? 0) >= 0
+                  ? AppColors.success
+                  : AppColors.error,
+            ),
+          ),
+        );
+    }
+    return const DataCell(Text('-'));
+  }
+
+  /// Barra de botones para mostrar u ocultar columnas. La columna
+  /// [mandatoryId] se muestra como ficha bloqueada: nunca se puede quitar.
+  Widget _buildColumnVisibilityBar({
+    required List<String> ids,
+    required String Function(String) labelFor,
+    required bool Function(String) isVisible,
+    required String mandatoryId,
+    required ValueChanged<String> onToggle,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Columnas visibles',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final id in ids)
+                if (id == mandatoryId)
+                  Tooltip(
+                    message: 'La columna ${labelFor(id)} siempre está visible',
+                    child: Chip(
+                      avatar: const Icon(
+                        Icons.lock_outline,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                      label: Text(labelFor(id)),
+                      labelStyle: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
+                      ),
+                      backgroundColor: AppColors.primary.withValues(
+                        alpha: 0.10,
+                      ),
+                      side: BorderSide(
+                        color: AppColors.primary.withValues(alpha: 0.35),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  )
+                else
+                  Tooltip(
+                    message: isVisible(id)
+                        ? 'Ocultar columna'
+                        : 'Mostrar columna',
+                    child: FilterChip(
+                      key: ValueKey('columna-$id'),
+                      label: Text(labelFor(id)),
+                      selected: isVisible(id),
+                      onSelected: (_) => onToggle(id),
+                      selectedColor: AppColors.primary.withValues(alpha: 0.14),
+                      checkmarkColor: AppColors.primary,
+                      side: BorderSide(
+                        color: isVisible(id)
+                            ? AppColors.primary.withValues(alpha: 0.4)
+                            : AppColors.border,
+                      ),
+                      labelStyle: TextStyle(
+                        fontWeight: isVisible(id)
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                        color: isVisible(id)
+                            ? AppColors.primary
+                            : AppColors.textSecondary,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildProductSalesReport() {
     return Container(
       decoration: BoxDecoration(
@@ -7263,269 +7617,221 @@ title: const Text(
                 ),
               ),
             )
-          else
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                columnSpacing: 12,
-                columns: [
-                  const DataColumn(
-                    label: Text(
-                      'Producto',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const DataColumn(
-                    label: Text(
-                      'Moneda',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const DataColumn(
-                    label: Text(
-                      'Precio (u)',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const DataColumn(
-                    label: Text(
-                      'Cant Vendidos',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const DataColumn(
-                    label: Text(
-                      'Total Venta',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  if (_canViewGanancias) ...const [
-                    DataColumn(
-                      label: Text(
-                        'Costo (u)',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    DataColumn(
-                      label: Text(
-                        'Total Costo',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    DataColumn(
-                      label: Text(
-                        'Ganancias',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ],
-                rows: [
-                  ..._sortedProductSalesByMoneda.map((report) {
-                        final sinUtilidad = !report.utilidadDisponible;
-                        final ganancia = report.gananciaNativa ?? 0.0;
-                        return DataRow(
-                          onSelectChanged: (_) =>
-                              _showProductChronologicalReport(
-                                report.toCupReport(),
-                              ),
-                          cells: [
-                            DataCell(
-                              SizedBox(
-                                width: 180,
-                                child: Text(
-                                  _etiquetaProductoPorMoneda(report),
-                                  overflow: TextOverflow.visible,
-                                  softWrap: true,
-                                  maxLines: 2,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w500,
-                                    fontSize: 13,
-                                    color: report.esPrecioLista
-                                        ? AppColors.info
-                                        : null,
-                                  ),
+          else ...[
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columnas = [
+                  for (final id in _productReportColumnIds)
+                    if (_isProductReportColumnVisible(id)) id,
+                ];
+                final anchoMinimo = columnas.fold<double>(
+                  0,
+                  (suma, id) => suma + _productReportColumnMinWidth(id),
+                );
+                final disponible = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : 0.0;
+                // En escritorio las columnas se reparten todo el ancho de la
+                // tarjeta; si no caben, la tabla se desplaza en horizontal.
+                final factor = anchoMinimo > 0 && disponible > anchoMinimo
+                    ? disponible / anchoMinimo
+                    : 1.0;
+                final anchoTabla = anchoMinimo * factor;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: anchoTabla,
+                    child: DataTable(
+                      columnSpacing: 12,
+                      columns: [
+                        for (final id in columnas)
+                          _buildProductReportDataColumn(
+                            id,
+                            _productReportColumnMinWidth(id) * factor,
+                          ),
+                      ],
+                      rows: [
+                        ..._sortedProductSalesByMoneda.map((report) {
+                          return DataRow(
+                            onSelectChanged: (_) =>
+                                _showProductChronologicalReport(
+                                  report.toCupReport(),
                                 ),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                report.moneda,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                _formatearNativo(
-                                  report.precioVentaNativo,
-                                  report.moneda,
-                                ),
-                                style: const TextStyle(color: AppColors.info),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                report.cantidadFormateada.isNotEmpty
-                                    ? report.cantidadFormateada
-                                    : _formatCantidadDecimal(
-                                        report.totalVendido,
-                                      ),
-                                style: const TextStyle(
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                _formatearNativo(
-                                  report.ingresosNativos,
-                                  report.moneda,
-                                ),
-                                style: const TextStyle(
-                                  color: AppColors.success,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            if (_canViewGanancias) ...[
-                              DataCell(
-                                sinUtilidad
-                                    ? Text(
-                                        report.precioCostoUsd > 0
-                                            ? 'sin tasa/costo'
-                                            : '—',
-                                        style: TextStyle(
-                                          color: Colors.orange.shade800,
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 12,
-                                        ),
-                                      )
-                                    : Text(
-                                        _formatearNativo(
-                                          report.precioCostoNativo,
-                                          report.moneda,
-                                        ),
-                                        style: const TextStyle(
-                                          color: AppColors.warning,
-                                        ),
-                                      ),
-                              ),
-                              DataCell(
-                                sinUtilidad
-                                    ? Text(
-                                        '—',
-                                        style: TextStyle(
-                                          color: Colors.orange.shade800,
-                                        ),
-                                      )
-                                    : Text(
-                                        _formatearNativo(
-                                          report.costoNativo,
-                                          report.moneda,
-                                        ),
-                                        style: const TextStyle(
-                                          color: AppColors.warning,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                              ),
-                              DataCell(
-                                Text(
-                                  sinUtilidad
-                                      ? '—'
-                                      : _formatearNativo(
-                                          ganancia,
-                                          report.moneda,
-                                        ),
-                                  style: TextStyle(
-                                    color: sinUtilidad
-                                        ? Colors.grey
-                                        : (ganancia >= 0
-                                              ? AppColors.success
-                                              : AppColors.error),
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
+                            cells: [
+                              for (final id in columnas)
+                                _buildProductReportDataCell(id, report),
                             ],
-                          ],
-                        );
-                      }),
-                  // Un total por moneda: nunca un total único que mezcle CUP+USD.
-                  for (final t in _totalesPorMoneda)
-                    DataRow(
-                      color: WidgetStateProperty.all(
-                        AppColors.primary.withValues(alpha: 0.08),
-                      ),
-                      cells: [
-                        DataCell(
-                          Text(
-                            'TOTAL ${t.moneda}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
+                          );
+                        }),
+                        // Un total por moneda: nunca un total único que mezcle CUP+USD.
+                        for (final t in _totalesPorMoneda)
+                          DataRow(
+                            color: WidgetStateProperty.all(
+                              AppColors.primary.withValues(alpha: 0.08),
                             ),
+                            cells: [
+                              for (final id in columnas)
+                                _buildProductReportTotalCell(id, t),
+                            ],
                           ),
-                        ),
-                        DataCell(
-                          Text(
-                            t.moneda,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        const DataCell(Text('-')),
-                        DataCell(
-                          Text(
-                            _formatCantidadDecimal(t.cantidadBase),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            _formatearNativo(t.ingresos, t.moneda),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.success,
-                            ),
-                          ),
-                        ),
-                        if (_canViewGanancias) ...[
-                          const DataCell(Text('-')),
-                          DataCell(
-                            Text(
-                              _formatearNativo(t.costo, t.moneda),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.warning,
-                              ),
-                            ),
-                          ),
-                          DataCell(
-                            Text(
-                              _formatearNativo(t.ganancia, t.moneda),
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: (t.ganancia ?? 0) >= 0
-                                    ? AppColors.success
-                                    : AppColors.error,
-                              ),
-                            ),
-                          ),
-                        ],
                       ],
                     ),
-                ],
-              ),
+                  ),
+                );
+              },
             ),
+            _buildColumnVisibilityBar(
+              ids: _productReportColumnIds,
+              labelFor: _productReportColumnLabel,
+              isVisible: _isProductReportColumnVisible,
+              mandatoryId: 'producto',
+              onToggle: _toggleProductReportColumn,
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  List<String> get _analysisColumnIds => [
+    'producto',
+    'tasa',
+    if (_canViewGanancias) 'costoUsd',
+    'ventaUsd',
+    if (_canViewGanancias) 'costoCup',
+    'ventaCup',
+    if (_canViewGanancias) ...['gananciaUsd', 'gananciaCup', 'porcGanancia'],
+  ];
+
+  String _analysisColumnLabel(String id) {
+    switch (id) {
+      case 'producto':
+        return 'Producto';
+      case 'tasa':
+        return 'Tasa de Cambio USD';
+      case 'costoUsd':
+        return 'Precio Costo USD';
+      case 'ventaUsd':
+        return 'Precio Venta USD';
+      case 'costoCup':
+        return 'Precio Costo CUP';
+      case 'ventaCup':
+        return 'Precio Venta CUP';
+      case 'gananciaUsd':
+        return 'Ganancia USD';
+      case 'gananciaCup':
+        return 'Ganancia CUP';
+      case 'porcGanancia':
+        return '% Ganancia';
+    }
+    return id;
+  }
+
+  double _analysisColumnMinWidth(String id) {
+    switch (id) {
+      case 'producto':
+        return 220;
+      case 'tasa':
+      case 'costoUsd':
+      case 'ventaUsd':
+      case 'costoCup':
+      case 'ventaCup':
+        return 140;
+      case 'gananciaUsd':
+      case 'gananciaCup':
+        return 130;
+      case 'porcGanancia':
+        return 110;
+    }
+    return 120;
+  }
+
+  bool _isAnalysisColumnVisible(String id) {
+    if (id == 'producto') return true;
+    return !_hiddenAnalysisColumns.contains(id);
+  }
+
+  void _toggleAnalysisColumn(String id) {
+    if (id == 'producto') return;
+    setState(() {
+      if (_hiddenAnalysisColumns.contains(id)) {
+        _hiddenAnalysisColumns.remove(id);
+      } else {
+        _hiddenAnalysisColumns.add(id);
+      }
+    });
+  }
+
+  Widget _buildAnalysisCell(String id, ProductAnalysis analysis) {
+    switch (id) {
+      case 'producto':
+        return SizedBox(
+          width: 200,
+          child: Text(
+            analysis.nombreProducto,
+            overflow: TextOverflow.visible,
+            softWrap: true,
+            maxLines: 2,
+            style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+          ),
+        );
+      case 'tasa':
+        return Text(
+          '\$${analysis.valorUsd.toStringAsFixed(2)}',
+          style: const TextStyle(color: AppColors.textSecondary),
+        );
+      case 'costoUsd':
+        return Text(
+          '\$${analysis.precioCostoUsd.toStringAsFixed(4)}',
+          style: const TextStyle(color: AppColors.warning),
+        );
+      case 'ventaUsd':
+        return Text(
+          '\$${analysis.precioVentaUsd.toStringAsFixed(4)}',
+          style: const TextStyle(color: AppColors.info),
+        );
+      case 'costoCup':
+        return Text(
+          '\$${analysis.precioCostoCup.toStringAsFixed(2)}',
+          style: const TextStyle(color: AppColors.warning),
+        );
+      case 'ventaCup':
+        return Text(
+          '\$${analysis.precioVentaCup.toStringAsFixed(2)}',
+          style: const TextStyle(color: AppColors.success),
+        );
+      case 'gananciaUsd':
+        return Text(
+          '\$${analysis.gananciaUsd.toStringAsFixed(4)}',
+          style: TextStyle(
+            color: analysis.gananciaUsd >= 0
+                ? AppColors.success
+                : AppColors.error,
+            fontWeight: FontWeight.bold,
+          ),
+        );
+      case 'gananciaCup':
+        return Text(
+          '\$${analysis.gananciaCup.toStringAsFixed(2)}',
+          style: TextStyle(
+            color: analysis.gananciaCup >= 0
+                ? AppColors.success
+                : AppColors.error,
+            fontWeight: FontWeight.bold,
+          ),
+        );
+      case 'porcGanancia':
+        return Text(
+          '${analysis.porcGananciaCup.toStringAsFixed(1)}%',
+          style: TextStyle(
+            color: analysis.porcGananciaCup >= 0
+                ? AppColors.success
+                : AppColors.error,
+            fontWeight: FontWeight.bold,
+          ),
+        );
+    }
+    return const SizedBox.shrink();
   }
 
   Widget _buildProductAnalysisTable() {
@@ -7564,178 +7870,111 @@ title: const Text(
             )
           else
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final columnas = <(String, double)>[
-                    ('Producto', 220),
-                    ('Tasa de Cambio USD', 140),
-                    if (_canViewGanancias) ('Precio Costo USD', 140),
-                    ('Precio Venta USD', 140),
-                    if (_canViewGanancias) ('Precio Costo CUP', 140),
-                    ('Precio Venta CUP', 140),
-                    if (_canViewGanancias) ...[
-                      ('Ganancia USD', 130),
-                      ('Ganancia CUP', 130),
-                      ('% Ganancia', 110),
-                    ],
-                  ];
-                  final anchoColumnas = columnas.fold<double>(
-                    32,
-                    (suma, c) => suma + c.$2,
-                  );
-                  final ancho = anchoColumnas > constraints.maxWidth
-                      ? anchoColumnas
-                      : constraints.maxWidth;
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final columnas = [
+                          for (final id in _analysisColumnIds)
+                            if (_isAnalysisColumnVisible(id)) id,
+                        ];
+                        final anchoMinimo = columnas.fold<double>(
+                          0,
+                          (suma, id) => suma + _analysisColumnMinWidth(id),
+                        );
+                        const rellenoHorizontal = 32.0;
+                        final disponible =
+                            constraints.maxWidth - rellenoHorizontal;
+                        // En escritorio las columnas se reparten todo el ancho
+                        // disponible; si no caben, la tabla se desplaza.
+                        final factor =
+                            anchoMinimo > 0 && disponible > anchoMinimo
+                            ? disponible / anchoMinimo
+                            : 1.0;
+                        final anchoColumnas = anchoMinimo * factor;
+                        final ancho = anchoColumnas + rellenoHorizontal;
 
-                  Widget fila(List<Widget> celdas, {Color? fondo}) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: fondo,
-                        border: const Border(
-                          bottom: BorderSide(color: AppColors.border),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < celdas.length; i++)
-                            SizedBox(
-                              width: columnas[i].$2,
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: celdas[i],
+                        Widget fila(List<Widget> celdas, {Color? fondo}) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: fondo,
+                              border: const Border(
+                                bottom: BorderSide(color: AppColors.border),
                               ),
                             ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return Scrollbar(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: ancho,
-                        child: Column(
-                          children: [
-                            fila(
-                              [
-                                for (final c in columnas)
-                                  Text(
-                                    c.$1,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
+                            child: Row(
+                              children: [
+                                for (var i = 0; i < celdas.length; i++)
+                                  SizedBox(
+                                    width:
+                                        _analysisColumnMinWidth(columnas[i]) *
+                                        factor,
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: celdas[i],
                                     ),
                                   ),
                               ],
-                              fondo: AppColors.primary.withValues(alpha: 0.06),
                             ),
-                            Expanded(
-                              child: ListView.builder(
-                                itemCount: _productAnalysis.length,
-                                itemBuilder: (context, index) {
-                                  final analysis = _productAnalysis[index];
-                                  final cells = <DataCell>[
-                      DataCell(
-                        SizedBox(
-                          width: 200,
-                          child: Text(
-                            analysis.nombreProducto,
-                            overflow: TextOverflow.visible,
-                            softWrap: true,
-                            maxLines: 2,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w500,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ),
-                      DataCell(
-                        Text(
-                          '\$${analysis.valorUsd.toStringAsFixed(2)}',
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      if (_canViewGanancias)
-                        DataCell(
-                          Text(
-                            '\$${analysis.precioCostoUsd.toStringAsFixed(4)}',
-                            style: const TextStyle(color: AppColors.warning),
-                          ),
-                        ),
-                      DataCell(
-                        Text(
-                          '\$${analysis.precioVentaUsd.toStringAsFixed(4)}',
-                          style: const TextStyle(color: AppColors.info),
-                        ),
-                      ),
-                      if (_canViewGanancias)
-                        DataCell(
-                          Text(
-                            '\$${analysis.precioCostoCup.toStringAsFixed(2)}',
-                            style: const TextStyle(color: AppColors.warning),
-                          ),
-                        ),
-                      DataCell(
-                        Text(
-                          '\$${analysis.precioVentaCup.toStringAsFixed(2)}',
-                          style: const TextStyle(color: AppColors.success),
-                        ),
-                      ),
-                      if (_canViewGanancias) ...[
-                        DataCell(
-                          Text(
-                            '\$${analysis.gananciaUsd.toStringAsFixed(4)}',
-                            style: TextStyle(
-                              color: analysis.gananciaUsd >= 0
-                                  ? AppColors.success
-                                  : AppColors.error,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            '\$${analysis.gananciaCup.toStringAsFixed(2)}',
-                            style: TextStyle(
-                              color: analysis.gananciaCup >= 0
-                                  ? AppColors.success
-                                  : AppColors.error,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        DataCell(
-                          Text(
-                            '${analysis.porcGananciaCup.toStringAsFixed(1)}%',
-                            style: TextStyle(
-                              color: analysis.porcGananciaCup >= 0
-                                  ? AppColors.success
-                                  : AppColors.error,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                                  ];
-                                  return fila([
-                                    for (final c in cells) c.child,
-                                  ]);
-                                },
+                          );
+                        }
+
+                        return Scrollbar(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: SizedBox(
+                              width: ancho,
+                              child: Column(
+                                children: [
+                                  fila(
+                                    [
+                                      for (final id in columnas)
+                                        Text(
+                                          _analysisColumnLabel(id),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                    ],
+                                    fondo: AppColors.primary.withValues(
+                                      alpha: 0.06,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: ListView.builder(
+                                      itemCount: _productAnalysis.length,
+                                      itemBuilder: (context, index) {
+                                        final analysis =
+                                            _productAnalysis[index];
+                                        return fila([
+                                          for (final id in columnas)
+                                            _buildAnalysisCell(id, analysis),
+                                        ]);
+                                      },
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
+                  ),
+                  _buildColumnVisibilityBar(
+                    ids: _analysisColumnIds,
+                    labelFor: _analysisColumnLabel,
+                    isVisible: _isAnalysisColumnVisible,
+                    mandatoryId: 'producto',
+                    onToggle: _toggleAnalysisColumn,
+                  ),
+                ],
               ),
             ),
         ],
@@ -9314,8 +9553,9 @@ title: const Text(
                                                     );
 
                                                 return uniqueItems.map((item) {
-                                                  final meta =
-                                                      _metaLineaOrden(item);
+                                                  final meta = _metaLineaOrden(
+                                                    item,
+                                                  );
                                                   return Container(
                                                     margin:
                                                         const EdgeInsets.only(
@@ -9349,14 +9589,12 @@ title: const Text(
                                                                 item['producto_nombre'] ??
                                                                     item['nombre'] ??
                                                                     'Producto',
-                                                                style:
-                                                                    const TextStyle(
-                                                                      fontSize:
-                                                                          13,
-                                                                      fontWeight:
-                                                                          FontWeight
-                                                                              .w500,
-                                                                    ),
+                                                                style: const TextStyle(
+                                                                  fontSize: 13,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w500,
+                                                                ),
                                                               ),
                                                               if (meta !=
                                                                   null) ...[
