@@ -6,6 +6,7 @@ import 'cost_types_management_screen.dart';
 import 'cost_centers_management_screen.dart';
 import 'profit_margins_management_screen.dart';
 import 'cost_assignments_management_screen.dart';
+import 'finanzas/limite_gasto_card.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
 
@@ -99,6 +100,8 @@ class _FinancialConfigurationScreenState extends State<FinancialConfigurationScr
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildWelcomeCard(),
+          const SizedBox(height: 20),
+          const LimiteGastoCard(),
           const SizedBox(height: 20),
           _buildStatsGrid(),
           const SizedBox(height: 20),

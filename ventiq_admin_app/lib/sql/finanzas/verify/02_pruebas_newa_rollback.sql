@@ -142,8 +142,23 @@ BEGIN
     ('venta de panel solar cobrado en usd (300)', 'ajuste_cobro'), ('pago trabajador', 'gasto'), ('paquetería', 'gasto'),
     ('henry 2 cristal', NULL)) v(m, c)), 'sugerencias');
 
-  -- Fondo de Inversión
+  -- Fondo de Inversión: el plan de la tienda decide si se ofrece
   PERFORM pg_temp.como(u44);
+  n := n + pg_temp.ok(NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(fn_gasto_cuentas(44)) c
+    WHERE c->>'origen' = 'fondo_inversion'), 'sin plan Avanzado no ofrece cuentas del Fondo');
+  PERFORM pg_temp.falla(format('select fn_gasto_registrar(44,%L,%s,10,''CUP'',current_date,''x'',''fondo_inversion'',%s,%s::smallint)', gen_random_uuid(), s_sal, f_cta, f_mp), 'GASTO_PLAN_SIN_FONDO');
+  n := n + 1;
+  UPDATE app_suscripciones SET id_plan = (
+    SELECT id FROM app_suscripciones_plan WHERE lower(denominacion) LIKE '%avanzado%' LIMIT 1)
+  WHERE id_tienda = 44 AND estado = 1;
+  n := n + pg_temp.ok(EXISTS (
+    SELECT 1 FROM app_suscripciones s JOIN app_suscripciones_plan p ON p.id = s.id_plan
+    WHERE s.id_tienda = 44 AND s.estado = 1 AND lower(p.denominacion) LIKE '%avanzado%'),
+    'la tienda 44 queda en plan Avanzado');
+  n := n + pg_temp.ok(EXISTS (
+    SELECT 1 FROM jsonb_array_elements(fn_gasto_cuentas(44)) c
+    WHERE c->>'origen' = 'fondo_inversion'), 'con plan Avanzado ofrece cuentas del Fondo');
   IF (SELECT id_inversor FROM fdi_dat_cuenta WHERE id = f_cta) IS NOT NULL THEN
     PERFORM pg_temp.falla(format('select fn_gasto_registrar(44,%L,%s,10,''CUP'',current_date,''x'',''fondo_inversion'',%s,%s::smallint)', gen_random_uuid(), s_sal, f_cta, f_mp), 'GASTO_CONFIRMAR_INVERSOR');
     n := n + 1;

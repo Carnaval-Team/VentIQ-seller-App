@@ -236,25 +236,6 @@ class FinancialReportsService {
 
   // ==================== APROBACIONES ====================
 
-  /// Solicita aprobación para un gasto excepcional.
-  Future<void> requestExpenseApproval({
-    required int storeId,
-    required double amount,
-    required String categoryId,
-    required String description,
-    required String justification,
-    String? attachments,
-  }) async {
-    await _supabase.from('app_cont_aprobacion_gastos').insert({
-      'id_tienda': storeId,
-      'monto': amount,
-      'descripcion': description,
-      'motivo': justification,
-      'estado': 1,
-      'solicitado_por': _supabase.auth.currentUser?.id,
-    });
-  }
-
   /// Aprobaciones pendientes (estado 1).
   Future<List<Map<String, dynamic>>> getPendingApprovals({
     required int storeId,

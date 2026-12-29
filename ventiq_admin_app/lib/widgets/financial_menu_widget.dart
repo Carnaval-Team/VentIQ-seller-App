@@ -7,7 +7,9 @@ import '../screens/cost_assignments_screen.dart';
 import '../screens/financial_configuration_screen.dart';
 
 class FinancialMenuWidget extends StatefulWidget {
-  const FinancialMenuWidget({super.key});
+  final Color iconColor;
+
+  const FinancialMenuWidget({super.key, this.iconColor = Colors.white});
 
   @override
   State<FinancialMenuWidget> createState() => _FinancialMenuWidgetState();
@@ -28,9 +30,9 @@ class _FinancialMenuWidgetState extends State<FinancialMenuWidget> {
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton<String>(
-      icon: const Icon(
+      icon: Icon(
         Icons.apps,
-        color: Colors.white,
+        color: widget.iconColor,
       ),
       tooltip: 'Módulo Financiero',
       onSelected: (value) => _navigateToModule(context, value),

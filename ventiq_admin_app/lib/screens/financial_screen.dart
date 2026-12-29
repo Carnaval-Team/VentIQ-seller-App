@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
+
 import '../config/app_colors.dart';
+import '../services/financial_service.dart';
+import '../services/gastos_service.dart';
+import '../services/permissions_service.dart';
+import '../services/store_selector_service.dart';
+import '../utils/gastos_utils.dart';
+import '../utils/navigation_guard.dart';
+import '../utils/screen_protection_mixin.dart';
+import '../widgets/admin_drawer.dart';
+import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/financial_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
-import '../services/financial_service.dart';
-import '../services/store_selector_service.dart';
-import '../utils/screen_protection_mixin.dart';
-import '../utils/navigation_guard.dart';
-import '../services/permissions_service.dart';
-import 'financial_configuration_screen.dart';
-import 'financial_expenses_screen.dart';
+import 'finanzas/finance_ui.dart';
 import 'financial_activity_history_screen.dart';
-import 'cost_assignments_screen.dart';
-import '../widgets/admin_navigation_chrome.dart';
-import '../widgets/admin_drawer.dart';
+import 'financial_expenses_screen.dart';
 
 class FinancialScreen extends StatefulWidget {
   const FinancialScreen({super.key});
@@ -25,13 +27,18 @@ class _FinancialScreenState extends State<FinancialScreen>
     with ScreenProtectionMixin {
   @override
   String get protectedRoute => '/financial';
+
   final FinancialService _financialService = FinancialService();
   final StoreSelectorService _storeService = StoreSelectorService();
+
   int? _idTiendaCargada;
   bool _isInitializing = false;
   bool _isConfigured = false;
   bool _isLoading = true;
   int _pendingOperationsCount = 0;
+  String? _pendingCountError;
+  String? _configError;
+  String? _activitiesError;
   List<Map<String, dynamic>> _recentActivities = [];
   bool _canEditFinancial = false;
   bool _canViewGanancias = false;
@@ -39,10 +46,10 @@ class _FinancialScreenState extends State<FinancialScreen>
   @override
   void initState() {
     super.initState();
-    // ScreenProtectionMixin ya llama a super.initState() y verifica permisos
     _storeService.addListener(_alCambiarTienda);
+    _storeService.initialize();
     _loadPermissions();
-    _loadData();
+    _loadData(inicial: true);
   }
 
   @override
@@ -71,45 +78,49 @@ class _FinancialScreenState extends State<FinancialScreen>
     });
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool inicial = false}) async {
+    if (inicial && mounted) {
+      setState(() => _isLoading = true);
+    }
     _idTiendaCargada =
         _storeService.selectedStore?.id ?? _idTiendaCargada;
     await _checkConfigurationStatus();
     await _loadPendingOperationsCount();
     await _loadRecentActivities();
+    if (mounted) setState(() => _isLoading = false);
   }
 
   Future<void> _checkConfigurationStatus() async {
     try {
       final isConfigured = await _financialService.isSystemConfigured();
+      if (!mounted) return;
       setState(() {
         _isConfigured = isConfigured;
-        _isLoading = false;
+        _configError = null;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isConfigured = false;
-        _isLoading = false;
+        _configError = errorGastos(e).mensaje;
       });
     }
   }
 
   Future<void> _loadPendingOperationsCount() async {
     try {
-      // Usar el método optimizado con RPC (SIN auditoría)
       final count =
           await _financialService.getPendingOperationsCountOptimized();
+      if (!mounted) return;
       setState(() {
         _pendingOperationsCount = count;
+        _pendingCountError = null;
       });
-
-      print(
-        '✅ Contador de operaciones pendientes cargado: $count (sin auditoría)',
-      );
     } catch (e) {
-      print('❌ Error cargando operaciones pendientes: $e');
+      if (!mounted) return;
       setState(() {
         _pendingOperationsCount = 0;
+        _pendingCountError = errorGastos(e).mensaje;
       });
     }
   }
@@ -118,663 +129,607 @@ class _FinancialScreenState extends State<FinancialScreen>
     try {
       final activities = await _financialService.getRecentActivities(
         limit: 5,
-      ); // Cambiar a 5
+      );
+      if (!mounted) return;
       setState(() {
         _recentActivities = activities;
+        _activitiesError = null;
       });
     } catch (e) {
-      print('❌ Error cargando actividades recientes: $e');
+      if (!mounted) return;
       setState(() {
         _recentActivities = [];
+        _activitiesError = errorGastos(e).mensaje;
       });
     }
+  }
+
+  Future<void> _initializeFinancialSystem() async {
+    if (_isInitializing) return;
+    setState(() => _isInitializing = true);
+    try {
+      await _financialService.initializeFinancialSystem();
+      if (!mounted) return;
+      setState(() => _isInitializing = false);
+      await _loadData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sistema financiero configurado exitosamente'),
+          backgroundColor: AppColors.success,
+          duration: Duration(seconds: 3),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isInitializing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudo configurar: ${errorGastos(e).mensaje}'),
+          backgroundColor: AppColors.error,
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    }
+  }
+
+  Future<void> _abrirGastos({int initialTab = 0, bool abrirNuevo = false}) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FinancialExpensesScreen(
+          initialTab: initialTab,
+          abrirNuevoGasto: abrirNuevo,
+        ),
+      ),
+    );
+    if (mounted) await _loadData();
+  }
+
+  Future<void> _abrirRuta(String route) async {
+    await Navigator.pushNamed(context, route);
+    if (mounted) await _loadData();
+  }
+
+  Future<void> _abrirHistorial() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const FinancialActivityHistoryScreen(),
+      ),
+    );
+    if (mounted) await _loadData();
   }
 
   @override
   Widget build(BuildContext context) {
-    // Verificar permisos antes de mostrar contenido
     if (isCheckingPermissions) {
       return buildPermissionLoadingWidget();
     }
-
     if (!hasAccess) {
       return buildAccessDeniedWidget();
     }
 
+    final compact = MediaQuery.sizeOf(context).width < 720;
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        leading: const AdminBackButton(color: Colors.white),
-        title: const Text('Módulo Financiero'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        actions: [
-          const EndDrawerButton(),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _isLoading ? null : _loadData,
-            tooltip: 'Actualizar Datos',
-          ),
-          const AppBarStoreSelectorWidget(),
-          const FinancialMenuWidget(),
-          const SizedBox(width: 8),
-        ],
-      ),
-      endDrawer: const AdminDrawer(),
-      body:
-          _isLoading
-              ? _buildLoadingOverlay()
-              : SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildWelcomeCard(),
-                    const SizedBox(height: 24),
-                    // Solo mostrar configuración si NO está configurado
-                    if (!_isConfigured && !_isLoading) ...[
-                      _buildConfigurationCard(),
-                      const SizedBox(height: 24),
-                    ],
-                    _buildQuickStats(),
-                    const SizedBox(height: 24),
-                    _buildModuleGrid(),
-                    const SizedBox(height: 24),
-                    _buildRecentActivity(),
-                  ],
-                ),
-              ),
-    );
-  }
-
-  Widget _buildLoadingOverlay() {
-    return Container(
-      width: double.infinity,
-      height: double.infinity,
-      color: Colors.white,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Logo o ícono principal
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Icon(
-              Icons.account_balance_wallet,
-              size: 64,
-              color: AppColors.primary,
-            ),
-          ),
-          const SizedBox(height: 32),
-
-          // Indicador de carga
-          SizedBox(
-            width: 60,
-            height: 60,
-            child: CircularProgressIndicator(
-              strokeWidth: 4,
-              valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Texto principal
-          const Text(
-            'Cargando Módulo Financiero',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-
-          // Texto secundario
-          Text(
-            'Verificando configuración y cargando datos...',
-            style: TextStyle(fontSize: 14, color: Colors.grey[600]),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 32),
-
-          // Indicadores de progreso
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Column(
-              children: [
-                _buildLoadingStep(
-                  'Verificando configuración del sistema',
-                  _isConfigured || !_isLoading,
-                ),
-                const SizedBox(height: 12),
-                _buildLoadingStep(
-                  'Contando operaciones pendientes',
-                  _pendingOperationsCount >= 0,
-                ),
-                const SizedBox(height: 12),
-                _buildLoadingStep(
-                  'Cargando actividades recientes',
-                  _recentActivities.isNotEmpty || !_isLoading,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLoadingStep(String text, bool completed) {
-    return Row(
-      children: [
-        Container(
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            color: completed ? Colors.green : Colors.grey[300],
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child:
-              completed
-                  ? const Icon(Icons.check, size: 14, color: Colors.white)
-                  : SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        AppColors.primary,
-                      ),
-                    ),
-                  ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 13,
-              color: completed ? Colors.green : Colors.grey[600],
-              fontWeight: completed ? FontWeight.w500 : FontWeight.normal,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildWelcomeCard() {
-    return Card(
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          gradient: LinearGradient(
-            colors: [
-              AppColors.primary.withOpacity(0.1),
-              AppColors.primary.withOpacity(0.05),
-            ],
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.account_balance_wallet,
-                  size: 32,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Sistema Financiero Inventtia',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      Text(
-                        'Control integral de finanzas, costos y rentabilidad',
-                        style: TextStyle(fontSize: 16, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildConfigurationCard() {
-    if (_isLoading) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            children: [
-              const CircularProgressIndicator(color: AppColors.primary),
-              const SizedBox(height: 16),
-              const Text('Verificando configuración...'),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_isConfigured) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.check_circle, color: AppColors.success, size: 24),
-                  const SizedBox(width: 12),
-                  const Text(
-                    'Sistema Configurado',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.success,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'El sistema financiero está completamente configurado y listo para usar. Accede a la configuración detallada para gestionar categorías, centros de costo y márgenes comerciales.',
-                style: TextStyle(fontSize: 14, color: Colors.grey),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed:
-                      () => Navigator.pushNamed(
-                        context,
-                        '/financial-configuration',
-                      ),
-                  icon: const Icon(Icons.dashboard),
-                  label: const Text('Ver Dashboard de Configuración'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.success,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.settings, color: AppColors.primary, size: 24),
-                const SizedBox(width: 12),
-                const Text(
-                  'Configuración del Sistema',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Inicializa las configuraciones básicas del sistema financiero incluyendo categorías de gastos, tipos de costos, centros de costo y márgenes comerciales.',
-              style: TextStyle(fontSize: 14, color: Colors.grey),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed:
-                    _isInitializing || !_canEditFinancial
-                        ? null
-                        : _initializeFinancialSystem,
-                icon:
-                    _isInitializing
-                        ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
-                            ),
-                          ),
-                        )
-                        : const Icon(Icons.play_arrow),
-                label: Text(
-                  _isInitializing
-                      ? 'Configurando...'
-                      : 'Configurar Sistema Financiero',
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _initializeFinancialSystem() async {
-    setState(() => _isInitializing = true);
-
-    try {
-      await _financialService.initializeFinancialSystem();
-      await _checkConfigurationStatus(); // Recheck status after initialization
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ Sistema financiero configurado exitosamente'),
-            backgroundColor: Colors.green,
-            duration: Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Error configurando sistema: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 5),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isInitializing = false);
-      }
-    }
-  }
-
-  Widget _buildQuickStats() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.dashboard, color: AppColors.primary),
-                const SizedBox(width: 8),
-                const Text(
-                  'Resumen Rápido',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                // Operaciones pendientes - más compacto
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color:
-                          _pendingOperationsCount > 0
-                              ? Colors.orange.withOpacity(0.1)
-                              : Colors.green.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color:
-                            _pendingOperationsCount > 0
-                                ? Colors.orange
-                                : Colors.green,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          _pendingOperationsCount > 0
-                              ? Icons.pending_actions
-                              : Icons.check_circle,
-                          size: 24,
-                          color:
-                              _pendingOperationsCount > 0
-                                  ? Colors.orange
-                                  : Colors.green,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '$_pendingOperationsCount',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color:
-                                _pendingOperationsCount > 0
-                                    ? Colors.orange
-                                    : Colors.green,
-                          ),
-                        ),
-                        Text(
-                          'Pendientes',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                        if (_pendingOperationsCount > 0) ...[
-                          const SizedBox(height: 6),
-                          GestureDetector(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder:
-                                      (context) =>
-                                          const FinancialExpensesScreen(),
-                                ),
-                              ).then((_) => _loadData());
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.orange,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Text(
-                                'Procesar',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // Actividades recientes
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColors.primary.withOpacity(0.3),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(Icons.history, color: AppColors.primary, size: 24),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${_recentActivities.length}',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                        Text(
-                          'Recientes',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // Estado del sistema
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color:
-                          _isConfigured
-                              ? Colors.blue.withOpacity(0.1)
-                              : Colors.grey.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color:
-                            _isConfigured
-                                ? Colors.blue.withOpacity(0.3)
-                                : Colors.grey.withOpacity(0.3),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          _isConfigured
-                              ? Icons.settings_suggest
-                              : Icons.settings,
-                          color: _isConfigured ? Colors.blue : Colors.grey,
-                          size: 24,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _isConfigured ? 'OK' : 'Config',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: _isConfigured ? Colors.blue : Colors.grey,
-                          ),
-                        ),
-                        Text(
-                          'Sistema',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildModuleGrid() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Módulos Financieros',
+        backgroundColor: Colors.white,
+        foregroundColor: AppColors.textPrimary,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        leading: const AdminBackButton(color: AppColors.textPrimary),
+        titleSpacing: 0,
+        title: Text(
+          compact ? 'Finanzas' : 'Módulo Financiero',
           style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
+            fontSize: compact ? 19 : 20,
+            fontWeight: FontWeight.w700,
             color: AppColors.textPrimary,
           ),
         ),
-        const SizedBox(height: 16),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _isLoading ? null : () => _loadData(),
+            tooltip: 'Actualizar',
+          ),
+          const AppBarStoreSelectorWidget(
+            showStoreName: true,
+            foregroundColor: AppColors.textPrimary,
+            backgroundColor: Colors.white,
+            borderColor: AppColors.border,
+          ),
+          if (!compact)
+            const FinancialMenuWidget(iconColor: AppColors.textPrimary),
+          const EndDrawerButton(),
+          const SizedBox(width: 2),
+        ],
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 1, color: AppColors.border),
+        ),
+      ),
+      endDrawer: const AdminDrawer(),
+      body: _isLoading ? _buildLoading() : _buildBody(compact),
+    );
+  }
+
+  Widget _buildLoading() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const FinanceIconTile(
+              icon: Icons.account_balance_wallet_outlined,
+              accent: AppColors.primary,
+              size: 64,
+            ),
+            const SizedBox(height: 20),
+            const SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 3),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Cargando módulo financiero',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Verificando configuración y cargando datos…',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(bool compact) {
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        compact ? 16 : 24,
+        compact ? 16 : 24,
+        compact ? 16 : 24,
+        32,
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1520),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHero(compact),
+              SizedBox(height: compact ? 16 : 20),
+              _buildKpis(compact),
+              SizedBox(height: compact ? 22 : 28),
+              _buildModules(compact),
+              SizedBox(height: compact ? 22 : 28),
+              _buildRecentActivity(compact),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHero(bool compact) {
+    final storeName =
+        _storeService.selectedStore?.denominacion ?? 'tu tienda';
+    final statusColor = _isConfigured
+        ? AppColors.success
+        : (_configError != null ? AppColors.error : AppColors.warning);
+    final statusLabel = _isConfigured
+        ? 'Sistema configurado'
+        : (_configError != null
+              ? 'No se pudo verificar'
+              : 'Configuración pendiente');
+    final statusIcon = _isConfigured
+        ? Icons.check_circle_outline
+        : (_configError != null ? Icons.error_outline : Icons.schedule);
+
+    final titleStyle = TextStyle(
+      fontSize: compact ? 23 : 28,
+      fontWeight: FontWeight.w700,
+      height: 1.12,
+      color: AppColors.textPrimary,
+    );
+    final subtitleStyle = TextStyle(
+      fontSize: compact ? 13.5 : 14.5,
+      color: AppColors.textSecondary,
+      height: 1.4,
+    );
+
+    Widget statusPill() => FinanceStatusPill(
+      label: statusLabel,
+      color: statusColor,
+      icon: statusIcon,
+    );
+
+    final primary = _isConfigured
+        ? ElevatedButton.icon(
+            onPressed: () => _abrirGastos(abrirNuevo: _canEditFinancial),
+            icon: Icon(_canEditFinancial ? Icons.add : Icons.receipt_long),
+            label: Text(_canEditFinancial ? 'Nuevo gasto' : 'Ver gastos'),
+            style: _primaryButtonStyle(),
+          )
+        : _configError != null
+        ? ElevatedButton.icon(
+            onPressed: _isLoading ? null : () => _loadData(inicial: true),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Reintentar'),
+            style: _primaryButtonStyle(),
+          )
+        : ElevatedButton.icon(
+            onPressed: _isInitializing || !_canEditFinancial
+                ? null
+                : _initializeFinancialSystem,
+            icon: _isInitializing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.play_arrow),
+            label: Text(
+              _isInitializing ? 'Configurando…' : 'Configurar sistema',
+            ),
+            style: _primaryButtonStyle(),
+          );
+
+    final secondary = OutlinedButton.icon(
+      onPressed: () => _abrirRuta('/financial-configuration'),
+      icon: const Icon(Icons.tune, size: 18),
+      label: const Text('Ver configuración'),
+      style: _secondaryButtonStyle(),
+    );
+
+    if (compact) {
+      return FinanceCard(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'SISTEMA FINANCIERO',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.1,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                statusPill(),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text('Tus finanzas, claras', style: titleStyle),
+            const SizedBox(height: 8),
+            Text(
+              _isConfigured
+                  ? 'Control diario de gastos, costos y cierres de $storeName.'
+                  : (_configError != null
+                        ? 'No se pudo verificar la configuración: $_configError'
+                        : 'Inicializa categorías de gastos, centros de costo y márgenes para empezar.'),
+              style: subtitleStyle,
+            ),
+            const SizedBox(height: 16),
+            SizedBox(width: double.infinity, child: primary),
+            if (_isConfigured) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.center,
+                child: TextButton.icon(
+                  onPressed: () => _abrirRuta('/financial-configuration'),
+                  icon: const Icon(Icons.tune, size: 16),
+                  label: const Text('Ver configuración'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    textStyle: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return FinanceCard(
+      padding: const EdgeInsets.all(24),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'SISTEMA FINANCIERO INVENTTIA',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.2,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text('Tus finanzas, claras y bajo control', style: titleStyle),
+                const SizedBox(height: 8),
+                Text(
+                  _isConfigured
+                      ? 'Control integral de finanzas, costos y rentabilidad de $storeName'
+                      : (_configError != null
+                            ? 'No se pudo verificar la configuración: $_configError'
+                            : 'Inicializa categorías de gastos, centros de costo y márgenes para empezar.'),
+                  style: subtitleStyle,
+                ),
+                const SizedBox(height: 12),
+                statusPill(),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.end,
+                children: [secondary, primary],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  ButtonStyle _primaryButtonStyle() => ElevatedButton.styleFrom(
+    backgroundColor: AppColors.primary,
+    foregroundColor: Colors.white,
+    elevation: 0,
+    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+  );
+
+  ButtonStyle _secondaryButtonStyle() => OutlinedButton.styleFrom(
+    foregroundColor: AppColors.textPrimary,
+    backgroundColor: Colors.white,
+    side: const BorderSide(color: AppColors.border),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+  );
+
+  Widget _buildKpis(bool compact) {
+    final pendientesConError = _pendingCountError != null;
+    final pendientesColor = pendientesConError
+        ? AppColors.error
+        : (_pendingOperationsCount > 0
+              ? AppColors.warning
+              : AppColors.success);
+    final pendientes = FinanceKpiCard(
+      label: 'Salidas pendientes',
+      value: pendientesConError ? '—' : '$_pendingOperationsCount',
+      icon: pendientesConError
+          ? Icons.error_outline
+          : (_pendingOperationsCount > 0
+                ? Icons.pending_actions
+                : Icons.check_circle_outline),
+      accent: pendientesColor,
+      valueColor: pendientesColor,
+      caption: pendientesConError
+          ? 'No se pudo consultar'
+          : (_pendingOperationsCount > 0
+                ? 'Requieren clasificación'
+                : 'Todo clasificado'),
+      actionLabel: pendientesConError
+          ? 'Reintentar'
+          : (_pendingOperationsCount > 0 ? 'Procesar' : null),
+      onAction: pendientesConError
+          ? _loadPendingOperationsCount
+          : () => _abrirGastos(initialTab: 1),
+      onTap: pendientesConError
+          ? null
+          : () => _abrirGastos(initialTab: 1),
+    );
+
+    final actividad = FinanceKpiCard(
+      label: 'Actividad reciente',
+      value:
+          _activitiesError != null ? '—' : '${_recentActivities.length}',
+      icon: Icons.history,
+      accent: AppColors.primary,
+      valueColor: AppColors.primary,
+      caption: _activitiesError != null
+          ? 'No se pudo cargar'
+          : 'Movimientos registrados',
+      actionLabel: _activitiesError != null
+          ? 'Reintentar'
+          : (_recentActivities.isNotEmpty ? 'Ver todo' : null),
+      onAction: _activitiesError != null ? _loadRecentActivities : _abrirHistorial,
+      onTap: _activitiesError != null ? null : _abrirHistorial,
+    );
+
+    final estado = FinanceKpiCard(
+      label: 'Estado del sistema',
+      value: _configError != null
+          ? '—'
+          : (_isConfigured ? 'Configurado' : 'Pendiente'),
+      valueSize: 22,
+      icon: _configError != null
+          ? Icons.error_outline
+          : (_isConfigured ? Icons.verified_outlined : Icons.settings_outlined),
+      accent: _configError != null
+          ? AppColors.error
+          : (_isConfigured ? AppColors.success : AppColors.warning),
+      valueColor: _configError != null
+          ? AppColors.error
+          : (_isConfigured ? AppColors.success : AppColors.warning),
+      caption: _configError != null
+          ? 'No se pudo verificar'
+          : (_isConfigured
+                ? 'Parámetros contables activos'
+                : 'Complete la configuración'),
+      actionLabel: _configError != null
+          ? 'Reintentar'
+          : (_isConfigured ? null : 'Configurar'),
+      onAction: _configError != null
+          ? () => _loadData()
+          : () => _abrirRuta('/financial-configuration'),
+      onTap: _configError != null
+          ? null
+          : () => _abrirRuta('/financial-configuration'),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final apilado = compact || constraints.maxWidth < 840;
+        if (apilado) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: pendientes),
+                    const SizedBox(width: 10),
+                    Expanded(child: actividad),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              estado,
+            ],
+          );
+        }
+
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: pendientes),
+              const SizedBox(width: 14),
+              Expanded(child: actividad),
+              const SizedBox(width: 14),
+              Expanded(child: estado),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildModules(bool compact) {
+    final pendientesBadge =
+        _pendingCountError == null && _pendingOperationsCount > 0
+            ? (compact
+                  ? '$_pendingOperationsCount'
+                  : '$_pendingOperationsCount pendientes')
+            : null;
+    final modules = <_FinanceModule>[
+      if (_canViewGanancias)
+        const _FinanceModule(
+          title: 'Dashboard',
+          subtitle: 'KPIs y métricas en tiempo real',
+          icon: Icons.dashboard_outlined,
+          color: AppColors.primary,
+          route: '/financial-dashboard',
+        ),
+      if (_canViewGanancias)
+        const _FinanceModule(
+          title: 'Reportes',
+          subtitle: 'Análisis y proyecciones',
+          icon: Icons.analytics_outlined,
+          color: Color(0xFF6558C9),
+          route: '/financial-reports',
+        ),
+      _FinanceModule(
+        title: 'Gastos',
+        subtitle: 'Gestión de gastos operativos',
+        icon: Icons.receipt_long_outlined,
+        color: AppColors.warning,
+        badge: pendientesBadge,
+        onTap: () => _abrirGastos(),
+      ),
+      if (_canViewGanancias)
+        const _FinanceModule(
+          title: 'Costos',
+          subtitle: 'Análisis de costos de producción',
+          icon: Icons.restaurant_menu,
+          color: AppColors.success,
+          route: '/restaurant-costs',
+        ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionHeader(
+          title: compact ? 'Módulos' : 'Módulos financieros',
+          subtitle: compact ? null : 'Accesos directos',
+        ),
+        const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
-            // Responsive grid based on screen width
-            int crossAxisCount = constraints.maxWidth > 600 ? 3 : 2;
-            double childAspectRatio =
-                constraints.maxWidth > 600
-                    ? 1.2
-                    : 0.9; // Ajustado para más altura en móvil
-
-            return GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: crossAxisCount,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: childAspectRatio,
+            final maxWidth = constraints.maxWidth;
+            final n = modules.length;
+            final double cardWidth;
+            final double cardHeight;
+            if (n == 1) {
+              cardWidth = compact ? maxWidth : maxWidth.clamp(0, 380).toDouble();
+              cardHeight = compact ? 132.0 : 96.0;
+            } else if (compact || maxWidth / n < 270) {
+              cardWidth = (maxWidth - 12) / 2;
+              cardHeight = compact ? 132.0 : 96.0;
+            } else {
+              cardWidth = (maxWidth - 12 * (n - 1)) / n;
+              cardHeight = 96.0;
+            }
+            final usarCompacto = compact || cardWidth < 190;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
               children: [
-                if (_canViewGanancias)
-                _buildModuleCard(
-                  'Dashboard',
-                  'KPIs y métricas\nen tiempo real',
-                  Icons.dashboard,
-                  AppColors.primary,
-                  () => Navigator.pushNamed(context, '/financial-dashboard'),
-                ),
-                if (_canViewGanancias)
-                _buildModuleCard(
-                  'Reportes',
-                  'Análisis y\nproyecciones',
-                  Icons.analytics,
-                  Colors.green,
-                  () => Navigator.pushNamed(context, '/financial-reports'),
-                ),
-                _buildModuleCard(
-                  'Gastos',
-                  'Gestión de\ngastos operativos',
-                  Icons.receipt_long,
-                  Colors.orange,
-                  () => Navigator.pushNamed(context, '/financial-expenses'),
-                ),
-                if (_canViewGanancias)
-                _buildModuleCard(
-                  'Costos',
-                  'Análisis de costos\nde producción', // Texto más corto
-                  Icons.restaurant_menu,
-                  Colors.purple,
-                  () => Navigator.pushNamed(context, '/restaurant-costs'),
-                ),
+                for (final module in modules)
+                  SizedBox(
+                    width: cardWidth,
+                    height: cardHeight,
+                    child: FinanceModuleCard(
+                      title: module.title,
+                      subtitle: module.subtitle,
+                      icon: module.icon,
+                      accent: module.color,
+                      badge: module.badge,
+                      compact: usarCompacto,
+                      onTap: module.onTap ??
+                          () => _abrirRuta(module.route!),
+                    ),
+                  ),
               ],
             );
           },
@@ -783,246 +738,295 @@ class _FinancialScreenState extends State<FinancialScreen>
     );
   }
 
-  Widget _buildModuleCard(
-    String title,
-    String subtitle,
-    IconData icon,
-    Color color,
-    VoidCallback onTap,
-  ) {
-    return Card(
-      elevation: 2,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(8), // Reducido padding para más espacio
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8), // Reducido padding del ícono
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
+  Widget _buildRecentActivity(bool compact) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionHeader(
+          title: 'Actividad reciente',
+          trailing: _recentActivities.isNotEmpty
+              ? TextButton(
+                  onPressed: _abrirHistorial,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: const Text('Ver todo'),
+                )
+              : null,
+        ),
+        const SizedBox(height: 12),
+        if (_activitiesError != null)
+          FinanceCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                const Icon(Icons.error_outline, color: AppColors.error),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'No se pudo cargar la actividad reciente: $_activitiesError',
+                    style: const TextStyle(fontSize: 13),
+                  ),
                 ),
-                child: Icon(icon, size: 24, color: color), // Ícono más pequeño
-              ),
-              const SizedBox(height: 6), // Espaciado reducido
-              Flexible(
-                // Agregado Flexible para evitar overflow
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13, // Fuente más pequeña
-                    fontWeight: FontWeight.bold,
+                TextButton(
+                  onPressed: _loadRecentActivities,
+                  child: const Text('Reintentar'),
+                ),
+              ],
+            ),
+          )
+        else if (_recentActivities.isEmpty)
+          FinanceCard(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.history,
+                  size: 42,
+                  color: Colors.grey.shade400,
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'No hay actividades recientes',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
                   ),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(height: 2),
-              Flexible(
-                // Agregado Flexible para evitar overflow
-                child: Text(
-                  subtitle,
+                const SizedBox(height: 4),
+                const Text(
+                  'Los movimientos financieros aparecerán aquí.',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 10,
-                    color: Colors.grey[600],
-                  ), // Fuente más pequeña
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRecentActivity() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Actividad Reciente',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            if (_recentActivities.isNotEmpty)
-              TextButton(
-                onPressed:
-                    () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder:
-                            (context) => const FinancialActivityHistoryScreen(),
-                      ),
-                    ),
-                child: const Text('Ver todo'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child:
-              _recentActivities.isEmpty
-                  ? Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      children: [
-                        Icon(Icons.history, size: 48, color: Colors.grey[400]),
-                        const SizedBox(height: 16),
-                        Text(
-                          'No hay actividades recientes',
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: Colors.grey[600],
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Las actividades financieras aparecerán aquí',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey[500],
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  )
-                  : Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Column(
-                      children:
-                          _recentActivities
-                              .take(5) // Limitar a 5 actividades
-                              .map((activity) => _buildActivityItem(activity))
-                              .toList(),
-                    ),
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
                   ),
-        ),
+                ),
+              ],
+            ),
+          )
+        else
+          FinanceCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (var i = 0; i < _recentActivities.length && i < 5; i++) ...[
+                  if (i > 0)
+                    const Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: AppColors.border,
+                    ),
+                  _buildActivityRow(_recentActivities[i], compact),
+                ],
+              ],
+            ),
+          ),
       ],
     );
   }
 
-  Widget _buildActivityItem(Map<String, dynamic> activity) {
-    final tipoActividad = activity['tipo_actividad'] as String? ?? 'unknown';
-    final descripcion = activity['descripcion'] as String? ?? 'Sin descripción';
-    final fechaActividad =
-        activity['fecha_actividad'] != null
-            ? DateTime.tryParse(activity['fecha_actividad']) ?? DateTime.now()
-            : DateTime.now();
-    final monto = activity['monto'];
+  Widget _buildActivityRow(Map<String, dynamic> activity, bool compact) {
+    final tipo = activity['tipo_actividad'] as String? ?? 'unknown';
+    final descripcion =
+        activity['descripcion'] as String? ?? 'Sin descripción';
+    final fecha = activity['fecha_actividad'] != null
+        ? DateTime.tryParse(activity['fecha_actividad'].toString()) ??
+              DateTime.now()
+        : DateTime.now();
+    final rawMonto = activity['monto'];
+    final monto = rawMonto is num
+        ? rawMonto
+        : num.tryParse(rawMonto?.toString() ?? '');
+    final metadata = activity['metadata'];
+    final moneda = metadata is Map
+        ? metadata['moneda']?.toString()
+        : null;
 
-    IconData icon;
-    Color color;
+    final visual = _activityVisual(tipo);
+    final amountText = monto == null ? null : formatoMonto(monto, moneda);
 
-    switch (tipoActividad) {
-      case 'gasto_registrado':
-        icon = Icons.add_circle;
-        color = Colors.green;
-        break;
-      case 'gasto_eliminado':
-        icon = Icons.remove_circle;
-        color = Colors.red;
-        break;
-      case 'operacion_procesada':
-        icon = Icons.check_circle;
-        color = Colors.blue;
-        break;
-      default:
-        icon = Icons.info;
-        color = Colors.grey;
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withOpacity(
-          0.05,
-        ), // Reducido opacidad para mejor legibilidad
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.2)),
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 12 : 16,
+        vertical: compact ? 12 : 13,
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Icon(icon, color: color, size: 16),
+          FinanceIconTile(
+            icon: visual.icon,
+            accent: visual.color,
+            size: 36,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   descripcion,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                    height: 1.25,
+                  ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
-                  _formatTimeAgo(fechaActividad),
-                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  _fechaRelativa(fecha),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ],
             ),
           ),
-          if (monto != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '\$${monto}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: color,
-                ),
-              ),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: compact ? 118 : 180),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (amountText != null)
+                  Text(
+                    amountText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: visual.color,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  )
+                else
+                  FinanceStatusPill(
+                    label: visual.label,
+                    color: visual.color,
+                  ),
+                if (amountText != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    visual.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: visual.color,
+                    ),
+                  ),
+                ],
+              ],
             ),
+          ),
         ],
       ),
     );
   }
 
-  String _formatTimeAgo(DateTime date) {
-    final now = DateTime.now();
-    final difference = now.difference(date);
-
-    if (difference.inDays > 0) {
-      return '${difference.inDays} días';
-    } else if (difference.inHours > 0) {
-      return '${difference.inHours} horas';
-    } else if (difference.inMinutes > 0) {
-      return '${difference.inMinutes} minutos';
-    } else {
-      return '${difference.inSeconds} segundos';
+  _ActivityVisual _activityVisual(String tipo) {
+    switch (tipo) {
+      case 'gasto_registrado':
+        return const _ActivityVisual(
+          Icons.receipt_long_outlined,
+          AppColors.primary,
+          'Registrado',
+        );
+      case 'gasto_actualizado':
+        return const _ActivityVisual(
+          Icons.edit_outlined,
+          AppColors.primary,
+          'Editado',
+        );
+      case 'gasto_anulado':
+      case 'gasto_eliminado':
+        return const _ActivityVisual(
+          Icons.block,
+          AppColors.error,
+          'Anulado',
+        );
+      case 'egreso_clasificado':
+        return const _ActivityVisual(
+          Icons.swap_horiz,
+          AppColors.info,
+          'Clasificado',
+        );
+      case 'operacion_procesada':
+        return const _ActivityVisual(
+          Icons.check_circle_outline,
+          AppColors.success,
+          'Procesado',
+        );
+      case 'operacion_omitida':
+      case 'operacion_eliminada':
+        return const _ActivityVisual(
+          Icons.remove_circle_outline,
+          AppColors.textSecondary,
+          'Omitida',
+        );
+      default:
+        return const _ActivityVisual(
+          Icons.info_outline,
+          AppColors.textSecondary,
+          'Actividad',
+        );
     }
   }
+
+  String _fechaRelativa(DateTime date) {
+    final now = DateTime.now();
+    final hoy = DateTime(now.year, now.month, now.day);
+    final dia = DateTime(date.year, date.month, date.day);
+    final diferencia = hoy.difference(dia).inDays;
+    String dos(int n) => n.toString().padLeft(2, '0');
+    if (diferencia == 0) {
+      return 'Hoy, ${dos(date.hour)}:${dos(date.minute)}';
+    }
+    if (diferencia == 1) return 'Ayer';
+    if (diferencia > 1 && diferencia < 7) return 'Hace $diferencia días';
+    return '${dos(date.day)}/${dos(date.month)}/${date.year}';
+  }
+}
+
+class _FinanceModule {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color color;
+  final String? route;
+  final String? badge;
+  final VoidCallback? onTap;
+
+  const _FinanceModule({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+    this.route,
+    this.badge,
+    this.onTap,
+  });
+}
+
+class _ActivityVisual {
+  final IconData icon;
+  final Color color;
+  final String label;
+
+  const _ActivityVisual(this.icon, this.color, this.label);
 }

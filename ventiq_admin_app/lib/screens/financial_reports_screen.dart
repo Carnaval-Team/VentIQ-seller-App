@@ -3,7 +3,9 @@ import 'package:intl/intl.dart';
 
 import '../config/app_colors.dart';
 import '../services/financial_reports_service.dart';
+import '../services/permissions_service.dart';
 import '../services/user_preferences_service.dart';
+import '../utils/navigation_guard.dart';
 import '../widgets/admin_ui/admin_ui.dart';
 import '../widgets/financial_menu_widget.dart';
 import '../widgets/profit_gate.dart';
@@ -38,6 +40,7 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen>
   Map<String, dynamic> _flujo = const {};
   Map<String, dynamic> _presupuesto = const {};
   List<Map<String, dynamic>> _aprobaciones = const [];
+  bool _puedeAprobar = false;
 
   @override
   void initState() {
@@ -76,6 +79,9 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen>
       _service.getBudgetVarianceAnalysis(storeId: storeId, period: periodo),
       _service.getPendingApprovals(storeId: storeId),
     ]);
+    final puedeAprobar =
+        await NavigationGuard.canPerformAction('financial.approve') ||
+        await PermissionsService().isSuperAdmin();
 
     if (!mounted) return;
     setState(() {
@@ -83,6 +89,7 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen>
       _flujo = resultados[1] as Map<String, dynamic>;
       _presupuesto = resultados[2] as Map<String, dynamic>;
       _aprobaciones = resultados[3] as List<Map<String, dynamic>>;
+      _puedeAprobar = puedeAprobar;
       _cargando = false;
     });
   }
@@ -482,8 +489,15 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen>
                     fontSize: 11, color: AppColors.textSecondary),
               ),
             ],
-          ),
+            ),
         ),
+        if (_aprobaciones.isNotEmpty && !_puedeAprobar) ...[
+          const SizedBox(height: 8),
+          const Text(
+            'Solo el dueño o un superadmin puede aprobar o rechazar estos gastos.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+          ),
+        ],
         const SizedBox(height: 24),
       ],
     );
@@ -816,18 +830,20 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen>
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF1F2937)),
           ),
-          IconButton(
-            tooltip: 'Aprobar',
-            icon: const Icon(Icons.check_circle_outline,
-                size: 18, color: AppColors.success),
-            onPressed: () => _resolver(a, 2),
-          ),
-          IconButton(
-            tooltip: 'Rechazar',
-            icon: const Icon(Icons.cancel_outlined,
-                size: 18, color: AppColors.error),
-            onPressed: () => _resolver(a, 3),
-          ),
+          if (_puedeAprobar) ...[
+            IconButton(
+              tooltip: 'Aprobar',
+              icon: const Icon(Icons.check_circle_outline,
+                  size: 18, color: AppColors.success),
+              onPressed: () => _resolver(a, 2),
+            ),
+            IconButton(
+              tooltip: 'Rechazar',
+              icon: const Icon(Icons.cancel_outlined,
+                  size: 18, color: AppColors.error),
+              onPressed: () => _resolver(a, 3),
+            ),
+          ],
         ],
       ),
     );
