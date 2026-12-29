@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/cxc_service.dart';
 import '../../services/tpv_service.dart';
 import '../../config/app_colors.dart';
 
@@ -179,6 +180,83 @@ class TpvDetailsDialog {
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
               ),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Habilita solicitudes de CxC y la llave maestra de este TPV.
+  static void showCxcDialog({
+    required BuildContext context,
+    required Map<String, dynamic> tpv,
+    required VoidCallback onSuccess,
+  }) {
+    final idTpv =
+        tpv['id'] is int ? tpv['id'] as int : int.parse(tpv['id'].toString());
+    var puede = tpv['puede_crear_solicitud_cxc'] == true;
+    final llaveController = TextEditingController();
+    final tieneLlave = (tpv['llave_maestra_cxc']?.toString() ?? '').isNotEmpty;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Solicitudes de CxC'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Puede crear solicitudes de CxC'),
+                value: puede,
+                onChanged: (v) => setState(() => puede = v),
+              ),
+              Text(
+                tieneLlave
+                    ? 'Este TPV ya tiene llave maestra. Déjala vacía para conservarla.'
+                    : 'Sin llave, el TPV no podrá crear CxC en modo offline.',
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: llaveController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Llave maestra CxC',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                try {
+                  await CxcService.configurarTpvCxc(
+                    idTpv: idTpv,
+                    puede: puede,
+                    llave: llaveController.text.trim().isEmpty
+                        ? null
+                        : llaveController.text.trim(),
+                  );
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                  onSuccess();
+                } catch (e) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('No se pudo guardar: $e')),
+                  );
+                }
+              },
               child: const Text('Guardar'),
             ),
           ],

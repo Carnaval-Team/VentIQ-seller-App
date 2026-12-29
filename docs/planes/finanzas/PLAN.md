@@ -1,4 +1,4 @@
-# Módulo de Finanzas del Admin: plan para completarlo
+x# Módulo de Finanzas del Admin: plan para completarlo
 
 **Fecha:** 2026-12-29. **Estado:** versión 2. Aprobados el apartado 5, P7, P10 y P11. **La base de datos de las fases 0 y 1 ya está aplicada en newa** (ver apartado 0). Main sin cambios.
 **Punto de partida:** [`REVISION.md`](./REVISION.md) (los códigos G1, R1, S1… remiten a ella).

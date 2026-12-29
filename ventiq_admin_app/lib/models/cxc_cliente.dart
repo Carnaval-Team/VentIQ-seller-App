@@ -53,6 +53,8 @@ class CxcVenta {
   final double abonado;
   final double saldo;
   final bool esPagada;
+  final String? solicitudEstado;
+  final String? autorizadoPorNombre;
 
   CxcVenta({
     required this.idOperacion,
@@ -62,6 +64,8 @@ class CxcVenta {
     required this.abonado,
     required this.saldo,
     required this.esPagada,
+    this.solicitudEstado,
+    this.autorizadoPorNombre,
   });
 
   factory CxcVenta.fromJson(Map<String, dynamic> json) {
@@ -74,6 +78,8 @@ class CxcVenta {
       abonado: (json['abonado'] as num?)?.toDouble() ?? 0.0,
       saldo: (json['saldo'] as num?)?.toDouble() ?? 0.0,
       esPagada: json['es_pagada'] == true,
+      solicitudEstado: json['solicitud_estado']?.toString(),
+      autorizadoPorNombre: json['autorizado_por_nombre']?.toString(),
     );
   }
 }

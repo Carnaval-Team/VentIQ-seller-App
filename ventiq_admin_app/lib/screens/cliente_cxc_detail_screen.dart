@@ -267,7 +267,13 @@ class _ClienteCxcDetailScreenState extends State<ClienteCxcDetailScreen> {
         ),
         title: Text('Orden #${venta.idOperacion}'),
         subtitle: Text(
-          '${_formatDate(venta.fecha)} · Total: \$${venta.importeTotal.toStringAsFixed(2)} · Abonado: \$${venta.abonado.toStringAsFixed(2)}',
+          [
+            '${_formatDate(venta.fecha)} · Total: \$${venta.importeTotal.toStringAsFixed(2)} · Abonado: \$${venta.abonado.toStringAsFixed(2)}',
+            if (venta.solicitudEstado != null)
+              'Solicitud: ${venta.solicitudEstado}',
+            if ((venta.autorizadoPorNombre ?? '').isNotEmpty)
+              'Autorizó: ${venta.autorizadoPorNombre}',
+          ].join('\n'),
           style: const TextStyle(fontSize: 12),
         ),
         trailing: Text(

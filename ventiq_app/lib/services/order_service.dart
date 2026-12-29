@@ -2059,9 +2059,27 @@ class OrderService extends ChangeNotifier {
           }
         }
 
-        // CxC no se gestiona en el TPV: las ventas nuevas nunca traen
-        // ítems a "Pago Pendiente" (998), así que aquí no hay nada que marcar.
-        // Las ventas CxC históricas se administran desde la app de admin.
+        final hayCxc = order.items.any(
+          (item) => item.paymentMethod?.esPagoPendiente ?? false,
+        );
+        if (hayCxc) {
+          try {
+            await Supabase.instance.client.rpc(
+              'fn_m01_marcar_venta_cxc',
+              params: {
+                'p_client_uuid': UuidGenerator.v4(),
+                'p_id_operacion': operationId,
+                'p_id_cliente_cxc': null,
+              },
+            );
+          } catch (e) {
+            if (!_isRpcUnavailable(e, 'fn_m01_marcar_venta_cxc')) rethrow;
+            await Supabase.instance.client
+                .from('app_dat_operacion_venta')
+                .update({'es_pagada': false})
+                .eq('id_operacion', operationId);
+          }
+        }
 
         final paymentResult = await _registerPaymentsInSupabase(
           order,
@@ -2152,7 +2170,9 @@ class OrderService extends ChangeNotifier {
         if (rawPayment is! Map) continue;
         final payment = Map<String, dynamic>.from(rawPayment);
         final methodId = (payment['id_medio_pago'] as num?)?.toInt();
-        if (methodId == null) continue;
+        if (methodId == null || methodId == PaymentMethod.pagoPendienteId) {
+          continue;
+        }
         final amount = PriceUtils.paymentAmount(payment);
         if (amount <= 0) continue;
 

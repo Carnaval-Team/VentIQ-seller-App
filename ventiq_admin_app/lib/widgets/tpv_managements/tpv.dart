@@ -276,6 +276,17 @@ class _TpvListWidgetState extends State<TpvListWidget> {
                       (context) => [
                         if (_canEditTpv)
                           const PopupMenuItem(
+                            value: 'cxc',
+                            child: Row(
+                              children: [
+                                Icon(Icons.account_balance_wallet_outlined, size: 20),
+                                SizedBox(width: 8),
+                                Text('Solicitudes de CxC'),
+                              ],
+                            ),
+                          ),
+                        if (_canEditTpv)
+                          const PopupMenuItem(
                             value: 'edit',
                             child: Row(
                               children: [
@@ -505,6 +516,20 @@ class _TpvListWidgetState extends State<TpvListWidget> {
 
   Future<void> _handleTpvAction(String action, Map<String, dynamic> tpv) async {
     switch (action) {
+      case 'cxc':
+        if (!_canEditTpv) {
+          NavigationGuard.showActionDeniedMessage(context, 'Configurar CxC');
+          return;
+        }
+        TpvDetailsDialog.showCxcDialog(
+          context: context,
+          tpv: tpv,
+          onSuccess: () {
+            _loadTpvs();
+            widget.onRefresh();
+          },
+        );
+        break;
       case 'edit':
         if (!_canEditTpv) {
           NavigationGuard.showActionDeniedMessage(context, 'Editar TPV');

@@ -847,6 +847,32 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
                                 ),
                               ],
                             ),
+                            Builder(
+                              builder: (context) {
+                                final cxc = _totalesPorMedioPago.entries
+                                    .where(
+                                      (e) => e.key.startsWith('Cuenta por cobrar'),
+                                    )
+                                    .fold<double>(0, (s, e) => s + e.value);
+                                if (cxc <= 0) return const SizedBox.shrink();
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 12),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      const Text(
+                                        'Cuentas por cobrar',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(cxc.toStringAsFixed(2)),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
                             if (_totalesPorMedioPago.isNotEmpty) ...[
                               const SizedBox(height: 12),
                               Align(

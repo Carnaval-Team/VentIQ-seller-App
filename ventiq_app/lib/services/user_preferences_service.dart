@@ -3049,6 +3049,7 @@ class UserPreferencesService {
     double ventas = 0;
     double totalEfectivo = 0;
     double totalTransferencias = 0;
+    double totalCxc = 0;
     int productos = 0;
     int operaciones = 0;
     final cobradoPorMoneda = <String, String>{};
@@ -3109,7 +3110,9 @@ class UserPreferencesService {
           final flags = mediosFlags[cobro.medio] ?? const {};
           final esDigital = flags['digital'] == true;
           final esEfectivo = flags['efectivo'] == true;
-          if (esEfectivo || !esDigital) {
+          if (cobro.pendiente || cobro.medio == 998) {
+            totalCxc += cup;
+          } else if (esEfectivo || !esDigital) {
             totalEfectivo += cup;
             fila['efectivo'] = fila['efectivo']! + neto;
           } else {
@@ -3134,7 +3137,16 @@ class UserPreferencesService {
 
       final desglose = o['desglose_pagos'] as List<dynamic>? ?? [];
       final monedasOrden = <String>{};
-      if (desglose.isEmpty) {
+      final esCxc = items.any(
+        (item) =>
+            item is Map &&
+            ((item['id_medio_pago'] as num?)?.toInt() == 998 ||
+                item['seleccion_pendiente'] == true),
+      );
+      if (desglose.isEmpty && esCxc) {
+        totalCxc += total;
+        monedasOrden.add(PriceUtils.baseCurrency);
+      } else if (desglose.isEmpty) {
         totalEfectivo += total;
         final fila = filaMoneda(PriceUtils.baseCurrency);
         fila['nativo'] = fila['nativo']! + total;
@@ -3148,6 +3160,11 @@ class UserPreferencesService {
           final monto = PriceUtils.paymentCupEquivalent(payment);
           final moneda = PriceUtils.paymentCurrency(payment);
           final nativo = PriceUtils.paymentAmount(payment);
+          if (PriceUtils.paymentIsPending(payment)) {
+            totalCxc += monto;
+            monedasOrden.add(moneda);
+            continue;
+          }
           final esEfectivo = p['es_efectivo'] == true;
           final esDigital = p['es_digital'] == true;
           final fila = filaMoneda(moneda);
@@ -3195,6 +3212,7 @@ class UserPreferencesService {
       'cobrado_por_moneda': cobradoPorMoneda,
       'total_efectivo': totalEfectivo,
       'total_transferencias': totalTransferencias,
+      'total_cxc': totalCxc,
       'productos_vendidos': productos,
       'operaciones_totales': operaciones,
       'ticket_promedio': ticketPromedio,
