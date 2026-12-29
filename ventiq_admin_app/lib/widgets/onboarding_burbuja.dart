@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
 import '../models/onboarding_tareas.dart';
+import '../screens/go_live_sheet.dart';
 import '../services/onboarding_service.dart';
 import 'onboarding_checklist_vista.dart' show textoProgreso;
 
@@ -56,6 +57,7 @@ class OnboardingBurbuja extends StatefulWidget {
     this.estadoInicial,
     this.abiertoInicial = false,
     this.margenDerecho = 16,
+    this.activar,
   });
 
   /// Servicio inyectable (pruebas).
@@ -69,6 +71,10 @@ class OnboardingBurbuja extends StatefulWidget {
 
   /// Arranca con el panel abierto (pruebas).
   final bool abiertoInicial;
+
+  /// Permite montar el preflight en una prueba sin backend. Si es nulo,
+  /// `GoLiveSheet` llama a `OnboardingService.activarTienda()`.
+  final Future<Map<String, dynamic>> Function()? activar;
 
   /// Separación desde el borde derecho.
   ///
@@ -87,6 +93,7 @@ class OnboardingBurbuja extends StatefulWidget {
   static const Key claveBoton = Key('onboarding_burbuja_boton');
   static const Key clavePanel = Key('onboarding_burbuja_panel');
   static const Key claveCerrarPanel = Key('onboarding_burbuja_cerrar');
+  static const Key claveActivar = Key('onboarding_burbuja_activar');
 
   @override
   State<OnboardingBurbuja> createState() => _OnboardingBurbujaState();
@@ -97,6 +104,8 @@ class _OnboardingBurbujaState extends State<OnboardingBurbuja> {
 
   List<TareaOnboarding>? _tareas;
   String? _estado;
+  String? _tipoNegocio;
+  bool _abriendoGoLive = false;
 
   /// El panel está desplegado. Cerrarlo no descarta nada: solo lo aparta.
   late bool _abierto = widget.abiertoInicial;
@@ -124,6 +133,7 @@ class _OnboardingBurbujaState extends State<OnboardingBurbuja> {
       if (estado.estadoOnboarding != 'borrador') {
         setState(() {
           _estado = estado.estadoOnboarding;
+          _tipoNegocio = estado.tipoNegocio;
           _tareas = null;
         });
         return;
@@ -132,6 +142,7 @@ class _OnboardingBurbujaState extends State<OnboardingBurbuja> {
       if (!mounted) return;
       setState(() {
         _estado = estado.estadoOnboarding;
+        _tipoNegocio = estado.tipoNegocio;
         _tareas = tareas;
       });
     } catch (e) {
@@ -142,6 +153,7 @@ class _OnboardingBurbujaState extends State<OnboardingBurbuja> {
       if (!mounted) return;
       setState(() {
         _estado = null;
+        _tipoNegocio = null;
         _tareas = null;
       });
     }
@@ -157,6 +169,7 @@ class _OnboardingBurbujaState extends State<OnboardingBurbuja> {
     final tareas = _tareas!;
     final avance = progreso(tareas);
     final quedan = avance.total - avance.completadas;
+    final todoVerde = puedeActivar(tareas) && quedan == 0;
 
     return Positioned.fill(
       child: Stack(
@@ -165,7 +178,7 @@ class _OnboardingBurbujaState extends State<OnboardingBurbuja> {
           Positioned(
             right: widget.margenDerecho,
             bottom: _margenInferior,
-            child: _boton(tareas, quedan),
+            child: _boton(tareas, quedan, todoVerde: todoVerde),
           ),
         ],
       ),
@@ -175,28 +188,39 @@ class _OnboardingBurbujaState extends State<OnboardingBurbuja> {
   // Botón flotante
   // ---------------------------------------------------------------------
 
-  Widget _boton(List<TareaOnboarding> tareas, int quedan) {
-    final texto = quedan == 0
+  Widget _boton(
+    List<TareaOnboarding> tareas,
+    int quedan, {
+    required bool todoVerde,
+  }) {
+    final texto = todoVerde
         ? 'Poner en marcha'
-        : '$quedan ${quedan == 1 ? 'paso' : 'pasos'} por completar';
-    final completo = quedan == 0;
+        : quedan > 0
+        ? '$quedan ${quedan == 1 ? 'paso' : 'pasos'} por completar'
+        : 'Revisar pasos';
 
     return Material(
       key: OnboardingBurbuja.claveBoton,
-      color: completo ? AppColors.success : AppColors.primary,
+      color: todoVerde ? AppColors.success : AppColors.primary,
       borderRadius: BorderRadius.circular(999),
       elevation: 6,
       shadowColor: Colors.black.withValues(alpha: 0.24),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
-        onTap: () => setState(() => _abierto = !_abierto),
+        onTap: () {
+          if (todoVerde) {
+            _abrirGoLive(tareas);
+          } else {
+            setState(() => _abierto = !_abierto);
+          }
+        },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 11, 16, 11),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                completo
+                todoVerde
                     ? Icons.rocket_launch_outlined
                     : Icons.checklist_rtl_outlined,
                 size: 18,
@@ -455,7 +479,60 @@ class _OnboardingBurbujaState extends State<OnboardingBurbuja> {
             color: AppColors.textSecondary,
           ),
         ),
+        if (listo) ...[
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            key: OnboardingBurbuja.claveActivar,
+            onPressed: _abriendoGoLive
+                ? null
+                : () => _abrirGoLive(tareas),
+            icon: const Icon(Icons.rocket_launch_outlined, size: 17),
+            label: const Text('Poner en marcha'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 42),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ],
+    );
+  }
+
+  /// Abre el preflight de activación. Si el servidor activa la tienda, el aviso
+  /// desaparece del dashboard y se confirma al usuario.
+  Future<void> _abrirGoLive(List<TareaOnboarding> tareas) async {
+    if (_abriendoGoLive) return;
+    setState(() => _abriendoGoLive = true);
+
+    final activada = await mostrarGoLive(
+      context,
+      tareas: tareas,
+      servicio: widget.servicio,
+      activar: widget.activar,
+      resumenInicial: {'tipo_negocio': _tipoNegocio},
+    );
+    if (!mounted) return;
+    if (!activada) {
+      setState(() => _abriendoGoLive = false);
+      return;
+    }
+
+    setState(() {
+      _abriendoGoLive = false;
+      _estado = 'activa';
+      _tareas = null;
+      _abierto = false;
+    });
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('Tu tienda está en marcha.')),
     );
   }
 
