@@ -33,6 +33,8 @@ import '../services/payment_method_service.dart';
 import '../services/product_detail_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/store_config_service.dart';
+import '../services/cxc_solicitud_service.dart';
+import 'cxc_solicitud_espera_screen.dart';
 import '../services/product_recipe_cache_service.dart';
 import '../services/bank_sms_service.dart';
 import '../services/server_time_service.dart';
@@ -357,9 +359,12 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
           );
       print('✅ Métodos de pago cargados: ${paymentMethods.length}');
 
-      // Solo métodos activos de BD/cache. CxC (998) no se gestiona en el TPV.
+      final methods = CxcSolicitudService.conMedioCxc(
+        paymentMethods,
+        puedeCrear: await CxcSolicitudService.tpvPuedeCrear(),
+      );
       setState(() {
-        _paymentMethods = paymentMethods;
+        _paymentMethods = methods;
         _loadingPaymentMethods = false;
       });
     } catch (e) {
@@ -1366,21 +1371,26 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
       return;
     }
 
-    // CxC no se gestiona en el TPV (va en administración). Si un ítem quedó
-    // con el sentinel 998 (cache viejo), no dejar que la orden avance por
-    // ningún camino — ni directo ni offline.
-    final tienePagoPendiente = currentOrder.items.any(
-      (item) => item.paymentMethod?.esPagoPendiente ?? false,
-    );
-    if (tienePagoPendiente) {
+    final tienePagoPendiente =
+        currentOrder.versionMonetaria != 'producto-v1' &&
+        currentOrder.items.any(
+          (item) => item.paymentMethod?.esPagoPendiente ?? false,
+        );
+    if (tienePagoPendiente && !await CxcSolicitudService.tpvPuedeCrear()) {
       AppSnackBar.showPersistent(
         context,
         message:
-            'Cuentas por cobrar no están disponibles en el TPV. '
+            'Este TPV no puede crear solicitudes de cuenta por cobrar. '
             'Cambia el método de pago de los productos.',
         backgroundColor: VentiqHomeTheme.danger,
       );
       return;
+    }
+    if (tienePagoPendiente && useOfflinePath) {
+      final auth = await pedirAutorizacionCxcOffline(context);
+      if (auth == null) return;
+      CxcSolicitudService.pendingNombreOffline = auth.nombre;
+      CxcSolicitudService.pendingHashOffline = auth.llaveHash;
     }
 
     if (useOfflinePath) {
@@ -2757,6 +2767,10 @@ class _PreorderScreenStyledState extends State<PreorderScreenStyled> {
         }),
       ),
       'desglose_pagos': paymentBreakdown.values.toList(),
+      if (CxcSolicitudService.pendingNombreOffline != null)
+        'cxc_autorizado_por_nombre': CxcSolicitudService.pendingNombreOffline,
+      if (CxcSolicitudService.pendingHashOffline != null)
+        'cxc_llave_hash': CxcSolicitudService.pendingHashOffline,
     };
     ContratoPendiente.aplicar(
       pending: pending,

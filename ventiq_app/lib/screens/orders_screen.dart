@@ -25,6 +25,8 @@ import '../services/user_preferences_service.dart';
 import '../services/turno_service.dart';
 import '../services/auto_sync_service.dart';
 import '../services/store_config_service.dart';
+import '../services/cxc_solicitud_service.dart';
+import 'cxc_solicitud_espera_screen.dart';
 import '../services/currency_service.dart';
 import '../services/moneda_venta_service.dart';
 import '../utils/platform_utils.dart';
@@ -2071,6 +2073,55 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                             color: VentiqHomeTheme.warning,
                                           ),
                                         ),
+                                        if (order.operationId != null)
+                                          FutureBuilder<Map<String, dynamic>?>(
+                                            future: CxcSolicitudService.porOperacion(
+                                              order.operationId!,
+                                            ),
+                                            builder: (context, sol) {
+                                              final data = sol.data;
+                                              if (data == null) {
+                                                return const SizedBox.shrink();
+                                              }
+                                              return Column(
+                                                children: [
+                                                  _buildDetailRowNew(
+                                                    'Solicitud',
+                                                    data['estado']?.toString() ??
+                                                        'pendiente',
+                                                  ),
+                                                  if ((data['autorizado_por_nombre']
+                                                              ?.toString() ??
+                                                          '')
+                                                      .isNotEmpty)
+                                                    _buildDetailRowNew(
+                                                      'Autorizó',
+                                                      data['autorizado_por_nombre']
+                                                          .toString(),
+                                                    ),
+                                                  if (data['estado'] ==
+                                                      'pendiente')
+                                                    TextButton(
+                                                      onPressed: () {
+                                                        Navigator.push(
+                                                          context,
+                                                          MaterialPageRoute(
+                                                            builder: (_) =>
+                                                                CxcSolicitudEsperaScreen(
+                                                              idOperacion: order
+                                                                  .operationId!,
+                                                            ),
+                                                          ),
+                                                        );
+                                                      },
+                                                      child: const Text(
+                                                        'Ver aprobación',
+                                                      ),
+                                                    ),
+                                                ],
+                                              );
+                                            },
+                                          ),
                                         if (montoPendiente > 0)
                                           _buildDetailRowNew(
                                             'Monto pendiente',

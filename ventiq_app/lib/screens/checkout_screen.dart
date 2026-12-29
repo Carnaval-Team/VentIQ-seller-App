@@ -38,6 +38,8 @@ import '../money/venta_v1_envio.dart';
 import '../services/payment_method_service.dart';
 import '../services/puntos_local_service.dart';
 import '../services/home_extras_service.dart';
+import '../services/cxc_solicitud_service.dart';
+import 'cxc_solicitud_espera_screen.dart';
 import '../utils/precio_efectivo.dart';
 import '../widgets/puntos_reclamo_sheet.dart';
 import '../widgets/transfer_sms_confirmation_banner.dart';
@@ -746,7 +748,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final allocationFactor = orderSubtotal > 0 ? finalTotal / orderSubtotal : 1.0;
     for (final item in widget.order.items) {
       final method = item.paymentMethod;
-      if (method == null || method.esPagoPendiente) continue;
+      if (method == null) continue;
       final methodId = method.id;
       final currency = _paymentCurrencyByMethodId[methodId] ?? _monedaBase;
       final tasa = _tasaDe(currency);
@@ -983,6 +985,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           if (item.paymentMethod != null) item.paymentMethod!.id: item.paymentMethod!,
         for (final method in loaded) method.id: method,
       }.values.where((m) => m.esActivo && !m.esPagoPendiente).toList();
+      final methodsConCxc = CxcSolicitudService.conMedioCxc(
+        methods,
+        puedeCrear: await CxcSolicitudService.tpvPuedeCrear(),
+      );
       final currencies = _monedaForzada != null
           ? [_monedaForzada!]
           : _divisasDisponibles;
@@ -991,9 +997,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (_esV1) {
         rates.addAll(TicketV1.tasasSnapshot(widget.order.items));
       }
-      if (methods.isEmpty || rates.isEmpty || initial.any((line) =>
+      if (methodsConCxc.isEmpty || rates.isEmpty || initial.any((line) =>
           !rates.containsKey(PriceUtils.paymentCurrency(line)) ||
-          !methods.any((m) => m.id == line['id_medio_pago']))) {
+          !methodsConCxc.any((m) => m.id == line['id_medio_pago']))) {
         _showErrorMessage('No se pueden editar los pagos. Sincroniza los medios y las tasas de la tienda.');
         return;
       }
@@ -1003,7 +1009,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         isScrollControlled: true,
         builder: (context) => SafeArea(child: CheckoutPaymentLinesEditor(
           initialPayments: initial,
-          methods: methods,
+          methods: methodsConCxc,
           rates: rates,
           totalCup: _esV1 ? _totalEquivalenteBase : finalTotal,
           onSave: (lines) => Navigator.pop(context, lines),
@@ -2162,17 +2168,33 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // con tasa cacheada es válida. Las que no tengan tasa ya quedaron
     // bloqueadas por el chequeo `sinTasa` de arriba.
 
-    // CxC ya no se crea desde el TPV (se gestiona en admin). Si quedó un
-    // ítem con el sentinel 998 (cache viejo), abortamos en vez de abrir cartera.
-    final tienePagoPendiente = widget.order.items.any(
-      (item) => item.paymentMethod?.esPagoPendiente ?? false,
-    );
-    if (tienePagoPendiente) {
+    final tienePagoPendiente = !_esV1 &&
+        widget.order.items.any(
+          (item) => item.paymentMethod?.esPagoPendiente ?? false,
+        );
+    if (tienePagoPendiente && !await CxcSolicitudService.tpvPuedeCrear()) {
       _showErrorMessage(
-        'Cuentas por cobrar no están disponibles en el TPV. '
-        'Cambia el método de pago de los productos o gestiona la deuda desde administración.',
+        'Este TPV no puede crear solicitudes de cuenta por cobrar. '
+        'Cambia el método de pago de los productos.',
       );
       return;
+    }
+    if (tienePagoPendiente &&
+        _buyerNameController.text.trim().isEmpty) {
+      _showErrorMessage('Indica el nombre del cliente para la cuenta por cobrar.');
+      return;
+    }
+    final isOfflineCxc =
+        widget.order.isOfflineOrder ||
+        await _userPreferencesService.shouldStayFullyOffline() ||
+        await _userPreferencesService.isOfflineModeEnabled();
+    if (tienePagoPendiente && isOfflineCxc) {
+      if (CxcSolicitudService.pendingHashOffline == null) {
+        final auth = await pedirAutorizacionCxcOffline(context);
+        if (auth == null) return;
+        CxcSolicitudService.pendingNombreOffline = auth.nombre;
+        CxcSolicitudService.pendingHashOffline = auth.llaveHash;
+      }
     }
 
     // Un importe 0 es una línea del pago de la venta (no se descarta).
@@ -2434,6 +2456,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
         'desglose_pagos': _currencyPaymentLines,
         'origen': {'tipo': widget.origenTipo},
+        if (CxcSolicitudService.pendingNombreOffline != null)
+          'cxc_autorizado_por_nombre': CxcSolicitudService.pendingNombreOffline,
+        if (CxcSolicitudService.pendingHashOffline != null)
+          'cxc_llave_hash': CxcSolicitudService.pendingHashOffline,
       };
       ContratoPendiente.aplicar(
         pending: orderData,
@@ -2715,6 +2741,43 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         final operationId = result['operationId'];
         if (operationId is int) {
           await _persistSmsConfirmation(operationId);
+          final esCxc = !_esV1 &&
+              widget.order.items.any(
+                (item) => item.paymentMethod?.esPagoPendiente ?? false,
+              );
+          if (esCxc) {
+            final idTienda = await _userPreferencesService.getIdTienda();
+            final idTpv = await _userPreferencesService.getIdTpv();
+            if (idTienda != null && idTpv != null) {
+              try {
+                final idClienteCxc = await CxcSolicitudService.asegurarCliente(
+                  idTienda: idTienda,
+                  nombre: _buyerNameController.text.trim(),
+                  telefono: _buyerPhoneController.text.trim(),
+                );
+                await CxcSolicitudService.crearOnline(
+                  idOperacion: operationId,
+                  idClienteCxc: idClienteCxc,
+                  idTpv: idTpv,
+                );
+                CxcSolicitudService.pendingNombreOffline = null;
+                CxcSolicitudService.pendingHashOffline = null;
+                if (mounted) {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          CxcSolicitudEsperaScreen(idOperacion: operationId),
+                    ),
+                  );
+                }
+              } catch (e) {
+                _showErrorMessage(
+                  'La venta quedó registrada, pero no se pudo crear la solicitud de CxC: $e',
+                );
+              }
+            }
+          }
           await _userPreferencesService.guardarPagosVenta(
             orderId: 'ORD-$operationId',
             operationId: operationId,

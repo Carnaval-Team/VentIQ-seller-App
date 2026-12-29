@@ -314,9 +314,11 @@ class _NotificationsPanelState extends State<NotificationsPanel> {
 
     // Ejecutar acción si existe
     if (notification.accion != null && notification.accion!.isNotEmpty) {
-      // Aquí puedes implementar navegación según la acción
-      print('🎯 Acción: ${notification.accion}');
-      // Navigator.of(context).pushNamed(notification.accion!);
+      final ruta = notification.accion!;
+      final nav = appNavigatorKey.currentState;
+      if (nav != null && ruta.startsWith('/')) {
+        nav.pushNamed(ruta);
+      }
     }
   }
 

@@ -136,6 +136,96 @@ class CxcService {
     return Map<String, dynamic>.from(response as Map);
   }
 
+  static Future<List<Map<String, dynamic>>> listarSolicitudesPendientes() async {
+    final idTienda = await _prefsService.getIdTienda();
+    if (idTienda == null) {
+      throw Exception('No se encontró la tienda del usuario');
+    }
+    final response = await _supabase.rpc(
+      'fn_cxc_solicitud_listar_pendientes',
+      params: {'p_id_tienda': idTienda},
+    );
+    if (response is! List) return [];
+    return [
+      for (final row in response)
+        if (row is Map) Map<String, dynamic>.from(row),
+    ];
+  }
+
+  static Future<void> aprobarSolicitud(int id) async {
+    await _supabase.rpc('fn_cxc_solicitud_aprobar', params: {'p_id': id});
+  }
+
+  static Future<void> denegarSolicitud(int id, {String? motivo}) async {
+    await _supabase.rpc(
+      'fn_cxc_solicitud_denegar',
+      params: {'p_id': id, 'p_motivo': motivo},
+    );
+  }
+
+  static Future<Map<String, dynamic>> configurarTpvCxc({
+    required int idTpv,
+    required bool puede,
+    String? llave,
+  }) async {
+    final response = await _supabase.rpc(
+      'fn_cxc_tpv_configurar',
+      params: {
+        'p_id_tpv': idTpv,
+        'p_puede': puede,
+        'p_llave': llave,
+      },
+    );
+    return Map<String, dynamic>.from(response as Map);
+  }
+
+  static Future<double> montoCxcTurno({
+    required int idTpv,
+    required DateTime desde,
+    DateTime? hasta,
+  }) async {
+    final fin = hasta ?? DateTime.now();
+    final ventas = await _supabase
+        .from('app_dat_operacion_venta')
+        .select(
+          'importe_total, id_operacion, created_at, app_dat_operaciones!inner(created_at)',
+        )
+        .eq('id_tpv', idTpv)
+        .eq('es_pagada', false)
+        .not('id_cliente_cxc', 'is', null);
+    final ids = <int>[];
+    final montos = <int, double>{};
+    for (final row in ventas as List) {
+      if (row is! Map) continue;
+      final op = row['app_dat_operaciones'];
+      final fecha = DateTime.tryParse(
+        (op is Map ? op['created_at'] : row['created_at'])?.toString() ?? '',
+      );
+      if (fecha == null) continue;
+      if (fecha.isBefore(desde) || fecha.isAfter(fin)) continue;
+      final idOp = (row['id_operacion'] as num?)?.toInt();
+      if (idOp == null) continue;
+      ids.add(idOp);
+      montos[idOp] = (row['importe_total'] as num?)?.toDouble() ?? 0;
+    }
+    if (ids.isEmpty) return 0;
+    final sols = await _supabase
+        .from('app_dat_cxc_solicitud')
+        .select('id_operacion, estado')
+        .inFilter('id_operacion', ids);
+    final fuera = <int>{
+      for (final row in sols as List)
+        if (row is Map && row['estado'] != 'aprobada')
+          (row['id_operacion'] as num).toInt(),
+    };
+    double total = 0;
+    for (final id in ids) {
+      if (fuera.contains(id)) continue;
+      total += montos[id] ?? 0;
+    }
+    return total;
+  }
+
   /// Saldo de la venta nueva, separado por moneda. Un fallo no se informa como cero.
   static Future<List<Map<String, dynamic>>> saldosProductoV1(int idCliente) async {
     final response = await _supabase.rpc(

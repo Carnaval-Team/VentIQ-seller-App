@@ -640,13 +640,13 @@ class _SalesScreenState extends State<SalesScreen>
           }
           acumular(efectivoPorMoneda, moneda, total);
           acumular(totalPorMoneda, moneda, totalBase);
-        } else if (metodoPago.contains('transferencia')) {
+        } else if (_pagoEsNoEfectivo(pago)) {
           totalTransferencias += total;
           acumular(transferenciasPorMoneda, moneda, total);
           acumular(totalPorMoneda, moneda, totalBase);
         }
-        // Un pago que no es efectivo ni transferencia no alimenta ninguna de
-        // las dos líneas del resumen: se ignora, igual que antes.
+        // Un pago efectivo cuyo medio no se llama «efectivo» no alimenta
+        // ninguna de las dos líneas del resumen: se ignora, igual que antes.
       }
     }
 
@@ -658,6 +658,24 @@ class _SalesScreenState extends State<SalesScreen>
       transferenciasPorMoneda: transferenciasPorMoneda,
       totalPorMoneda: totalPorMoneda,
     );
+  }
+
+  /// ¿El pago cuenta en la línea «Transferencia» del turno?
+  ///
+  /// Mismo criterio del servidor: `fn_reporte_ventas_por_turno` suma
+  /// `id_medio_pago <> 1` y el desglose por divisa `NOT es_efectivo` — todo
+  /// medio que no es efectivo entra, aunque no se llame «Transferencia»
+  /// (Zelle, Transfermóvil, QR, tarjeta…). Filtrar por nombre dejaba el
+  /// resumen con monto y el detalle vacío. Si la fila no trae flags se
+  /// conserva el filtro por nombre.
+  bool _pagoEsNoEfectivo(dynamic pago) {
+    if (pago is! Map) return false;
+    final esEfectivo = pago['es_efectivo'];
+    if (esEfectivo is bool) return !esEfectivo;
+    final esDigital = pago['es_digital'];
+    if (esDigital is bool) return esDigital;
+    final metodoPago = pago['medio_pago']?.toString().toLowerCase() ?? '';
+    return metodoPago.contains('transferencia');
   }
 
   /// ¿La divisa `moneda` es la base contable de la pantalla?
@@ -11385,10 +11403,7 @@ class _SalesScreenState extends State<SalesScreen>
       final transferOrders = orders.where((order) {
         if (order.detalles['pagos'] == null) return false;
         final pagos = order.detalles['pagos'] as List;
-        return pagos.any((pago) {
-          final metodoPago = pago['medio_pago']?.toString().toLowerCase() ?? '';
-          return metodoPago.contains('transferencia');
-        });
+        return pagos.any(_pagoEsNoEfectivo);
       }).toList();
 
       // Calcular total de transferencias y su desglose por divisa. El `total`
@@ -11400,9 +11415,7 @@ class _SalesScreenState extends State<SalesScreen>
         if (order.detalles['pagos'] != null) {
           final pagos = order.detalles['pagos'] as List;
           for (final pago in pagos) {
-            final metodoPago =
-                pago['medio_pago']?.toString().toLowerCase() ?? '';
-            if (metodoPago.contains('transferencia')) {
+            if (_pagoEsNoEfectivo(pago)) {
               final total = (pago['total'] ?? 0.0).toDouble();
               totalTransferencias += total;
               // Normalizada en un solo lugar: `usd` y `USD` son la misma fila.
@@ -11593,12 +11606,7 @@ class _SalesScreenState extends State<SalesScreen>
                             if (order.detalles['pagos'] != null) {
                               final pagos = order.detalles['pagos'] as List;
                               for (final pago in pagos) {
-                                final metodoPago =
-                                    pago['medio_pago']
-                                        ?.toString()
-                                        .toLowerCase() ??
-                                    '';
-                                if (metodoPago.contains('transferencia')) {
+                                if (_pagoEsNoEfectivo(pago)) {
                                   final moneda = _monedaDePago(pago['moneda']);
                                   orderTransferPorMoneda[moneda] =
                                       (orderTransferPorMoneda[moneda] ?? 0.0) +
@@ -11883,10 +11891,7 @@ class _SalesScreenState extends State<SalesScreen>
 
   // Método para construir chips solo de transferencias
   List<Widget> _buildTransferPaymentChips(List pagos) {
-    final transferPayments = pagos.where((pago) {
-      final metodoPago = pago['medio_pago']?.toString().toLowerCase() ?? '';
-      return metodoPago.contains('transferencia');
-    }).toList();
+    final transferPayments = pagos.where(_pagoEsNoEfectivo).toList();
 
     return transferPayments.map<Widget>((payment) {
       final metodoPago = payment['medio_pago'] ?? 'N/A';

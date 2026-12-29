@@ -16,6 +16,7 @@ import '../models/price_list_cache.dart';
 import 'turno_service.dart';
 import 'reauthentication_service.dart';
 import 'store_config_service.dart';
+import 'cxc_solicitud_service.dart';
 import 'servicentro_service.dart';
 import 'shift_workers_service.dart';
 import 'promotion_service.dart';
@@ -487,6 +488,7 @@ class AutoSyncService {
       SyncModule.promotions,
       SyncModule.priceList,
       SyncModule.storeConfig,
+      SyncModule.cxcTpv,
       SyncModule.turno,
       SyncModule.egresos,
     };
@@ -527,6 +529,7 @@ class AutoSyncService {
       SyncModule.uploadAdminOps,
       SyncModule.license,
       SyncModule.storeConfig,
+      SyncModule.cxcTpv,
       SyncModule.paymentMethods,
       SyncModule.promotions,
       SyncModule.priceList,
@@ -4533,6 +4536,11 @@ class AutoSyncService {
   }
 
   bool _ordenTieneCxC(Map<String, dynamic> orderData) {
+    final version = (orderData['version_monetaria'] ??
+            orderData['versionMonetaria'] ??
+            '')
+        .toString();
+    if (version == 'producto-v1') return false;
     final desglose = orderData['desglose_pagos'];
     if (desglose is List) {
       for (final raw in desglose) {
@@ -4937,7 +4945,7 @@ class AutoSyncService {
           try {
             final idClienteCxcRaw =
                 orderData['id_cliente_cxc'] ?? orderData['idClienteCxc'];
-            final idClienteCxc = _asInt(idClienteCxcRaw);
+            var idClienteCxc = _asInt(idClienteCxcRaw);
             try {
               await Supabase.instance.client.rpc(
                 'fn_m01_marcar_venta_cxc',
@@ -4958,10 +4966,44 @@ class AutoSyncService {
                   .eq('id_operacion', operationId);
             }
             if (idClienteCxc == null) {
-              print(
-                '    ⚠️ CxC sync sin id_cliente_cxc en orden local '
-                '(op=$operationId) — no aparecerá en cartera hasta asociarlo',
-              );
+              final idTienda = _asInt(orderData['id_tienda']);
+              final nombre = (orderData['buyer_name'] ??
+                      orderData['buyerName'] ??
+                      '')
+                  .toString();
+              if (idTienda != null && nombre.trim().isNotEmpty) {
+                idClienteCxc = await CxcSolicitudService.asegurarCliente(
+                  idTienda: idTienda,
+                  nombre: nombre,
+                  telefono: (orderData['buyer_phone'] ?? '').toString(),
+                );
+              } else {
+                print(
+                  '    ⚠️ CxC sync sin id_cliente_cxc en orden local '
+                  '(op=$operationId) — no aparecerá en cartera hasta asociarlo',
+                );
+              }
+            }
+            final idTpv = _asInt(orderData['id_tpv'] ?? orderData['idTpv']);
+            final hash = orderData['cxc_llave_hash']?.toString();
+            final autorizo =
+                orderData['cxc_autorizado_por_nombre']?.toString() ?? '';
+            if (idClienteCxc != null && idTpv != null) {
+              if (hash != null && hash.isNotEmpty && autorizo.isNotEmpty) {
+                await CxcSolicitudService.registrarOffline(
+                  idOperacion: operationId,
+                  idClienteCxc: idClienteCxc,
+                  idTpv: idTpv,
+                  autorizadoPorNombre: autorizo,
+                  llaveHash: hash,
+                );
+              } else {
+                await CxcSolicitudService.crearOnline(
+                  idOperacion: operationId,
+                  idClienteCxc: idClienteCxc,
+                  idTpv: idTpv,
+                );
+              }
             }
           } catch (e) {
             print(
@@ -5778,6 +5820,7 @@ class AutoSyncService {
         SyncModule.uploadAdminOps,
         SyncModule.license,
         SyncModule.storeConfig,
+        SyncModule.cxcTpv,
         SyncModule.credentials,
         SyncModule.paymentMethods,
         SyncModule.promotions,
@@ -6023,6 +6066,10 @@ class AutoSyncService {
 
       await run(SyncModule.storeConfig, 'Configuración de tienda', () async {
         await _syncStoreConfig();
+      });
+
+      await run(SyncModule.cxcTpv, 'Solicitudes CxC del TPV', () async {
+        await CxcSolicitudService.syncConfig();
       });
 
       await run(SyncModule.credentials, 'Credenciales', () async {
@@ -6367,6 +6414,7 @@ enum SyncModule {
   // Download
   license,
   storeConfig,
+  cxcTpv,
   credentials,
   paymentMethods,
   promotions,
@@ -6406,6 +6454,7 @@ abstract final class SyncModuleCatalog {
   static const List<SyncModule> downloads = [
     SyncModule.license,
     SyncModule.storeConfig,
+    SyncModule.cxcTpv,
     SyncModule.credentials,
     SyncModule.paymentMethods,
     SyncModule.promotions,
@@ -6429,6 +6478,7 @@ abstract final class SyncModuleCatalog {
   static const Set<SyncModule> offlineReadinessRequired = {
     SyncModule.license,
     SyncModule.storeConfig,
+    SyncModule.cxcTpv,
     SyncModule.credentials,
     SyncModule.paymentMethods,
     SyncModule.promotions,
@@ -6461,6 +6511,7 @@ extension SyncModuleX on SyncModule {
   String get label => switch (this) {
     SyncModule.license => 'Licencia (obligatoria)',
     SyncModule.storeConfig => 'Configuración de tienda',
+    SyncModule.cxcTpv => 'Solicitudes CxC del TPV',
     SyncModule.credentials => 'Credenciales',
     SyncModule.paymentMethods => 'Métodos de pago',
     SyncModule.promotions => 'Promociones',

@@ -34,6 +34,7 @@ class DeviceOfflinePrepService {
     SyncModule.uploadAdminOps,
     SyncModule.license,
     SyncModule.storeConfig,
+    SyncModule.cxcTpv,
     SyncModule.credentials,
     SyncModule.paymentMethods,
     SyncModule.promotions,

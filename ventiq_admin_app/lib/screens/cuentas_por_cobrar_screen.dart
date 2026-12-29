@@ -18,6 +18,7 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   List<CxcCliente> _clientes = [];
+  List<Map<String, dynamic>> _solicitudes = [];
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -43,9 +44,16 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
     });
     try {
       final clientes = await CxcService.listarClientesConSaldo();
+      List<Map<String, dynamic>> solicitudes = [];
+      try {
+        solicitudes = await CxcService.listarSolicitudesPendientes();
+      } catch (_) {
+        solicitudes = [];
+      }
       if (!mounted) return;
       setState(() {
         _clientes = clientes;
+        _solicitudes = solicitudes;
         _isLoading = false;
       });
     } catch (e) {
@@ -99,6 +107,7 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
                   child: Column(
                     children: [
                       _buildSummaryCard(),
+                      _buildSolicitudes(),
                       _buildSearchBar(),
                       Expanded(child: _buildClientesList()),
                     ],
@@ -167,6 +176,96 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildSolicitudes() {
+    if (_solicitudes.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Solicitudes pendientes (${_solicitudes.length})',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          for (final s in _solicitudes)
+            Card(
+              child: ListTile(
+                title: Text(s['cliente_nombre']?.toString() ?? 'Cliente'),
+                subtitle: Text(
+                  'Orden #${s['id_operacion']} · \$${(s['monto'] as num?)?.toStringAsFixed(2) ?? '0.00'}',
+                ),
+                trailing: Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton(
+                      onPressed: () => _resolverSolicitud(s, aprobar: true),
+                      child: const Text('Aprobar'),
+                    ),
+                    TextButton(
+                      onPressed: () => _resolverSolicitud(s, aprobar: false),
+                      child: const Text('Denegar'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _resolverSolicitud(
+    Map<String, dynamic> solicitud, {
+    required bool aprobar,
+  }) async {
+    final id = (solicitud['id'] as num).toInt();
+    try {
+      if (aprobar) {
+        await CxcService.aprobarSolicitud(id);
+      } else {
+        final motivo = await _pedirMotivoDenegacion();
+        if (motivo == null) return;
+        await CxcService.denegarSolicitud(id, motivo: motivo);
+      }
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo resolver la solicitud: $e')),
+      );
+    }
+  }
+
+  Future<String?> _pedirMotivoDenegacion() async {
+    final controller = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Denegar solicitud'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'Motivo',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Denegar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return null;
+    return controller.text.trim();
   }
 
   Widget _buildSearchBar() {

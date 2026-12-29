@@ -126,6 +126,7 @@ class _CierreScreenState extends State<CierreScreen> {
   double _ventasTotales = 0.0;
   double _totalEfectivo = 0.0;
   double _totalTransferencias = 0.0;
+  double _totalCxc = 0.0;
   // FASE 3 presentaciones: `num`, no `int`. La RPC v2 devuelve
   // `productos_vendidos` como numeric porque la original lo casteaba a integer
   // y REDONDEABA (tres lineas de 0,5 kg daban 2). Si el Dart lo volviera a
@@ -589,6 +590,7 @@ class _CierreScreenState extends State<CierreScreen> {
     double ventas,
     double efectivoBase,
     double transferenciaBase,
+    double cxcBase,
     Map<String, double> efectivoPorDivisa,
     Map<String, double> transferenciaPorDivisa,
     num productos,
@@ -600,6 +602,7 @@ class _CierreScreenState extends State<CierreScreen> {
     double ventas = 0.0;
     double efectivoBase = 0.0;
     double transferenciaBase = 0.0;
+    double cxcBase = 0.0;
     final efectivoPorDivisa = <String, double>{};
     final transferenciaPorDivisa = <String, double>{};
     final ventasPorDivisa = <String, double>{};
@@ -639,7 +642,10 @@ class _CierreScreenState extends State<CierreScreen> {
         for (final raw in pagos) {
           final pago = PriceUtils.asPaymentMap(raw);
           if (pago == null) continue;
-          if (PriceUtils.paymentIsPending(pago)) continue;
+          if (PriceUtils.paymentIsPending(pago)) {
+            cxcBase += PriceUtils.paymentCupEquivalent(pago);
+            continue;
+          }
 
           final moneda = PriceUtils.paymentCurrency(pago);
           final montoNativo = PriceUtils.paymentAmount(pago);
@@ -680,27 +686,37 @@ class _CierreScreenState extends State<CierreScreen> {
           efectivoOrdenCup + transferenciaOrdenCup == 0 &&
           order.total > 0) {
         final method = (order.paymentMethod ?? '').toLowerCase();
-        // Sin desglose no hay divisa que atribuir: la venta se registró en la
-        // moneda base, igual que antes de esto.
-        final esEfectivo =
-            method.contains('efectivo') || method.contains('cash');
-        if (esEfectivo) {
-          efectivoBase += order.total;
+        final esCxc = order.items.any(
+              (item) => item.paymentMethod?.esPagoPendiente ?? false,
+            ) ||
+            method.contains('pendiente') ||
+            method.contains('cuenta por cobrar');
+        if (esCxc) {
+          cxcBase += order.total;
         } else {
-          transferenciaBase += order.total;
+          // Sin desglose no hay divisa que atribuir: la venta se registró en la
+          // moneda base, igual que antes de esto.
+          final esEfectivo =
+              method.contains('efectivo') || method.contains('cash');
+          if (esEfectivo) {
+            efectivoBase += order.total;
+          } else {
+            transferenciaBase += order.total;
+          }
+          final porDivisa =
+              esEfectivo ? efectivoPorDivisa : transferenciaPorDivisa;
+          porDivisa.update(
+            PriceUtils.baseCurrency,
+            (total) => total + order.total,
+            ifAbsent: () => order.total,
+          );
+          ventasPorDivisa.update(
+            PriceUtils.baseCurrency,
+            (total) => total + order.total,
+            ifAbsent: () => order.total,
+          );
+          divisasOrden.add(PriceUtils.baseCurrency);
         }
-        final porDivisa = esEfectivo ? efectivoPorDivisa : transferenciaPorDivisa;
-        porDivisa.update(
-          PriceUtils.baseCurrency,
-          (total) => total + order.total,
-          ifAbsent: () => order.total,
-        );
-        ventasPorDivisa.update(
-          PriceUtils.baseCurrency,
-          (total) => total + order.total,
-          ifAbsent: () => order.total,
-        );
-        divisasOrden.add(PriceUtils.baseCurrency);
       }
 
       for (final moneda in divisasOrden) {
@@ -712,6 +728,7 @@ class _CierreScreenState extends State<CierreScreen> {
       ventas: ventas,
       efectivoBase: efectivoBase,
       transferenciaBase: transferenciaBase,
+      cxcBase: cxcBase,
       efectivoPorDivisa: efectivoPorDivisa,
       transferenciaPorDivisa: transferenciaPorDivisa,
       productos: productos,
@@ -1905,6 +1922,7 @@ class _CierreScreenState extends State<CierreScreen> {
         _ventasTotales = totals.ventas;
         _totalEfectivo = totals.efectivoBase;
         _totalTransferencias = totals.transferenciaBase;
+        _totalCxc = totals.cxcBase;
         // El detalle nativo por divisa es lo que cuadra la caja; el esperado se
         // deriva de él (inicial + cobrado), no se guarda por separado. Las
         // divisas que solo conoce el servidor las completa `desglose_monedas`.
@@ -2071,6 +2089,10 @@ class _CierreScreenState extends State<CierreScreen> {
                           'Ventas totales $divisa:',
                           _montoDivisa(_ventasPorDivisa[divisa] ?? 0, divisa),
                         ),
+                      _buildInfoRow(
+                        'Cuentas por cobrar:',
+                        _montoDivisa(_totalCxc, PriceUtils.baseCurrency),
+                      ),
                       _buildInfoRow(
                         'Productos vendidos:',
                         _textoProductosVendidos(),
@@ -3608,6 +3630,7 @@ class _CierreScreenState extends State<CierreScreen> {
       'ventas_totales': _ventasTotales,
       'total_efectivo': _totalEfectivo,
       'total_transferencias': _totalTransferencias,
+      'total_cxc': _totalCxc,
       'transferencia_por_moneda': _transferenciaPorDivisa,
       'productos_vendidos': _productosVendidos,
       'operaciones_totales': _operacionesTotales,
@@ -3739,6 +3762,7 @@ class _CierreScreenState extends State<CierreScreen> {
         'ventas_totales': _ventasTotales,
         'total_efectivo': _totalEfectivo,
         'total_transferencias': _totalTransferencias,
+        'total_cxc': _totalCxc,
         'transferencia_por_moneda': _transferenciaPorDivisa,
         'productos_vendidos': _productosVendidos,
         'operaciones_totales': _operacionesTotales,

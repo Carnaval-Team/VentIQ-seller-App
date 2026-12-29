@@ -7,6 +7,7 @@ import '../../config/app_colors.dart';
 import '../../models/caja_turno.dart';
 import '../../services/caja_turno_pdf_service.dart';
 import '../../services/caja_turno_service.dart';
+import '../../services/cxc_service.dart';
 import '../../services/store_selector_service.dart';
 import '../../services/tpv_service.dart';
 import '../../services/vendedor_service.dart';
@@ -1813,6 +1814,22 @@ class _CajaTurnosTabViewState extends State<CajaTurnosTabView> {
                     _buildDetalleFila(
                       'Unidades vendidas',
                       _unitFormatter.format(turno.productosVendidos),
+                    ),
+                    FutureBuilder<double>(
+                      future: CxcService.montoCxcTurno(
+                        idTpv: turno.idTpv,
+                        desde: turno.fechaApertura,
+                        hasta: turno.fechaCierre,
+                      ),
+                      builder: (context, snapshot) {
+                        final monto = snapshot.data;
+                        return _buildDetalleFila(
+                          'Cuentas por cobrar',
+                          monto == null
+                              ? '—'
+                              : '\$${monto.toStringAsFixed(2)}',
+                        );
+                      },
                     ),
                     _buildDetalleFila(
                       'Cobros digitales',
