@@ -1,9 +1,90 @@
 {
-  "current_version": "3.0.4",
-  "build": 303,
+  "current_version": "3.0.7",
+  "build": 306,
 
   "app_name": "ventiq_admin",
   "changelogs": [
+    {
+      "version": "3.0.7",
+      "date": "2026-12-29",
+      "title": "Costos adicionales de la factura y capital invertido",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "El costo añadido después del pago entra en la factura",
+          "description": "En el detalle de una compra pagada, «Agregar costo adicional» suma el importe a la factura y al total financiado. En modo inversores se registra quién lo pagó igual que el aporte de la factura: un inversor y un monto por cada aporte. En modo fondo se elige la fuente que lo cubre."
+        },
+        {
+          "type": "feature",
+          "title": "El Fondo muestra el capital que sigue invertido",
+          "description": "La pestaña Inversiones y la tarjeta del Resumen separan, por moneda, lo que sigue en compras sin recibir y lo que queda en inventario a costo real. El detalle lista cada compra y cada producto por inversor."
+        },
+        {
+          "type": "improvement",
+          "title": "El tablero llama Movimientos al conteo del período",
+          "description": "La tarjeta que antes decía Órdenes ahora dice Movimientos, porque cuenta las operaciones del período."
+        }
+      ]
+    },
+    {
+      "version": "3.0.6",
+      "date": "2026-12-26",
+      "title": "Correcciones menores",
+      "changes": [
+        {
+          "type": "fix",
+          "title": "Correcciones menores",
+          "description": "Correcciones menores y ajustes generales sobre las funcionalidades existentes."
+        }
+      ]
+    },
+    {
+      "version": "3.0.5",
+      "date": "2026-12-26",
+      "title": "Listas de precios, fondo de inversión y rotación real",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Listas de precios por TPV",
+          "description": "En Productos aparece la pestaña Listas de precios. Se crea una lista, se cargan los precios en USD con su CUP de referencia y se asigna a uno o varios TPV. El detalle del producto muestra en qué listas está. Un TPV sin lista sigue vendiendo al precio general."
+        },
+        {
+          "type": "feature",
+          "title": "El fondo de inversión liquida con destino del capital",
+          "description": "El Fondo tiene una pestaña Resumen y una pantalla de liquidación. Al liquidar se elige, por inversor, si el capital y la ganancia se entregan o quedan en su cuenta. La ficha del inversor muestra la cuenta corriente y permite generar el pago de lo pendiente."
+        },
+        {
+          "type": "improvement",
+          "title": "La liquidación de un isotanque devuelve el capital",
+          "description": "Al liquidar un tanque se ve el capital que corresponde devolver y se elige el destino de cada fuente. Las cifras salen de la vista previa del servidor."
+        },
+        {
+          "type": "improvement",
+          "title": "La rotación usa las ventas reales",
+          "description": "Rotación de productos cuenta las unidades vendidas en ventas completadas divididas entre el stock actual, en 30, 90 o 180 días, y se puede exportar. Antes la cifra era una estimación."
+        },
+        {
+          "type": "fix",
+          "title": "El análisis de portafolio solo cuenta ventas completadas",
+          "description": "La matriz BCG usa ventas cobradas y completadas de los últimos 30 días. Si hay menos de 4 productos con esas ventas, la pantalla dice que no hay datos suficientes para clasificar."
+        },
+        {
+          "type": "fix",
+          "title": "El dueño ve los movimientos de inventario",
+          "description": "Un dueño que no figura también como gerente ya ve las operaciones de Inventario → Movimientos, incluidas las aperturas y cierres de caja y su detalle."
+        },
+        {
+          "type": "improvement",
+          "title": "La recepción explica de dónde sale el costo",
+          "description": "El detalle de una recepción muestra la compra de origen y los costos que se sumaron al precio de factura, con el importe de la línea y el unitario."
+        },
+        {
+          "type": "fix",
+          "title": "El costo en USD del resumen de inventario usa la tasa de la tienda",
+          "description": "El resumen de inventario convierte el costo en USD con la tasa activa de la tienda. Antes, si faltaba la tasa global, el costo en dólares se leía como pesos y el margen salía casi en 100 %."
+        }
+      ]
+    },
     {
       "version": "3.0.4",
       "date": "2026-12-09",

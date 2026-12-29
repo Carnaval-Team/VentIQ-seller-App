@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/fdi_inversiones.dart';
 import '../models/fondo_inversion.dart';
 
 /// Servicio del módulo Fondo de Inversión.
@@ -536,6 +537,15 @@ class FondoInversionService {
   // ==========================================================================
   // Saldos y movimientos
   // ==========================================================================
+
+  /// Capital invertido: compras por recoger e inventario a costo real.
+  Future<FdiInversionesResumen> inversionesResumen(int idTienda) async {
+    final resp = await _supabase.rpc(
+      'fn_fdi_inversiones_resumen',
+      params: {'p_id_tienda': idTienda},
+    );
+    return FdiInversionesResumen.fromJson(_asMap(resp));
+  }
 
   Future<FdiSaldosResult> saldos(int idTienda) async {
     final resp = await _supabase.rpc(

@@ -20,6 +20,7 @@ BEGIN
     -- Preview: quitar capital_merma / ganancia_neta del jsonb
     v := pg_get_functiondef(
         'public.fn_fdi_liquidacion_combustible_preview(bigint,bigint,text,date,date,text)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
 
     IF position('capital_merma_a_devolver' IN v) > 0
        OR position('fn_fdi_capital_merma_a_devolver' IN v) > 0 THEN
@@ -47,6 +48,7 @@ BEGIN
     -- Crear: no registrar devolución de merma ni bajar ganancia por merma
     v := pg_get_functiondef(
         'public.fn_fdi_crear_liquidacion_combustible(bigint,bigint,text,date,date,text,bigint,jsonb,text,uuid,boolean)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
 
     IF position('fn_fdi_registrar_devolucion_merma' IN v) > 0 THEN
         v_nueva := replace(v,

@@ -382,6 +382,7 @@ DECLARE
     v_nueva text;
 BEGIN
     v := pg_get_functiondef('public.fn_fdi_compra_reservar(bigint,jsonb,uuid)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('wallet_proveedor' IN v) = 0 THEN
         v_nueva := replace(
             v,
@@ -397,6 +398,7 @@ BEGIN
     END IF;
 
     v := pg_get_functiondef('public.fn_fdi_compra_pagar(bigint,numeric)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('wallet_proveedor' IN v) = 0 THEN
         v_nueva := replace(
             v,

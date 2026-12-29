@@ -283,6 +283,7 @@ class CompraAjuste {
   final bool afectaInventario;
   final String origenPago;
   final String estado;
+  final int? idInversor;
 
   const CompraAjuste({
     this.id,
@@ -294,6 +295,7 @@ class CompraAjuste {
     this.afectaInventario = true,
     this.origenPago = 'fondo',
     this.estado = 'declarado',
+    this.idInversor,
   });
 
   String get baseLegible => CompraBaseAjuste.etiquetaDe(base);
@@ -310,6 +312,7 @@ class CompraAjuste {
     afectaInventario: j['afecta_inventario'] != false,
     origenPago: j['origen_pago']?.toString() ?? 'fondo',
     estado: j['estado']?.toString() ?? 'declarado',
+    idInversor: (j['id_inversor'] as num?)?.toInt(),
   );
 
   Map<String, dynamic> toJson() => {

@@ -8,12 +8,13 @@ import '../services/user_preferences_service.dart';
 import '../widgets/admin_drawer.dart';
 import '../widgets/fdi_inversores_section.dart';
 import '../widgets/fdi_liquidacion_detalle_dialog.dart';
+import 'fondo_inversion/fondo_inversiones_tab.dart';
 import 'fondo_inversion/fondo_resumen_tab.dart';
 import '../widgets/admin_navigation_chrome.dart';
 
 /// Vista principal del Fondo de Inversión (solo gerente).
-/// Tabs: Resumen · Saldos · Movimientos · Liquidaciones · Transferencias ·
-/// Inversores · Configuración.
+/// Tabs: Resumen · Inversiones · Saldos · Movimientos · Liquidaciones ·
+/// Transferencias · Ganancia · Configuración.
 class FondoInversionScreen extends StatefulWidget {
   const FondoInversionScreen({super.key});
 
@@ -48,7 +49,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 7, vsync: this);
+    _tabs = TabController(length: 8, vsync: this);
     _tabs.addListener(() {
       // Reconstruye el FAB al cambiar de tab (Transferir).
       if (mounted) setState(() {});
@@ -151,6 +152,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
           indicatorColor: Colors.white,
           tabs: const [
             Tab(text: 'Resumen'),
+            Tab(text: 'Inversiones'),
             Tab(text: 'Saldos'),
             Tab(text: 'Movimientos'),
             Tab(text: 'Liquidaciones'),
@@ -184,14 +186,18 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
                           idTienda: _idTienda,
                           onIrASaldos: () {
                             _load();
+                            _tabs.animateTo(2);
+                          },
+                          onIrAInversiones: () {
                             _tabs.animateTo(1);
                           },
                           onIrAInversores: () {
                             _load();
-                            _tabs.animateTo(5);
+                            _tabs.animateTo(6);
                           },
                           onDatosCambiaron: _load,
                         ),
+                        FondoInversionesTab(idTienda: _idTienda),
                         _tabSaldos(),
                         _tabMovimientos(),
                         _tabLiquidaciones(),
@@ -207,8 +213,9 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
 
   Widget? _fab() {
     final i = _tabs.index;
-    // 0 Resumen · 1 Saldos · 2 Movimientos · 3 Liquidaciones · 4 Transferencias
-    if (i == 4) {
+    // 0 Resumen · 1 Inversiones · 2 Saldos · 3 Movimientos · 4 Liquidaciones
+    // 5 Transferencias
+    if (i == 5) {
       return FloatingActionButton.extended(
         onPressed: _nuevaTransferencia,
         icon: const Icon(Icons.swap_horiz),
@@ -573,7 +580,7 @@ class _FondoInversionScreenState extends State<FondoInversionScreen>
           children: [
             Expanded(child: _fdiSeccion('Pagos a inversores')),
             TextButton(
-              onPressed: () => _tabs.animateTo(5),
+              onPressed: () => _tabs.animateTo(6),
               child: const Text('Ver pagos'),
             ),
           ],

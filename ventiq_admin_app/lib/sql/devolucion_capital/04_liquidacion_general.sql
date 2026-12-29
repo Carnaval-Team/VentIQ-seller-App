@@ -870,6 +870,7 @@ DECLARE
     v_nueva text;
 BEGIN
     v := pg_get_functiondef('public.fn_fdi_crear_liquidacion(bigint,date,date,text,bigint,jsonb,numeric,boolean,text,uuid,boolean)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('fn_fdi_registrar_devolucion_general' IN v) = 0 THEN
         v_nueva := regexp_replace(
             v,
@@ -973,6 +974,7 @@ BEGIN
 
     -- Si el capital se calculaba después de marcar las órdenes, ya no las veía.
     v := pg_get_functiondef('public.fn_fdi_crear_liquidacion(bigint,date,date,text,bigint,jsonb,numeric,boolean,text,uuid,boolean)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('fn_fdi_registrar_devolucion_general' IN v)
        > position('INSERT INTO public.fdi_dat_liquidacion_orden' IN v) THEN
         v_nueva := replace(
@@ -996,6 +998,7 @@ BEGIN
     END IF;
 
     v := pg_get_functiondef('public.fn_fdi_liquidacion_general_preview(bigint,date,date,text)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('INSERT INTO' IN v) > 0
        OR position('UPDATE public.' IN v) > 0
        OR position('DELETE FROM' IN v) > 0 THEN

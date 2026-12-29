@@ -7,6 +7,7 @@ import '../../models/compra.dart';
 import '../../utils/costo_recepcion.dart';
 import '../../services/compra_service.dart';
 import '../../services/financial_service.dart';
+import '../../services/fondo_inversion_service.dart';
 import '../../widgets/admin_drawer.dart';
 import '../../widgets/compra_aportes_panel.dart';
 import '../../widgets/linea_recuperacion_inversion.dart';
@@ -1243,11 +1244,11 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
   }
 
   // ==========================================================================
-  // Ajustes posteriores al pago (fase 6d)
+  // Costos adicionales de la factura después del pago
   // ==========================================================================
 
-  /// Agrega un costo que llega después de pagar. Nace `por_financiar` y no
-  /// mueve `total_financiado`; se cubre con el botón «Financiar ahora».
+  /// Agrega un costo adicional de la factura. Entra en el total financiado y
+  /// se cubre en el mismo acto: aportes de inversores o una fuente del fondo.
   Future<void> _agregarAjuste() async {
     final detalle = _detalle;
     if (detalle == null) return;
@@ -1268,26 +1269,99 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
       _snack('No se pudieron cargar los tipos de costo: $e', error: true);
       return;
     }
+    final modoInversores = detalle.compra.modoLiquidacion == 'inversores';
+    List<Map<String, dynamic>> inversores = const [];
+    if (modoInversores) {
+      try {
+        final todos = await FondoInversionService().listInversores(
+          detalle.compra.idTienda,
+        );
+        inversores = todos.where((i) => i['activo'] != false).toList();
+      } catch (e) {
+        _snack('No se pudieron cargar los inversores: $e', error: true);
+        return;
+      }
+      if (inversores.isEmpty) {
+        _snack(
+          'No hay inversores activos para indicar quién pagó este costo.',
+          error: true,
+        );
+        return;
+      }
+    }
     if (!mounted) return;
+    final cantidadTotal = detalle.lineas.fold<double>(
+      0,
+      (suma, linea) => suma + linea.cantidad,
+    );
     final datos = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (_) => _DialogoAjusteCompra(
         tipos: tipos,
         moneda: detalle.compra.monedaTotal,
+        inversores: inversores,
+        modoInversores: modoInversores,
+        totalMercancia: detalle.compra.totalMercancia,
+        cantidadTotal: cantidadTotal,
       ),
     );
     if (datos == null || !mounted) return;
+
+    List<Map<String, dynamic>>? fuentes;
+    if (!modoInversores) {
+      final monto = (datos['monto'] as num).toDouble();
+      final moneda = detalle.compra.monedaTotal;
+      try {
+        final disponibles = (await _service.disponible(detalle.compra.idTienda))
+            .where((f) => f.moneda == moneda && f.disponible >= monto)
+            .toList();
+        if (!mounted) return;
+        if (disponibles.isEmpty) {
+          _snack(
+            'No hay fuente en $moneda con '
+            '${formatearImporteMoneda(monto, moneda)} disponible.',
+            error: true,
+          );
+          return;
+        }
+        final elegida = await showDialog<DisponibleFondo>(
+          context: context,
+          builder: (_) => _DialogoFuenteAjuste(
+            ajuste: CompraAjuste(valor: monto, montoCapitalizado: monto),
+            fuentes: disponibles,
+          ),
+        );
+        if (elegida == null || !mounted) return;
+        fuentes = [
+          {
+            'id_cuenta': elegida.idCuenta,
+            'id_medio_pago': elegida.idMedioPago,
+            'moneda': elegida.moneda,
+            'monto': monto,
+            'tasa': 1,
+          },
+        ];
+      } catch (e) {
+        _snack('No se pudieron cargar las fuentes del fondo: $e', error: true);
+        return;
+      }
+    }
+
     try {
       await _service.agregarAjuste(
         idCompra: widget.idCompra,
         idTipoCosto: datos['id_tipo_costo'] as int,
         base: datos['base'] as String,
         valor: datos['valor'] as double,
+        aportes: modoInversores
+            ? (datos['aportes'] as List).cast<Map<String, dynamic>>()
+            : null,
+        fuentes: fuentes,
       );
-      _snack('Ajuste agregado: queda por financiar.');
+      _snack('Costo adicional agregado a la factura.');
       await _cargar();
     } catch (e) {
-      _snack('No se pudo agregar el ajuste: $e', error: true);
+      _snack('No se pudo agregar el costo: $e', error: true);
     }
   }
 
@@ -1297,12 +1371,47 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
     final detalle = _detalle;
     if (detalle == null || ajuste.id == null) return;
     final moneda = detalle.compra.monedaTotal;
+    if (detalle.compra.modoLiquidacion == 'inversores') {
+      if (ajuste.idInversor == null) {
+        _snack(
+          'Este costo no dice qué inversor lo aportó. No se puede financiar.',
+          error: true,
+        );
+        return;
+      }
+      try {
+        final r = await _service.financiarAjuste(
+          idAjuste: ajuste.id!,
+          fuentes: const [],
+        );
+        _snack(
+          r['duplicada'] == true
+              ? 'El ajuste ya estaba financiado.'
+              : 'Aporte registrado y costo repartido en lo recibido.',
+        );
+        await _cargar();
+      } catch (e) {
+        _snack('No se pudo financiar el ajuste: $e', error: true);
+      }
+      return;
+    }
     try {
       final todos = await _service.disponible(detalle.compra.idTienda);
+      final cuentasInversor = ajuste.idInversor == null
+          ? null
+          : (await FondoInversionService().listCuentas(
+                  detalle.compra.idTienda,
+                  idInversor: ajuste.idInversor,
+                  soloActivas: true,
+                ))
+                .map((c) => c.id)
+                .toSet();
       final fuentes = todos
           .where(
             (f) =>
-                f.moneda == moneda && f.disponible >= ajuste.montoCapitalizado,
+                f.moneda == moneda &&
+                f.disponible >= ajuste.montoCapitalizado &&
+                (cuentasInversor == null || cuentasInversor.contains(f.idCuenta)),
           )
           .toList();
       if (!mounted) return;
@@ -2341,7 +2450,7 @@ class _CompraDetailScreenState extends State<CompraDetailScreen> {
       acciones.add(
         _botonAccion(
           icono: Icons.add_circle_outline,
-          etiqueta: 'Agregar costo posterior',
+          etiqueta: 'Agregar costo adicional',
           onPressed: _agregarAjuste,
           outlined: true,
         ),
@@ -2971,27 +3080,61 @@ class _DialogoMotivoState extends State<_DialogoMotivo> {
   }
 }
 
-/// Agregar un costo posterior al pago. El importe lo calcula el servidor a
-/// partir de la base y el valor; aquí solo se capturan.
+/// Agregar un costo adicional de la factura. El importe lo calcula el
+/// servidor. Quién lo pagó se registra igual que el aporte de la factura:
+/// un inversor y un monto por cada aporte.
 class _DialogoAjusteCompra extends StatefulWidget {
-  const _DialogoAjusteCompra({required this.tipos, required this.moneda});
+  const _DialogoAjusteCompra({
+    required this.tipos,
+    required this.moneda,
+    required this.inversores,
+    required this.modoInversores,
+    required this.totalMercancia,
+    required this.cantidadTotal,
+  });
 
   final List<Map<String, dynamic>> tipos;
   final String moneda;
+  final List<Map<String, dynamic>> inversores;
+  final bool modoInversores;
+  final double totalMercancia;
+  final double cantidadTotal;
 
   @override
   State<_DialogoAjusteCompra> createState() => _DialogoAjusteCompraState();
 }
 
+class _AporteCostoFila {
+  _AporteCostoFila() : monto = TextEditingController();
+
+  int? idInversor;
+  final TextEditingController monto;
+
+  void dispose() => monto.dispose();
+}
+
 class _DialogoAjusteCompraState extends State<_DialogoAjusteCompra> {
   final _formKey = GlobalKey<FormState>();
   final _valor = TextEditingController();
+  final _aportes = <_AporteCostoFila>[];
   int? _tipo;
   String _base = 'global';
+  String? _errorAportes;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.modoInversores) {
+      _aportes.add(_AporteCostoFila());
+    }
+  }
 
   @override
   void dispose() {
     _valor.dispose();
+    for (final fila in _aportes) {
+      fila.dispose();
+    }
     super.dispose();
   }
 
@@ -3001,21 +3144,76 @@ class _DialogoAjusteCompraState extends State<_DialogoAjusteCompra> {
     _ => 'Importe (${widget.moneda})',
   };
 
+  double _redondear2(double valor) =>
+      valor.isFinite ? (valor * 100).round() / 100 : 0;
+
+  double? get _monto {
+    final valor = double.tryParse(_valor.text.replaceAll(',', '.'));
+    if (valor == null || valor <= 0) return null;
+    return switch (_base) {
+      'porcentaje' => _redondear2(widget.totalMercancia * valor / 100),
+      'unidad' => _redondear2(valor * widget.cantidadTotal),
+      _ => _redondear2(valor),
+    };
+  }
+
+  double get _aportado {
+    var suma = 0.0;
+    for (final fila in _aportes) {
+      final parte = double.tryParse(fila.monto.text.replaceAll(',', '.'));
+      if (parte != null && parte > 0) suma += _redondear2(parte);
+    }
+    return _redondear2(suma);
+  }
+
   void _guardar() {
     if (!_formKey.currentState!.validate()) return;
     final valor = double.tryParse(_valor.text.replaceAll(',', '.'));
-    if (valor == null || valor <= 0 || _tipo == null) return;
+    final monto = _monto;
+    if (valor == null || valor <= 0 || _tipo == null || monto == null) return;
+
+    List<Map<String, dynamic>> aportes = const [];
+    if (widget.modoInversores) {
+      if (_aportes.isEmpty) {
+        setState(() => _errorAportes = 'Registre quién pagó este costo');
+        return;
+      }
+      aportes = [];
+      for (final fila in _aportes) {
+        final parte = double.tryParse(fila.monto.text.replaceAll(',', '.'));
+        if (fila.idInversor == null || parte == null || parte <= 0) {
+          setState(
+            () => _errorAportes = 'Cada aporte necesita inversor y monto',
+          );
+          return;
+        }
+        aportes.add({
+          'id_inversor': fila.idInversor,
+          'monto': _redondear2(parte),
+        });
+      }
+      if (_aportado != monto) {
+        setState(
+          () => _errorAportes =
+              'Los aportes deben cubrir ${monto.toStringAsFixed(2)} ${widget.moneda}',
+        );
+        return;
+      }
+    }
+
     Navigator.pop(context, {
       'id_tipo_costo': _tipo,
       'base': _base,
       'valor': valor,
+      'monto': monto,
+      'aportes': aportes,
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Agregar costo posterior'),
+      title: const Text('Agregar costo adicional'),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -3025,11 +3223,14 @@ class _DialogoAjusteCompraState extends State<_DialogoAjusteCompra> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Queda «por financiar»: no cambia el total financiado y se '
-                  'cubre con una fuente del fondo cuando la compra esté '
-                  'completada.',
-                  style: TextStyle(fontSize: 12, height: 1.35),
+                Text(
+                  widget.modoInversores
+                      ? 'Entra en la factura y sube el total financiado. '
+                          'Registre quién pagó este costo, igual que el '
+                          'aporte de la factura: un inversor y un monto.'
+                      : 'Entra en la factura y sube el total financiado. '
+                          'Después se elige la fuente del fondo que lo paga.',
+                  style: const TextStyle(fontSize: 12, height: 1.35),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
@@ -3089,7 +3290,108 @@ class _DialogoAjusteCompraState extends State<_DialogoAjusteCompra> {
                     final t = double.tryParse((v ?? '').replaceAll(',', '.'));
                     return t == null || t <= 0 ? 'Mayor que 0' : null;
                   },
+                  onChanged: (_) => setState(() => _errorAportes = null),
                 ),
+                if (widget.modoInversores) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _monto == null
+                        ? 'Aportes de este costo'
+                        : 'Aportes de este costo · faltan '
+                            '${(_monto! - _aportado).clamp(0, _monto!).toStringAsFixed(2)} '
+                            '${widget.moneda}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (var i = 0; i < _aportes.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<int>(
+                            key: ValueKey('inv_costo_$i-${_aportes[i].idInversor}'),
+                            initialValue: _aportes[i].idInversor,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Inversor *',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            hint: const Text('Elige el inversor'),
+                            items: [
+                              for (final inv in widget.inversores)
+                                DropdownMenuItem<int>(
+                                  value: (inv['id'] as num).toInt(),
+                                  child: Text(
+                                    inv['nombre']?.toString() ?? '—',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (v) => setState(() {
+                              _aportes[i].idInversor = v;
+                              _errorAportes = null;
+                            }),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextFormField(
+                            controller: _aportes[i].monto,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: 'Monto *',
+                              suffixText: widget.moneda,
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            onChanged: (_) =>
+                                setState(() => _errorAportes = null),
+                          ),
+                        ),
+                        if (_aportes.length > 1)
+                          IconButton(
+                            tooltip: 'Quitar aporte',
+                            onPressed: () => setState(() {
+                              _aportes.removeAt(i).dispose();
+                              _errorAportes = null;
+                            }),
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => setState(() {
+                        _aportes.add(_AporteCostoFila());
+                        _errorAportes = null;
+                      }),
+                      icon: const Icon(Icons.add_circle_outline, size: 18),
+                      label: const Text('Registrar aporte'),
+                    ),
+                  ),
+                  if (_errorAportes != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _errorAportes!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ],
+                ],
               ],
             ),
           ),

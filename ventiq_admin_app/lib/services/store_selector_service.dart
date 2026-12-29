@@ -24,12 +24,18 @@ class Store {
 
   factory Store.fromJson(Map<String, dynamic> json) {
     return Store(
-      id: json['id_tienda'] as int,
+      id: _idDe(json['id_tienda']),
       denominacion: json['denominacion'] as String,
       direccion: json['direccion'] as String?,
       ubicacion: json['ubicacion'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
+  }
+
+  static int _idDe(Object? valor) {
+    if (valor is int) return valor;
+    if (valor is num) return valor.toInt();
+    return int.parse(valor.toString());
   }
 
   Map<String, dynamic> toJson() {
@@ -126,20 +132,26 @@ class StoreSelectorService extends ChangeNotifier {
 
       print('🏪 Respuesta tiendas: $response');
 
+      final cargadas = <Store>[];
       if (response != null && response is List && response.isNotEmpty) {
-        _userStores =
-            response
-                .map(
-                  (storeData) =>
-                      Store.fromJson(storeData as Map<String, dynamic>),
-                )
-                .toList();
+        cargadas.addAll(
+          response.map(
+            (storeData) => Store.fromJson(storeData as Map<String, dynamic>),
+          ),
+        );
+      }
 
+      // La RPC solo devuelve gerencias y auditorías. El dueño de una tienda
+      // donde no figura como gerente (caso Los Chanas) no aparece, y al
+      // recargar el selector sustituía esa tienda por la primera de la lista.
+      await _agregarTiendasDueno(user.id, cargadas);
+
+      if (cargadas.isNotEmpty) {
+        _userStores = cargadas;
         print('🏪 Tiendas cargadas: ${_userStores.length}');
       } else {
-        // RPC returned empty — user may be another admin role (supervisor, auditor, almacenero, HR).
-        // Query role tables directly.
-        print('⚠️ No se encontraron tiendas vía RPC, verificando otros roles admin...');
+        // Ni gerencia ni dueño: supervisor, almacenero o RRHH.
+        print('⚠️ No se encontraron tiendas de gerente o dueño, verificando otros roles admin...');
         await _loadAdminRoleStores(user.id);
       }
     } catch (e) {
@@ -150,9 +162,50 @@ class StoreSelectorService extends ChangeNotifier {
     }
   }
 
+  /// Añade las tiendas donde el usuario es dueño y todavía no están en [destino].
+  Future<void> _agregarTiendasDueno(String userUuid, List<Store> destino) async {
+    try {
+      final duenoData = await _supabase
+          .from('app_dat_dueno')
+          .select(
+            'id_tienda, app_dat_tienda(id, denominacion, direccion, created_at)',
+          )
+          .eq('uuid', userUuid);
+
+      final vistos = destino.map((store) => store.id).toSet();
+      for (final record in duenoData) {
+        final idTienda = Store._idDe(record['id_tienda']);
+        if (!vistos.add(idTienda)) continue;
+        final tienda = record['app_dat_tienda'];
+        if (tienda is Map) {
+          destino.add(_storeFromTiendaMap(Map<String, dynamic>.from(tienda)));
+          continue;
+        }
+        final fila = await _supabase
+            .from('app_dat_tienda')
+            .select('id, denominacion, direccion, created_at')
+            .eq('id', idTienda)
+            .maybeSingle();
+        if (fila != null) destino.add(_storeFromTiendaMap(fila));
+      }
+      print('🏪 Tiendas de dueño incorporadas: ${destino.length}');
+    } catch (e) {
+      print('❌ Error cargando tiendas de dueño: $e');
+    }
+  }
+
   /// Cargar tiendas asignadas a roles administrativos distintos de gerente
   Future<void> _loadAdminRoleStores(String userUuid) async {
     try {
+      // Dueño sin fila de gerente: la RPC vacía no debe dejarlo sin tiendas.
+      final deDueno = <Store>[];
+      await _agregarTiendasDueno(userUuid, deDueno);
+      if (deDueno.isNotEmpty) {
+        _userStores = deDueno;
+        print('🏪 Tiendas Dueño cargadas: ${_userStores.length}');
+        return;
+      }
+
       // Supervisor
       final supervisorData = await _supabase
           .from('app_dat_supervisor')
@@ -216,7 +269,7 @@ class StoreSelectorService extends ChangeNotifier {
   /// Helper para construir un Store desde un mapa de app_dat_tienda
   Store _storeFromTiendaMap(Map<String, dynamic> tienda) {
     return Store(
-      id: tienda['id'] as int,
+      id: Store._idDe(tienda['id']),
       denominacion: tienda['denominacion'] as String,
       direccion: tienda['direccion'] as String?,
       ubicacion: null,
@@ -245,9 +298,9 @@ class StoreSelectorService extends ChangeNotifier {
       }
 
       if (selectedStoreId != null) {
-        _selectedStore = _userStores.firstWhere(
-          (store) => store.id == selectedStoreId,
-          orElse: () => _userStores.first,
+        _selectedStore = tiendaSeleccionada(
+          tiendas: _userStores,
+          idGuardado: selectedStoreId,
         );
       } else {
         // Seleccionar la tienda principal por defecto
@@ -259,14 +312,11 @@ class StoreSelectorService extends ChangeNotifier {
         selectedStoreId = _selectedStore!.id;
       }
 
+      // La preferencia manda. Si el id guardado no está en la lista, se
+      // conserva: no se reescribe con otra tienda.
       final resolvedStoreId = _selectedStore?.id;
-      if (resolvedStoreId != null) {
-        if (storedStoreId != resolvedStoreId) {
-          await prefs.setInt(_selectedStoreKey, resolvedStoreId);
-        }
-        if (selectedStoreId != resolvedStoreId) {
-          await _userPreferencesService.updateSelectedStore(resolvedStoreId);
-        }
+      if (resolvedStoreId != null && storedStoreId != resolvedStoreId) {
+        await prefs.setInt(_selectedStoreKey, resolvedStoreId);
       }
 
       print(
@@ -397,7 +447,7 @@ class StoreSelectorService extends ChangeNotifier {
             .map((r) {
               final tienda = r['app_dat_tienda'] as Map<String, dynamic>;
               return Store(
-                id: tienda['id'] as int,
+                id: Store._idDe(tienda['id']),
                 denominacion: tienda['denominacion'] as String,
                 direccion: tienda['direccion'] as String?,
                 ubicacion: null,
@@ -428,4 +478,26 @@ class StoreSelectorService extends ChangeNotifier {
     notifyListeners();
     print('🧹 StoreSelectorService limpiado (logout)');
   }
+}
+
+/// Tienda que debe quedar activa.
+///
+/// Si [idGuardado] está en [tiendas], esa. Si no está, se conserva el id
+/// guardado en vez de caer en la primera tienda de la lista.
+Store? tiendaSeleccionada({
+  required List<Store> tiendas,
+  required int? idGuardado,
+}) {
+  if (idGuardado != null) {
+    for (final tienda in tiendas) {
+      if (tienda.id == idGuardado) return tienda;
+    }
+    return Store(
+      id: idGuardado,
+      denominacion: 'Tienda $idGuardado',
+      createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+  if (tiendas.isEmpty) return null;
+  return tiendas.first;
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../config/app_colors.dart';
+import '../../models/fdi_inversiones.dart';
 import '../../models/fondo_inversion.dart';
 import '../../models/pendientes.dart';
 import '../../services/fondo_inversion_service.dart';
@@ -28,6 +29,7 @@ class FondoResumenTab extends StatefulWidget {
     this.onIrA,
     this.onIrASaldos,
     this.onIrAInversores,
+    this.onIrAInversiones,
     this.onDatosCambiaron,
   });
 
@@ -44,6 +46,9 @@ class FondoResumenTab extends StatefulWidget {
   /// Cambia a la pestaña Inversores (cabecera de «Saldo por inversor y medio»).
   final VoidCallback? onIrAInversores;
 
+  /// Abre la pestaña Inversiones con el detalle de compras e inventario.
+  final VoidCallback? onIrAInversiones;
+
   /// Tras liquidar (u otra escritura), el padre debe recargar Saldos/Movimientos.
   final VoidCallback? onDatosCambiaron;
 
@@ -56,9 +61,9 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
   final _pendientes = PendientesService();
   final _fondo = FondoInversionService();
 
-  /// Secciones que participan de la entrada escalonada: cinco KPI y cuatro
-  /// bloques (los tres gráficos y los pendientes).
-  static const int _seccionesReveladas = 9;
+  /// Secciones que participan de la entrada escalonada: cinco KPI, Inversiones
+  /// y cuatro bloques (los tres gráficos y los pendientes).
+  static const int _seccionesReveladas = 10;
 
   bool _cargando = true;
 
@@ -73,6 +78,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
   PendientesPanel? _panel;
   FacturasVista? _facturas;
   List<FdiLiquidacion> _liquidaciones = const [];
+  FdiInversionesResumen? _inversiones;
   final Map<String, String> _errores = {};
   DateTime? _actualizado;
 
@@ -169,6 +175,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
         () => _fondo.listLiquidaciones(id, desde: desde, hasta: hasta),
         errores,
       ),
+      _guardar('inversiones', () => _fondo.inversionesResumen(id), errores),
     ]);
 
     if (!mounted) return;
@@ -179,6 +186,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       _panel = r[2] as PendientesPanel?;
       _facturas = r[3] as FacturasVista?;
       _liquidaciones = (r[4] as List<FdiLiquidacion>?) ?? const [];
+      _inversiones = r[5] as FdiInversionesResumen?;
       _errores
         ..clear()
         ..addAll(errores);
@@ -233,6 +241,8 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
                       SizedBox(height: compact ? 12 : 16),
                       // Primero las cifras; debajo, los atajos a operaciones.
                       _kpis(compact),
+                      SizedBox(height: compact ? 12 : 16),
+                      _cardInversiones(compact),
                       SizedBox(height: compact ? 14 : 18),
                       _accionesRapidas(compact),
                       SizedBox(height: compact ? 14 : 18),
@@ -572,6 +582,77 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
     );
   }
 
+  Widget _cardInversiones(bool compact) {
+    final datos = _inversiones;
+    final error = _errores['inversiones'];
+    final totales = datos?.totales ?? const <FdiInversionTotal>[];
+    final vacio = datos != null && (totales.isEmpty || datos.vacio);
+    final valor = datos == null || vacio
+        ? kSinDato
+        : totales.length == 1
+        ? cifraMoneda(totales.first.total)
+        : totales.map((t) => '${cifraMoneda(t.total)} ${t.moneda}').join('\n');
+    final moneda = !vacio && totales.length == 1 ? totales.first.moneda : null;
+    final desglose = vacio
+        ? (error == null ? 'Sin capital invertido' : null)
+        : totales.length == 1
+        ? 'Compras ${cifraMoneda(totales.first.compras)} · '
+              'Inventario ${cifraMoneda(totales.first.inventario)} ${totales.first.moneda}'
+        : 'Compras e inventario, por moneda';
+    final filas = datos?.inversores ?? const <FdiInversionInversor>[];
+
+    return Reveal(
+      index: 5,
+      child: ResumenKpiCard(
+        label: 'Inversiones',
+        value: valor,
+        valor: !vacio && totales.length == 1 ? totales.first.total : null,
+        formato: !vacio && totales.length == 1 ? cifraMoneda : null,
+        valorMoneda: moneda,
+        subtitle: desglose,
+        icon: Icons.account_balance_outlined,
+        accent: AppColors.primary,
+        compact: compact,
+        cargando: _cargando && datos == null,
+        error: error,
+        onReintentar: _cargar,
+        onTap: widget.onIrAInversiones,
+        footer: filas.isEmpty
+            ? null
+            : Column(
+                children: [
+                  for (final f in filas)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              f.nombre,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${cifraMoneda(f.total)} ${f.moneda}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+
   // ── Gráficos ────────────────────────────────────────────────────────────
 
   /// Moneda con más compras del período: las barras nunca mezclan monedas.
@@ -622,9 +703,10 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           ? 'Por estado de compra'
           : 'Por estado de compra · $monedaEstados',
       compact: compact,
-      // 5..8: después de los cinco KPI. El tope de `MotionTokens.staggerCap`
-      // hace que las tres últimas secciones entren casi a la vez.
-      revealIndex: 5,
+      // 6..9: después de los cinco KPI y de Inversiones. El tope de
+      // `MotionTokens.staggerCap` hace que las tres últimas secciones entren
+      // casi a la vez.
+      revealIndex: 6,
       child: _errores['compras'] != null
           ? ResumenEstado(
               texto: _errores['compras']!,
@@ -647,7 +729,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           : 'Toca el título para ver inversores y cuentas'
                 '${monedaSaldo == null ? '' : ' · gráfico en $monedaSaldo'}',
       compact: compact,
-      revealIndex: 6,
+      revealIndex: 7,
       onTapCabecera: widget.onIrAInversores,
       child: _errores['caja'] != null
           ? ResumenEstado(texto: _errores['caja']!, onReintentar: _cargar)
@@ -696,7 +778,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
           : 'Entradas ${cifraMoneda(totalFlujo.entradas)} · '
                 'salidas ${cifraMoneda(totalFlujo.salidas)} · $monedaFlujo',
       compact: compact,
-      revealIndex: 7,
+      revealIndex: 8,
       child: _errores['movimientos'] != null
           ? ResumenEstado(
               texto: _errores['movimientos']!,
@@ -761,7 +843,7 @@ class _FondoResumenTabState extends State<FondoResumenTab> {
       titulo: 'Pendientes más antiguos',
       subtitulo: 'Lo pedido que lleva más días sin movimiento',
       compact: compact,
-      revealIndex: 8,
+      revealIndex: 9,
       accion: _panel == null || filas.isEmpty
           ? null
           : TextButton(

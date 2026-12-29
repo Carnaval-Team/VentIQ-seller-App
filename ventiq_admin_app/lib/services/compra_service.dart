@@ -449,9 +449,9 @@ class CompraService {
     return _asMap(resp);
   }
 
-  /// Agrega un costo que llega **después de pagar** la compra
-  /// (`fn_fdi_compra_ajuste_agregar`). Nace en `por_financiar`: no mueve
-  /// `total_financiado`; se cubre con [financiarAjuste].
+  /// Agrega un costo adicional de la factura a una compra ya pagada
+  /// (`fn_fdi_compra_ajuste_agregar`). Entra en `total_financiado` y se cubre
+  /// en el mismo acto: [aportes] en modo inversores, [fuentes] en modo fondo.
   ///
   /// [base]: `global` | `porcentaje` | `unidad`. [valor] es el importe (global),
   /// el % (porcentaje) o el importe por unidad (unidad). Solo origen `fondo`.
@@ -463,6 +463,8 @@ class CompraService {
     String reparto = 'valor',
     bool afectaInventario = true,
     String? idempotencyKey,
+    List<Map<String, dynamic>>? aportes,
+    List<Map<String, dynamic>>? fuentes,
   }) async {
     final resp = await _supabase.rpc(
       'fn_fdi_compra_ajuste_agregar',
@@ -474,6 +476,8 @@ class CompraService {
         'p_reparto': reparto,
         'p_afecta_inventario': afectaInventario,
         'p_idempotency_key': idempotencyKey,
+        'p_aportes': aportes,
+        'p_fuentes': fuentes,
       },
     );
     return _asMap(resp);

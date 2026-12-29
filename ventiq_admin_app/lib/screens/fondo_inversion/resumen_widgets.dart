@@ -45,6 +45,7 @@ class ResumenKpiCard extends StatelessWidget {
     this.compact = false,
     this.valor,
     this.formato,
+    this.footer,
   });
 
   final String label;
@@ -73,6 +74,10 @@ class ResumenKpiCard extends StatelessWidget {
   /// Cómo se pinta cada frame del contador. Debe producir el mismo texto que
   /// [value] en el frame final.
   final String Function(double valor)? formato;
+
+  /// Contenido bajo la cifra, dentro de la misma tarjeta. Lo usa Inversiones
+  /// para el resumen por inversor.
+  final Widget? footer;
 
   bool get _cuenta => valor != null && formato != null;
 
@@ -126,6 +131,10 @@ class ResumenKpiCard extends StatelessWidget {
                     height: 1.25,
                   ),
                 ),
+              ],
+              if (footer != null && error == null && !cargando) ...[
+                const SizedBox(height: 10),
+                footer!,
               ],
             ],
           ),

@@ -286,5 +286,7 @@ void main() {
     expect(kpis, lessThan(acciones));
     expect(src, contains('onIrASaldos'));
     expect(src, contains('onTap: widget.onIrASaldos'));
+    expect(src, contains('_cardInversiones(compact)'));
+    expect(src.indexOf('_cardInversiones(compact)'), lessThan(acciones));
   });
 }

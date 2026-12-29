@@ -454,6 +454,7 @@ DECLARE
 BEGIN
     v := pg_get_functiondef(
         'public.fn_fdi_registrar_devolucion_general(bigint,bigint,date,date,text,jsonb)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('id_recepcion_costo_fuente' IN v) = 0 THEN
         v_nueva := replace(v,
             E'            monto_equivalente_aporte, tasa_venta\n        ) VALUES (',
@@ -468,6 +469,7 @@ BEGIN
     END IF;
 
     v := pg_get_functiondef('public.fn_fdi_devolucion_guardar()'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('costo_recepcion' IN v) = 0 THEN
         v_nueva := replace(v,
             E'    SELECT p.aporte_linea\n      INTO v_tope',

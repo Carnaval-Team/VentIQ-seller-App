@@ -376,6 +376,7 @@ DECLARE
         '            INSERT INTO public.fdi_dat_compra_pago (';
 BEGIN
     v := pg_get_functiondef('public.fn_fdi_compra_pagar(bigint,numeric)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('credito_proveedor' IN v) = 0 THEN
         v_nueva := replace(v, v_old, v_new);
         IF v_nueva = v THEN
@@ -394,6 +395,7 @@ DECLARE
 BEGIN
     v := pg_get_functiondef(
         'public.fn_fdi_compra_aporte_registrar(bigint,bigint,text,numeric,numeric,text,numeric,text,text,uuid)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('credito_proveedor solo lo registra' IN v) = 0 THEN
         v_nueva := replace(
             v,
@@ -427,6 +429,7 @@ DECLARE
         '        END IF;';
 BEGIN
     v := pg_get_functiondef('public.fn_fdi_compra_anular(bigint,text)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('''wallet_proveedor''' IN v) = 0
        OR position('IN (''aporte'', ''wallet_proveedor'')' IN v) = 0 THEN
         v_nueva := replace(v, v_old, v_new);

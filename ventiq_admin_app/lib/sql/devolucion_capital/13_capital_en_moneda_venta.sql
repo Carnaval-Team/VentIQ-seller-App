@@ -771,6 +771,7 @@ BEGIN
     -- 6a. Preview de combustible: pasar array de id_operacion_venta a fn_fdi_capital_a_devolver
     v := pg_get_functiondef(
         'public.fn_fdi_liquidacion_combustible_preview(bigint,bigint,text,date,date,text)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('array_agg((o->>''id_operacion_venta'')::bigint)' IN v) = 0 THEN
         v_nueva := replace(v,
             E'        v_capital := public.fn_fdi_capital_a_devolver(\n            p_id_tienda, p_id_producto, v_iso, v_litros, NULL);',
@@ -784,6 +785,7 @@ BEGIN
     -- 6b. fn_fdi_registrar_devolucion_capital: pasar p_ops y guardar monto_equivalente_aporte + tasa_venta
     v := pg_get_functiondef(
         'public.fn_fdi_registrar_devolucion_capital(bigint,bigint,text,bigint,numeric,jsonb)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('monto_equivalente_aporte' IN v) = 0 THEN
         v_nueva := replace(v,
             E'        SELECT value\n          FROM jsonb_array_elements(public.fn_fdi_capital_a_devolver(\n                   p_id_tienda, p_id_producto, v_iso, p_cantidad, p_id_liquidacion))',
@@ -806,6 +808,7 @@ BEGIN
     -- 6c. fn_fdi_registrar_devolucion_general: guardar monto_equivalente_aporte + tasa_venta
     v := pg_get_functiondef(
         'public.fn_fdi_registrar_devolucion_general(bigint,bigint,date,date,text,jsonb)'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('monto_equivalente_aporte' IN v) = 0 THEN
         v_nueva := replace(v,
             E'            nombre_snapshot, created_by, moneda_entregada, tasa_entrega\n        ) VALUES (',
@@ -823,6 +826,7 @@ BEGIN
 
     -- 6d. Trigger fn_fdi_devolucion_guardar: comparar tope contra monto_equivalente_aporte
     v := pg_get_functiondef('public.fn_fdi_devolucion_guardar()'::regprocedure);
+    v := replace(v, E'\r\n', E'\n');
     IF position('monto_equivalente_aporte' IN v) = 0 THEN
         v_nueva := replace(v,
             'SELECT COALESCE(sum(d.monto), 0) + NEW.monto',

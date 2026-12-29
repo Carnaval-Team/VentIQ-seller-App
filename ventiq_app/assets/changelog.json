@@ -1,8 +1,40 @@
 {
-  "current_version": "2.9.6",
-  "build": 859,
+  "current_version": "2.9.7",
+  "build": 860,
   "app_name": "ventiq_app",
   "changelogs": [
+    {
+      "version": "2.9.7",
+      "date": "2026-12-26",
+      "title": "Precio de la lista del TPV, ahorro de datos y factura del cliente",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "El TPV vende al precio de su lista",
+          "description": "Si el TPV tiene una lista de precios asignada, el catálogo y el cobro usan ese precio. Sin lista, sigue el precio general. Hasta que la lista se sincronice, no se pueden agregar productos. El gerente puede revisar y editar las listas desde el panel de administración de la caja."
+        },
+        {
+          "type": "fix",
+          "title": "Mover un pago de una venta ya no se queda a medias",
+          "description": "En el desglose de pagos, «Mover aquí» pasa el importe de un medio a otro y lo registra en el servidor. En las ventas con cobro por producto, antes el movimiento podía fallar o no quedar guardado."
+        },
+        {
+          "type": "improvement",
+          "title": "La factura del cliente se arma sin conexión",
+          "description": "Desde una orden completada se eligen las columnas, se pueden incluir los pies de firma y el PDF se guarda o se comparte. Usa la orden ya guardada y los datos de la tienda, sin volver a consultar el servidor."
+        },
+        {
+          "type": "improvement",
+          "title": "Ahorro de datos para las fotos",
+          "description": "La primera vez la caja pregunta si quieres ahorrar datos. Con el ahorro activo, o con una conexión lenta, las fotos no se descargan solas: se ve un marcador y solo baja la foto que toques. El interruptor queda en Ajustes → Uso de datos."
+        },
+        {
+          "type": "improvement",
+          "title": "La actualización obligatoria bloquea la entrada",
+          "description": "Si hay una versión obligatoria, la caja muestra una pantalla para descargarla y no entra al inicio. Las ventas que ya estaban pendientes se siguen subiendo."
+        }
+      ]
+    },
     {
       "version": "2.9.6",
       "date": "2026-12-09",

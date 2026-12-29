@@ -99,6 +99,19 @@ class _DashboardWebScreenState extends State<DashboardWebScreen> {
 
   Future<void> _loadStoreInfo() async {
     try {
+      // La misma lista que usa el cambio de tienda. La copia del login puede
+      // traer una tienda que el selector, al recargar, no reconocía.
+      final selector = StoreSelectorService();
+      await selector.initialize();
+      if (selector.userStores.isNotEmpty) {
+        setState(() {
+          _userStores = selector.userStores.map((store) => store.toJson()).toList();
+          _currentStoreName =
+              selector.selectedStore?.denominacion ?? 'Tienda Principal';
+        });
+        return;
+      }
+
       final stores = await _userPreferencesService.getUserStores();
       final currentStoreInfo =
           await _userPreferencesService.getCurrentStoreInfo();
@@ -825,14 +838,14 @@ titleSpacing: 20,
         onTap: () => Navigator.pushNamed(context, '/sales'),
       ),
       _buildKpiCard(
-        label: 'Órdenes',
+        label: 'Movimientos',
         value: '${_dashboardData['totalOrders'] ?? 0}',
         numericValue: ((_dashboardData['totalOrders'] as num?) ?? 0).toDouble(),
         formatValue: (v) => '${v.round()}',
-        icon: Icons.receipt_long,
+        icon: Icons.swap_horiz,
         accent: AppColors.info,
         trend: ordersChange,
-        hint: 'Órdenes del período',
+        hint: 'Movimientos del período',
         sparkline: salesData,
         onTap: () => Navigator.pushNamed(
           context,
