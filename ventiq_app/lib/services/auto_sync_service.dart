@@ -3649,6 +3649,10 @@ class AutoSyncService {
 
         final contabilizarFondoCaja =
             egresoData['contabilizar_fondo_caja'] == true;
+        // La clasificación del TPV solo aplica a egresos que no van al Fondo
+        // de Caja (esos son traslados). Las colas antiguas no traen la clave.
+        final idSubcategoria =
+            contabilizarFondoCaja ? null : _asInt(egresoData['id_subcategoria_gasto']);
         // Divisa NATIVA del importe. La cola de la Fase 4 ya la escribe; las
         // anteriores no la traen y se registraron en la moneda base, así que el
         // normalizador compartido las devuelve a ella en vez de inventar un
@@ -3687,7 +3691,11 @@ class AutoSyncService {
                     'fn_registrar_egreso_fondo_caja_v2',
                     params: {...params, 'p_moneda': moneda},
                   )
-                  : await _rpcEgresoOfflineConDivisa(params, moneda);
+                  : await _rpcEgresoOfflineConDivisa(
+                    params,
+                    moneda,
+                    idSubcategoria,
+                  );
           if (resp is Map) {
             result = Map<String, dynamic>.from(resp);
           }
@@ -3785,7 +3793,25 @@ class AutoSyncService {
   Future<dynamic> _rpcEgresoOfflineConDivisa(
     Map<String, dynamic> params,
     String moneda,
+    int? idSubcategoria,
   ) async {
+    const fnV3 = 'fn_registrar_egreso_offline_v3';
+    try {
+      return await RpcM01.call(
+        fnV3,
+        params: {
+          ...params,
+          'p_moneda': moneda,
+          'p_id_subcategoria': idSubcategoria,
+        },
+      );
+    } catch (e) {
+      if (!_isRpcUnavailable(e, functionName: fnV3)) rethrow;
+      print(
+        '    ⚠️ $fnV3 no disponible ($e). '
+        'Se registra el egreso sin clasificación de gasto.',
+      );
+    }
     const fn = 'fn_registrar_egreso_offline_v2';
     try {
       // `fn_registrar_egreso_offline_v2_m01` primero; luego el nombre antiguo.

@@ -21,7 +21,7 @@ class ExpenseSubcategoryService {
     final lista = <Map<String, dynamic>>[];
     for (final item in raw) {
       if (item is! Map) continue;
-      final normalizado = _normalizar(Map<String, dynamic>.from(item));
+      final normalizado = normalizar(Map<String, dynamic>.from(item));
       if (normalizado['id'] != null) lista.add(normalizado);
     }
     lista.sort((a, b) => _etiqueta(a).compareTo(_etiqueta(b)));
@@ -46,8 +46,7 @@ class ExpenseSubcategoryService {
 
     final lista = <Map<String, dynamic>>[];
     for (final raw in response) {
-      if (raw is! Map) continue;
-      final normalizado = _normalizar(Map<String, dynamic>.from(raw));
+      final normalizado = normalizar(Map<String, dynamic>.from(raw));
       if (normalizado['id'] != null) lista.add(normalizado);
     }
     lista.sort((a, b) => _etiqueta(a).compareTo(_etiqueta(b)));
@@ -67,7 +66,9 @@ class ExpenseSubcategoryService {
     return cat.isEmpty ? sub : '$cat · $sub';
   }
 
-  static Map<String, dynamic> _normalizar(Map<String, dynamic> row) {
+  /// Normaliza tanto la fila de PostgREST (relación anidada) como una fila ya
+  /// guardada en caché (categoría plana). Es pública para las pruebas.
+  static Map<String, dynamic> normalizar(Map<String, dynamic> row) {
     final cat = row['app_nom_categoria_gasto'] ?? row['categoria'];
     final categoria = cat is Map
         ? (cat['denominacion'] ?? '').toString()

@@ -885,11 +885,13 @@ class _SalidasCajaTabState extends State<SalidasCajaTab> {
                   }
                 },
                 itemBuilder: (_) => [
-                  if (clasificacion != 'gasto')
-                    const PopupMenuItem(
-                      value: 'clasificar',
-                      child: Text('Clasificar'),
-                    ),
+                  // También para los ya clasificados como gasto (por ejemplo,
+                  // los marcados en el TPV): permite corregir la categoría sin
+                  // anular el gasto ni duplicarlo.
+                  const PopupMenuItem(
+                    value: 'clasificar',
+                    child: Text('Clasificar'),
+                  ),
                   if (clasificacion != null)
                     const PopupMenuItem(
                       value: 'pendiente',
