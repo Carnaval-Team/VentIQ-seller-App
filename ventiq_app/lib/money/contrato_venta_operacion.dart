@@ -46,7 +46,7 @@ class ContratoVentaOperacion {
       modoActivo: modoActivo,
       bloqueaOrdenNueva: bloqueaOrdenNueva,
     )) {
-      return ContratoPreparado.lista(order);
+      return ContratoPreparado.lista(sincronizarMedios(order));
     }
     final origenConContrato = origen == 'mostrador' || origen == 'preorden';
     if (!modoActivo || !origenConContrato) {
@@ -66,22 +66,28 @@ class ContratoVentaOperacion {
     final items = <OrderItem>[];
     for (final item in order.items) {
       if (item.seleccion != null) {
-        items.add(item);
+        items.add(_sincronizarMedio(item));
         continue;
       }
-      final medio = item.paymentMethod?.id ?? respaldo?.id;
+      final pendiente = item.paymentMethod?.esPagoPendiente ?? false;
+      final medio = pendiente
+          ? (respaldo?.id ?? 1)
+          : (item.paymentMethod?.id ?? respaldo?.id);
       final precio = item.precioUnitario.toStringAsFixed(2);
       if (medio == null || precio == '0.00') return null;
+      final seleccion = DetalleMoneda.seleccion(
+        idProducto: item.producto.id,
+        cantidad: item.cantidad,
+        moneda: 'CUP',
+        precio: precio,
+        tasa: '1.00',
+        idMedioPago: medio,
+      );
       items.add(
         item.copyWith(
-          seleccion: DetalleMoneda.seleccion(
-            idProducto: item.producto.id,
-            cantidad: item.cantidad,
-            moneda: 'CUP',
-            precio: precio,
-            tasa: '1.00',
-            idMedioPago: medio,
-          ),
+          seleccion: pendiente
+              ? seleccion.copyWith(tipoCobro: 'pendiente', limpiarMedio: true)
+              : seleccion,
         ),
       );
     }
@@ -90,5 +96,45 @@ class ContratoVentaOperacion {
       versionMonetaria: 'producto-v1',
       clientUuid: order.clientUuid ?? UuidGenerator.v4(),
     );
+  }
+
+  /// En una orden que ya es producto-v1 el medio de cobro vive en la
+  /// selección. Si el cajero cambia el método de la línea, hay que
+  /// copiarlo: si no, el 998 queda solo en `paymentMethod` y la venta
+  /// sale cobrada con el medio anterior.
+  static Order sincronizarMedios(Order order) {
+    if (order.versionMonetaria != 'producto-v1') return order;
+    var cambio = false;
+    final items = <OrderItem>[];
+    for (final item in order.items) {
+      final synced = _sincronizarMedio(item);
+      if (!identical(synced, item)) cambio = true;
+      items.add(synced);
+    }
+    return cambio ? order.copyWith(items: items) : order;
+  }
+
+  static OrderItem _sincronizarMedio(OrderItem item) {
+    final seleccion = item.seleccion;
+    final medio = item.paymentMethod;
+    if (seleccion == null || medio == null) return item;
+    if (medio.esPagoPendiente) {
+      return item.copyWith(
+        seleccion: seleccion.copyWith(
+          tipoCobro: 'pendiente',
+          limpiarMedio: true,
+        ),
+      );
+    }
+    if (seleccion.tipoCobro == 'pendiente' ||
+        seleccion.idMedioPago != medio.id) {
+      return item.copyWith(
+        seleccion: seleccion.copyWith(
+          tipoCobro: 'medio_pago',
+          idMedioPago: medio.id,
+        ),
+      );
+    }
+    return item;
   }
 }

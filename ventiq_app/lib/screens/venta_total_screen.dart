@@ -51,6 +51,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
   Map<String, double> _ventasPorDivisa = {};
   Map<String, double> _efectivoPorDivisa = {};
   Map<String, double> _digitalPorDivisa = {};
+  Map<String, double> _cxcPorDivisa = {};
   Map<String, double> _egresosEfectivoPorDivisa = {};
   Map<String, double> _egresosDigitalPorDivisa = {};
   Map<String, double> _totalesPorMedioPago = {};
@@ -114,6 +115,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
       Map<String, double> ventasPorDivisa,
       Map<String, double> efectivoPorDivisa,
       Map<String, double> digitalPorDivisa,
+      Map<String, double> cxcPorDivisa,
       double total,
       num productos,
       Map<String, double> porMedio,
@@ -123,6 +125,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
     final ventasPorDivisa = <String, double>{};
     final efectivoPorDivisa = <String, double>{};
     final digitalPorDivisa = <String, double>{};
+    final cxcPorDivisa = <String, double>{};
     double total = 0.0;
     // FASE 3 presentaciones: `num`, no `int`. `cantidad.toInt()` truncaba
     // cada línea (0,5 → 0) y el total del turno quedaba corto.
@@ -142,6 +145,9 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
 
       final pagos = order.pagos ?? const [];
       double clasificadoCup = 0.0;
+      final esCuentaPorCobrar =
+          _orderService.ordenEsCxcLocal(order) ||
+          await _orderService.isVentaPendienteDePago(order);
 
       if (pagos.isNotEmpty) {
         for (final raw in pagos) {
@@ -154,15 +160,17 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
             pago,
             fallbackRate: _rateToBase(divisa),
           );
+          final pendiente = esCuentaPorCobrar || PriceUtils.paymentIsPending(pago);
           final nombre = PriceUtils.paymentMethodName(pago);
-          final etiqueta = PriceUtils.paymentIsPending(pago)
+          final etiqueta = pendiente
               ? 'Cuenta por cobrar ($divisa)'
               : '$nombre ($divisa)';
 
           _acumular(porMedio, clave: etiqueta, monto: montoNativo);
           _acumular(ventasPorDivisa, clave: divisa, monto: montoNativo);
 
-          if (PriceUtils.paymentIsPending(pago)) {
+          if (pendiente) {
+            _acumular(cxcPorDivisa, clave: divisa, monto: montoNativo);
             clasificadoCup += montoCup;
             continue;
           }
@@ -178,11 +186,13 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
         }
       }
 
-      final montoSinClasificar = order.total - clasificadoCup;
+      final totalOrden = order.total > 0.01
+          ? order.total
+          : (order.versionMonetaria == 'producto-v1'
+              ? TicketV1.equivalenteCupOrden(order)
+              : 0.0);
+      final montoSinClasificar = totalOrden - clasificadoCup;
       if (montoSinClasificar > 0.01) {
-        final esCuentaPorCobrar = await _orderService.isVentaPendienteDePago(
-          order,
-        );
         // Sin líneas de pago no hay divisa que leer: se asume la moneda base,
         // que es la unidad contable con la que se registró el pedido.
         final divisa = PriceUtils.baseCurrency;
@@ -192,19 +202,22 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
                 : 'Efectivo ($divisa)';
         _acumular(porMedio, clave: etiqueta, monto: montoSinClasificar);
         _acumular(ventasPorDivisa, clave: divisa, monto: montoSinClasificar);
-        if (!esCuentaPorCobrar) {
+        if (esCuentaPorCobrar) {
+          _acumular(cxcPorDivisa, clave: divisa, monto: montoSinClasificar);
+        } else {
           _acumular(efectivoPorDivisa, clave: divisa, monto: montoSinClasificar);
         }
       }
       // En producto-v1 el total escalar puede ser 0: el equivalente sale del
       // pago de la venta guardado, no de la selección de cada producto.
-      total += order.total > 0.01 ? order.total : clasificadoCup;
+      total += totalOrden > 0.01 ? totalOrden : clasificadoCup;
     }
 
     return (
       ventasPorDivisa: ventasPorDivisa,
       efectivoPorDivisa: efectivoPorDivisa,
       digitalPorDivisa: digitalPorDivisa,
+      cxcPorDivisa: cxcPorDivisa,
       total: total,
       productos: productos,
       porMedio: porMedio,
@@ -216,6 +229,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
       Map<String, double> ventasPorDivisa,
       Map<String, double> efectivoPorDivisa,
       Map<String, double> digitalPorDivisa,
+      Map<String, double> cxcPorDivisa,
       double total,
       num productos,
       Map<String, double> porMedio,
@@ -227,6 +241,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
     _ventasPorDivisa = breakdown.ventasPorDivisa;
     _efectivoPorDivisa = breakdown.efectivoPorDivisa;
     _digitalPorDivisa = breakdown.digitalPorDivisa;
+    _cxcPorDivisa = breakdown.cxcPorDivisa;
     _totalesPorMedioPago = breakdown.porMedio;
   }
 
@@ -847,31 +862,13 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
                                 ),
                               ],
                             ),
-                            Builder(
-                              builder: (context) {
-                                final cxc = _totalesPorMedioPago.entries
-                                    .where(
-                                      (e) => e.key.startsWith('Cuenta por cobrar'),
-                                    )
-                                    .fold<double>(0, (s, e) => s + e.value);
-                                if (cxc <= 0) return const SizedBox.shrink();
-                                return Padding(
-                                  padding: const EdgeInsets.only(top: 12),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      const Text(
-                                        'Cuentas por cobrar',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      Text(cxc.toStringAsFixed(2)),
-                                    ],
-                                  ),
-                                );
-                              },
+                            const SizedBox(height: 8),
+                            _buildClickableSummaryCard(
+                              'Cuentas por cobrar',
+                              _formatAmountsByCurrency(_cxcPorDivisa),
+                              Icons.schedule_send,
+                              VentiqHomeTheme.warning,
+                              onTap: _showCxcOrders,
                             ),
                             if (_totalesPorMedioPago.isNotEmpty) ...[
                               const SizedBox(height: 12),
@@ -1164,10 +1161,11 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
         _orderService.orders
             .where(
               (order) =>
-                  order.status == OrderStatus.completada ||
-                  order.status == OrderStatus.pagoConfirmado ||
-                  order.status == OrderStatus.pendienteDeSincronizacion ||
-                  order.status == OrderStatus.enviada,
+                  (order.status == OrderStatus.completada ||
+                      order.status == OrderStatus.pagoConfirmado ||
+                      order.status == OrderStatus.pendienteDeSincronizacion ||
+                      order.status == OrderStatus.enviada) &&
+                  !_orderService.ordenEsCxcLocal(order),
             )
             .toList();
 
@@ -1180,6 +1178,33 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
               title: 'Órdenes - Efectivo',
               orders: completedOrders,
               totalAmount: _baseAmount(_efectivoPorDivisa),
+            ),
+      ),
+    );
+  }
+
+  void _showCxcOrders() {
+    final completedOrders =
+        _orderService.orders
+            .where(
+              (order) =>
+                  (order.status == OrderStatus.completada ||
+                      order.status == OrderStatus.pagoConfirmado ||
+                      order.status == OrderStatus.pendienteDeSincronizacion ||
+                      order.status == OrderStatus.enviada) &&
+                  _orderService.ordenEsCxcLocal(order),
+            )
+            .toList();
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder:
+            (context) => FilteredOrdersScreen(
+              filter: PaymentFilter.cxc,
+              title: 'Órdenes - Cuentas por cobrar',
+              orders: completedOrders,
+              totalAmount: _baseAmount(_cxcPorDivisa),
             ),
       ),
     );
@@ -2042,6 +2067,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
         _restarPorDivisa(_efectivoPorDivisa, _egresosEfectivoPorDivisa),
       );
       addCurrencyLines('Transferencia', _digitalPorDivisa);
+      addCurrencyLines('Cuentas por cobrar', _cxcPorDivisa);
       bytes += generator.emptyLines(1);
 
       final breakdown = await buildVentaPrintBreakdown(
@@ -2342,6 +2368,7 @@ class _VentaTotalScreenState extends State<VentaTotalScreen> {
         _ventasPorDivisa = {};
         _efectivoPorDivisa = {};
         _digitalPorDivisa = {};
+        _cxcPorDivisa = {};
       });
     }
   }

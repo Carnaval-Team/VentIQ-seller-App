@@ -50,12 +50,32 @@ CREATE INDEX IF NOT EXISTS idx_cxc_solicitud_cliente
 
 ALTER TABLE public.app_dat_cxc_solicitud ENABLE ROW LEVEL SECURITY;
 
+-- El TPV vende con usuario vendedor. `fn_user_can_access_tienda` solo mira
+-- dueño/gerente/supervisor/auditor, así que el vendedor recibía SIN_ACCESO_TIENDA.
+CREATE OR REPLACE FUNCTION public.fn_cxc_usuario_tpv_tienda(p_id_tienda bigint)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.app_dat_vendedor v
+     WHERE v.uuid = auth.uid()
+       AND v.id_tpv IN (SELECT t.id FROM public.app_dat_tpv t WHERE t.id_tienda = p_id_tienda)
+  ) OR EXISTS (
+    SELECT 1 FROM public.app_dat_almacenero a
+     WHERE a.uuid = auth.uid()
+       AND a.id_almacen IN (SELECT al.id FROM public.app_dat_almacen al WHERE al.id_tienda = p_id_tienda)
+  ) OR COALESCE(public.fn_user_can_access_tienda(p_id_tienda), false);
+$$;
+
 DROP POLICY IF EXISTS app_dat_cxc_solicitud_select ON public.app_dat_cxc_solicitud;
 CREATE POLICY app_dat_cxc_solicitud_select
   ON public.app_dat_cxc_solicitud
   FOR SELECT
   TO authenticated
-  USING (public.fn_user_can_access_tienda(id_tienda));
+  USING (public.fn_cxc_usuario_tpv_tienda(id_tienda));
 
 DROP POLICY IF EXISTS app_dat_cxc_solicitud_insert ON public.app_dat_cxc_solicitud;
 CREATE POLICY app_dat_cxc_solicitud_insert
@@ -204,7 +224,7 @@ BEGIN
   IF v_row.id IS NULL THEN
     RAISE EXCEPTION 'TPV_NO_ENCONTRADO';
   END IF;
-  IF NOT COALESCE(public.fn_user_can_access_tienda(v_row.id_tienda), false) THEN
+  IF NOT COALESCE(public.fn_cxc_usuario_tpv_tienda(v_row.id_tienda), false) THEN
     RAISE EXCEPTION 'SIN_ACCESO_TIENDA';
   END IF;
   RETURN jsonb_build_object(
@@ -235,7 +255,7 @@ DECLARE
   v_id bigint;
   v_bloqueado boolean;
 BEGIN
-  IF NOT COALESCE(public.fn_user_can_access_tienda(p_id_tienda), false) THEN
+  IF NOT COALESCE(public.fn_cxc_usuario_tpv_tienda(p_id_tienda), false) THEN
     RAISE EXCEPTION 'SIN_ACCESO_TIENDA';
   END IF;
   IF v_nombre = '' THEN
@@ -275,6 +295,8 @@ DECLARE
   v_sol public.app_dat_cxc_solicitud%ROWTYPE;
   v_user uuid;
   v_cliente text;
+  v_aviso jsonb;
+  v_enviados integer := 0;
 BEGIN
   SELECT * INTO v_sol FROM public.app_dat_cxc_solicitud WHERE id = p_id_solicitud;
   IF v_sol.id IS NULL THEN
@@ -295,7 +317,7 @@ BEGIN
       ) x
      WHERE u IS NOT NULL
   LOOP
-    PERFORM public.fn_crear_notificacion(
+    v_aviso := public.fn_crear_notificacion(
       p_user_id := v_user,
       p_tipo := 'venta',
       p_titulo := 'Solicitud de cuenta por cobrar',
@@ -309,8 +331,38 @@ BEGIN
       p_prioridad := 'alta',
       p_accion := '/cuentas-por-cobrar'
     );
+    IF COALESCE((v_aviso->>'success')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'NO_SE_PUDO_NOTIFICAR_CXC: %',
+        COALESCE(v_aviso->>'error', v_aviso::text);
+    END IF;
+    v_enviados := v_enviados + 1;
   END LOOP;
+
+  IF v_enviados = 0 THEN
+    RAISE EXCEPTION 'NO_HAY_DESTINATARIO_CXC';
+  END IF;
 END;
+$$;
+
+-- producto-v1 deja importe_total NULL; el comparable CUP está en las líneas.
+CREATE OR REPLACE FUNCTION public.fn_cxc_importe_venta(p_id_operacion bigint)
+RETURNS numeric
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT COALESCE(
+    NULLIF(ov.importe_total, 0),
+    (
+      SELECT SUM(COALESCE(ep.importe_neto_cup_equivalente, ep.importe, 0))
+        FROM public.app_dat_extraccion_productos ep
+       WHERE ep.id_operacion = ov.id_operacion
+    ),
+    0
+  )
+  FROM public.app_dat_operacion_venta ov
+  WHERE ov.id_operacion = p_id_operacion;
 $$;
 
 -- ── Crear solicitud online ─────────────────────────────────────────────────
@@ -338,7 +390,7 @@ BEGIN
   IF v_tienda IS NULL THEN
     RAISE EXCEPTION 'OPERACION_NO_ENCONTRADA';
   END IF;
-  IF NOT COALESCE(public.fn_user_can_access_tienda(v_tienda), false) THEN
+  IF NOT COALESCE(public.fn_cxc_usuario_tpv_tienda(v_tienda), false) THEN
     RAISE EXCEPTION 'SIN_ACCESO_TIENDA';
   END IF;
 
@@ -374,9 +426,7 @@ BEGIN
     );
   END IF;
 
-  SELECT ov.importe_total INTO v_monto
-    FROM public.app_dat_operacion_venta ov
-   WHERE ov.id_operacion = p_id_operacion;
+  v_monto := public.fn_cxc_importe_venta(p_id_operacion);
   IF v_monto IS NULL OR v_monto <= 0 THEN
     RAISE EXCEPTION 'MONTO_CXC_INVALIDO';
   END IF;
@@ -429,7 +479,7 @@ BEGIN
   IF v_tienda IS NULL THEN
     RAISE EXCEPTION 'OPERACION_NO_ENCONTRADA';
   END IF;
-  IF NOT COALESCE(public.fn_user_can_access_tienda(v_tienda), false) THEN
+  IF NOT COALESCE(public.fn_cxc_usuario_tpv_tienda(v_tienda), false) THEN
     RAISE EXCEPTION 'SIN_ACCESO_TIENDA';
   END IF;
   IF v_nombre = '' THEN
@@ -452,6 +502,9 @@ BEGIN
     FROM public.app_dat_cxc_solicitud
    WHERE id_operacion = p_id_operacion;
   IF v_existente.id IS NOT NULL THEN
+    IF v_existente.estado = 'aprobada' THEN
+      PERFORM public.fn_cxc_completar_operacion_aprobada(p_id_operacion);
+    END IF;
     RETURN jsonb_build_object(
       'id', v_existente.id,
       'estado', v_existente.estado,
@@ -460,9 +513,7 @@ BEGIN
     );
   END IF;
 
-  SELECT ov.importe_total INTO v_monto
-    FROM public.app_dat_operacion_venta ov
-   WHERE ov.id_operacion = p_id_operacion;
+  v_monto := public.fn_cxc_importe_venta(p_id_operacion);
   IF v_monto IS NULL OR v_monto <= 0 THEN
     RAISE EXCEPTION 'MONTO_CXC_INVALIDO';
   END IF;
@@ -483,12 +534,68 @@ BEGIN
   )
   RETURNING id INTO v_id;
 
+  PERFORM public.fn_cxc_completar_operacion_aprobada(p_id_operacion);
+
   RETURN jsonb_build_object(
     'id', v_id,
     'estado', 'aprobada',
     'via', 'offline_llave',
     'autorizado_por_nombre', v_nombre
   );
+END;
+$$;
+
+-- ── Completar la venta al confirmar la CxC ─────────────────────────────────
+
+CREATE OR REPLACE FUNCTION public.fn_cxc_completar_operacion_aprobada(p_id_operacion bigint)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_estado smallint;
+  v_cliente bigint;
+  v_cambio jsonb;
+BEGIN
+  SELECT ov.id_cliente_cxc
+    INTO v_cliente
+    FROM public.app_dat_operacion_venta ov
+   WHERE ov.id_operacion = p_id_operacion;
+  IF v_cliente IS NULL THEN
+    RAISE EXCEPTION 'CXC_SIN_CLIENTE';
+  END IF;
+
+  SELECT e.estado
+    INTO v_estado
+    FROM public.app_dat_estado_operacion e
+   WHERE e.id_operacion = p_id_operacion
+   ORDER BY e.created_at DESC, e.id DESC
+   LIMIT 1;
+
+  IF v_estado IN (3, 4) THEN
+    RAISE EXCEPTION 'CXC_OPERACION_ANULADA';
+  END IF;
+  IF COALESCE(v_estado, 1) = 2 THEN
+    RETURN;
+  END IF;
+
+  v_cambio := public.fn_registrar_cambio_estado_operacion_mejorado(
+    p_id_operacion,
+    2::smallint,
+    auth.uid()
+  );
+  IF v_cambio IS NULL
+     OR COALESCE((v_cambio->>'success')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'NO_SE_PUDO_COMPLETAR_CXC: %',
+      COALESCE(v_cambio->>'message', v_cambio::text);
+  END IF;
+
+  UPDATE public.app_dat_operacion_venta
+     SET es_pagada = false
+   WHERE id_operacion = p_id_operacion
+     AND id_cliente_cxc IS NOT NULL
+     AND es_pagada IS DISTINCT FROM false;
 END;
 $$;
 
@@ -513,6 +620,7 @@ BEGIN
     RAISE EXCEPTION 'SIN_PERMISO_APROBAR_CXC';
   END IF;
   IF v_sol.estado = 'aprobada' THEN
+    PERFORM public.fn_cxc_completar_operacion_aprobada(v_sol.id_operacion);
     RETURN jsonb_build_object('id', v_sol.id, 'estado', 'aprobada');
   END IF;
   IF v_sol.estado <> 'pendiente' THEN
@@ -537,6 +645,8 @@ BEGIN
          autorizado_por_nombre = v_nombre,
          autorizado_en = now()
    WHERE id = p_id;
+
+  PERFORM public.fn_cxc_completar_operacion_aprobada(v_sol.id_operacion);
 
   RETURN jsonb_build_object(
     'id', p_id,
@@ -641,7 +751,7 @@ BEGIN
   IF v_sol.id IS NULL THEN
     RETURN NULL;
   END IF;
-  IF NOT COALESCE(public.fn_user_can_access_tienda(v_sol.id_tienda), false) THEN
+  IF NOT COALESCE(public.fn_cxc_usuario_tpv_tienda(v_sol.id_tienda), false) THEN
     RAISE EXCEPTION 'SIN_ACCESO_TIENDA';
   END IF;
   RETURN jsonb_build_object(
@@ -680,7 +790,7 @@ AS $$
     c.telefono,
     c.codigo_cliente,
     c.bloqueado_cxc,
-    SUM(ov.importe_total - COALESCE(pv.abonado, 0)) AS saldo_pendiente,
+    SUM(public.fn_cxc_importe_venta(ov.id_operacion) - COALESCE(pv.abonado, 0)) AS saldo_pendiente,
     COUNT(DISTINCT ov.id_operacion) AS ordenes_pendientes,
     MIN(o.created_at) AS fecha_mas_antigua
   FROM public.app_dat_operacion_venta ov
@@ -696,7 +806,7 @@ AS $$
     AND ov.id_cliente_cxc IS NOT NULL
     AND public.fn_cxc_venta_en_cartera(ov.id_operacion)
   GROUP BY c.id, c.nombre_completo, c.telefono, c.codigo_cliente, c.bloqueado_cxc
-  HAVING SUM(ov.importe_total - COALESCE(pv.abonado, 0)) > 0
+  HAVING SUM(public.fn_cxc_importe_venta(ov.id_operacion) - COALESCE(pv.abonado, 0)) > 0
   ORDER BY saldo_pendiente DESC;
 $$;
 
@@ -708,7 +818,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
   SELECT COALESCE(SUM(
-    ov.importe_total - COALESCE((
+    public.fn_cxc_importe_venta(ov.id_operacion) - COALESCE((
       SELECT SUM(pv.monto) FROM public.app_dat_pago_venta pv
       WHERE pv.id_operacion_venta = ov.id_operacion
     ), 0)
@@ -743,9 +853,9 @@ AS $$
     ov.id_operacion,
     o.created_at AS fecha,
     ov.denominacion,
-    ov.importe_total,
+    public.fn_cxc_importe_venta(ov.id_operacion) AS importe_total,
     COALESCE(pv.abonado, 0) AS abonado,
-    ov.importe_total - COALESCE(pv.abonado, 0) AS saldo,
+    public.fn_cxc_importe_venta(ov.id_operacion) - COALESCE(pv.abonado, 0) AS saldo,
     ov.es_pagada,
     s.estado AS solicitud_estado,
     s.autorizado_por_nombre
@@ -763,6 +873,7 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.fn_cxc_puede_aprobar(bigint) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cxc_puede_configurar_tpv(bigint) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_cxc_usuario_tpv_tienda(bigint) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cxc_venta_en_cartera(bigint) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cxc_tpv_configurar(bigint, boolean, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cxc_tpv_config_leer(bigint) TO authenticated;

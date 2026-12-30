@@ -281,7 +281,18 @@ class _TpvListWidgetState extends State<TpvListWidget> {
                               children: [
                                 Icon(Icons.account_balance_wallet_outlined, size: 20),
                                 SizedBox(width: 8),
-                                Text('Solicitudes de CxC'),
+                                Text('Configurar CxC'),
+                              ],
+                            ),
+                          ),
+                        if (_canEditTpv)
+                          const PopupMenuItem(
+                            value: 'cxc_inbox',
+                            child: Row(
+                              children: [
+                                Icon(Icons.pending_actions_outlined, size: 20),
+                                SizedBox(width: 8),
+                                Text('Ver solicitudes pendientes'),
                               ],
                             ),
                           ),
@@ -516,6 +527,12 @@ class _TpvListWidgetState extends State<TpvListWidget> {
 
   Future<void> _handleTpvAction(String action, Map<String, dynamic> tpv) async {
     switch (action) {
+      case 'cxc_inbox':
+        NavigationGuard.navigateWithPermission(
+          context,
+          '/cuentas-por-cobrar',
+        );
+        break;
       case 'cxc':
         if (!_canEditTpv) {
           NavigationGuard.showActionDeniedMessage(context, 'Configurar CxC');

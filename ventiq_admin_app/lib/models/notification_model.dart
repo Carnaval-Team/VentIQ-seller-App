@@ -60,30 +60,45 @@ class NotificationModel {
     this.leidaAt,
   });
 
-  /// Crear desde JSON de Supabase
+  /// Crear desde JSON de Supabase o del payload de realtime.
+  /// Realtime entrega `id` numérico y `data` como mapa sin tipar; un `as`
+  /// rígido tiraba el aviso y la notificación del dispositivo no salía.
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
     return NotificationModel(
-      id: json['id'] as int,
-      userId: json['user_id'] as String? ?? '',
-      tipo: _parseNotificationType(json['tipo'] as String?),
-      titulo: json['titulo'] as String? ?? '',
-      mensaje: json['mensaje'] as String? ?? '',
-      data: json['data'] as Map<String, dynamic>?,
-      prioridad: _parseNotificationPriority(json['prioridad'] as String?),
-      leida: json['leida'] as bool? ?? false,
-      archivada: json['archivada'] as bool? ?? false,
-      accion: json['accion'] as String?,
-      icono: json['icono'] as String?,
-      color: json['color'] as String?,
-      fechaExpiracion: json['fecha_expiracion'] != null
-          ? DateTime.parse(json['fecha_expiracion'] as String)
-          : null,
-      createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: DateTime.parse(json['updated_at'] as String),
-      leidaAt: json['leida_at'] != null
-          ? DateTime.parse(json['leida_at'] as String)
-          : null,
+      id: _asInt(json['id']) ?? 0,
+      userId: json['user_id']?.toString() ?? '',
+      tipo: _parseNotificationType(json['tipo']?.toString()),
+      titulo: json['titulo']?.toString() ?? '',
+      mensaje: json['mensaje']?.toString() ?? '',
+      data: _asMap(json['data']),
+      prioridad: _parseNotificationPriority(json['prioridad']?.toString()),
+      leida: json['leida'] == true,
+      archivada: json['archivada'] == true,
+      accion: json['accion']?.toString(),
+      icono: json['icono']?.toString(),
+      color: json['color']?.toString(),
+      fechaExpiracion: _asDate(json['fecha_expiracion']),
+      createdAt: _asDate(json['created_at']) ?? DateTime.now(),
+      updatedAt: _asDate(json['updated_at']) ?? DateTime.now(),
+      leidaAt: _asDate(json['leida_at']),
     );
+  }
+
+  static int? _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '');
+  }
+
+  static Map<String, dynamic>? _asMap(dynamic value) {
+    if (value is Map<String, dynamic>) return value;
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return null;
+  }
+
+  static DateTime? _asDate(dynamic value) {
+    if (value == null) return null;
+    return DateTime.tryParse(value.toString());
   }
 
   /// Convertir a JSON

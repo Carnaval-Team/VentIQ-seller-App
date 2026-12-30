@@ -127,7 +127,9 @@ class NotificationService {
   /// Manejar nueva notificación
   void _handleNewNotification(Map<String, dynamic> data) {
     try {
-      final notification = NotificationModel.fromJson(data);
+      final notification = NotificationModel.fromJson(
+        Map<String, dynamic>.from(data),
+      );
       
       // Agregar al inicio de la lista
       _notifications.insert(0, notification);
@@ -158,7 +160,9 @@ class NotificationService {
   /// Manejar notificación actualizada
   void _handleUpdatedNotification(Map<String, dynamic> data) {
     try {
-      final notification = NotificationModel.fromJson(data);
+      final notification = NotificationModel.fromJson(
+        Map<String, dynamic>.from(data),
+      );
       
       // Buscar y actualizar en la lista
       final index = _notifications.indexWhere((n) => n.id == notification.id);
@@ -234,10 +238,13 @@ class NotificationService {
       if (response['success'] == true) {
         final notificacionesData = response['notificaciones'] as List<dynamic>;
         _notifications = notificacionesData
-            .map((json) => NotificationModel.fromJson(json as Map<String, dynamic>))
+            .whereType<Map>()
+            .map((json) => NotificationModel.fromJson(
+                  Map<String, dynamic>.from(json),
+                ))
             .toList();
         
-        _unreadCount = response['no_leidas_count'] as int? ?? 0;
+        _unreadCount = (response['no_leidas_count'] as num?)?.toInt() ?? 0;
         
         // Emitir actualizaciones
         _notificationsController.add(_notifications);

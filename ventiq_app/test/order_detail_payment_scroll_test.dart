@@ -136,6 +136,30 @@ void main() {
     },
   );
 
+  test(
+    'producto-v1 con rotulo de cuenta por cobrar no se trata como efectivo',
+    () async {
+      final order = fixtures
+          .orden(
+            version: 'producto-v1',
+            items: [
+              fixtures.item(
+                idProducto: 101,
+                precio: 12,
+                cantidad: 1,
+                sel: fixtures.seleccion(
+                  moneda: 'CUP',
+                  precio: '12',
+                ),
+              ),
+            ],
+          )
+          .copyWith(paymentMethod: 'Cuenta por cobrar');
+      expect(OrderService().ordenEsCxcLocal(order), isTrue);
+      expect(await OrderService().isVentaPendienteDePago(order), isTrue);
+    },
+  );
+
   testWidgets('detalle movil vuelve arriba sin remontar secciones asincronas', (
     tester,
   ) async {

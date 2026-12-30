@@ -7,6 +7,7 @@ import '../models/order.dart';
 import '../models/inventory_product.dart';
 import '../models/expense.dart';
 import '../services/order_service.dart';
+import '../services/cxc_solicitud_service.dart';
 import '../services/notification_service.dart';
 import '../services/user_preferences_service.dart';
 import '../services/store_config_service.dart';
@@ -20,6 +21,7 @@ import '../services/connectivity_service.dart';
 import '../services/server_time_service.dart';
 import '../utils/navigation_helper.dart';
 import '../utils/price_utils.dart';
+import '../money/ticket_v1.dart';
 import '../theme/ventiq_home_theme.dart';
 import '../widgets/cash_count_dialog.dart';
 
@@ -638,11 +640,12 @@ class _CierreScreenState extends State<CierreScreen> {
       // una operación en cada divisa.
       final divisasOrden = <String>{};
 
+      final esCxc = _orderService.ordenEsCxcLocal(order);
       if (pagos != null && pagos.isNotEmpty) {
         for (final raw in pagos) {
           final pago = PriceUtils.asPaymentMap(raw);
           if (pago == null) continue;
-          if (PriceUtils.paymentIsPending(pago)) {
+          if (esCxc || PriceUtils.paymentIsPending(pago)) {
             cxcBase += PriceUtils.paymentCupEquivalent(pago);
             continue;
           }
@@ -681,39 +684,42 @@ class _CierreScreenState extends State<CierreScreen> {
         }
       }
 
-      // Fallback solo para órdenes offline sin pagos desglosados.
-      if (order.isOfflineOrder &&
-          efectivoOrdenCup + transferenciaOrdenCup == 0 &&
-          order.total > 0) {
+      // Sin desglose: la CxC no entra al efectivo. El resto del fallback
+      // sigue siendo solo para órdenes offline.
+      final totalOrden = order.total > 0
+          ? order.total
+          : (order.versionMonetaria == 'producto-v1'
+              ? TicketV1.equivalenteCupOrden(order)
+              : 0.0);
+      if ((pagos == null || pagos.isEmpty) &&
+          totalOrden > 0 &&
+          (esCxc || order.isOfflineOrder)) {
         final method = (order.paymentMethod ?? '').toLowerCase();
-        final esCxc = order.items.any(
-              (item) => item.paymentMethod?.esPagoPendiente ?? false,
-            ) ||
+        if (esCxc ||
             method.contains('pendiente') ||
-            method.contains('cuenta por cobrar');
-        if (esCxc) {
-          cxcBase += order.total;
-        } else {
+            method.contains('cuenta por cobrar')) {
+          cxcBase += totalOrden;
+        } else if (order.isOfflineOrder) {
           // Sin desglose no hay divisa que atribuir: la venta se registró en la
           // moneda base, igual que antes de esto.
           final esEfectivo =
               method.contains('efectivo') || method.contains('cash');
           if (esEfectivo) {
-            efectivoBase += order.total;
+            efectivoBase += totalOrden;
           } else {
-            transferenciaBase += order.total;
+            transferenciaBase += totalOrden;
           }
           final porDivisa =
               esEfectivo ? efectivoPorDivisa : transferenciaPorDivisa;
           porDivisa.update(
             PriceUtils.baseCurrency,
-            (total) => total + order.total,
-            ifAbsent: () => order.total,
+            (total) => total + totalOrden,
+            ifAbsent: () => totalOrden,
           );
           ventasPorDivisa.update(
             PriceUtils.baseCurrency,
-            (total) => total + order.total,
-            ifAbsent: () => order.total,
+            (total) => total + totalOrden,
+            ifAbsent: () => totalOrden,
           );
           divisasOrden.add(PriceUtils.baseCurrency);
         }
@@ -781,6 +787,7 @@ class _CierreScreenState extends State<CierreScreen> {
       // sincronización de pendientes hacia el servidor sigue siendo
       // responsabilidad independiente de auto_sync_service.
       await _orderService.loadOrdersForOpenTurnoUnified();
+      await _completarCxcAprobadasDelTurno();
 
       if (useLocal) {
         print('🔌 Modo local - Resumen del turno abierto...');
@@ -1893,6 +1900,37 @@ class _CierreScreenState extends State<CierreScreen> {
   /// simplemente se devuelve la lista ya cargada.
   Future<List<Order>> _ordersOfOpenTurno() async {
     return List<Order>.from(_orderService.orders);
+  }
+
+  /// Una CxC ya confirmada no debe seguir abierta: el cobro queda en
+  /// administración y el vendedor tiene que poder cerrar el turno.
+  Future<void> _completarCxcAprobadasDelTurno() async {
+    final pendientes = _orderService.orders.where(
+      (order) =>
+          order.operationId != null &&
+          (order.status == OrderStatus.enviada ||
+              order.status == OrderStatus.procesando ||
+              order.status == OrderStatus.pagoConfirmado) &&
+          _orderService.ordenEsCxcLocal(order),
+    );
+    var cambio = false;
+    for (final order in pendientes) {
+      try {
+        final solicitud = await CxcSolicitudService.porOperacion(
+          order.operationId!,
+        );
+        if (solicitud?['estado']?.toString() != 'aprobada') continue;
+        final result = await _orderService.completarOrdenCxcAprobada(
+          order.operationId!,
+        );
+        if (result['success'] == true) cambio = true;
+      } catch (e) {
+        print('⚠️ No se pudo completar la CxC ${order.operationId}: $e');
+      }
+    }
+    if (cambio) {
+      await _orderService.loadOrdersForOpenTurnoUnified();
+    }
   }
 
   Future<void> _calcularDatosCierre() async {

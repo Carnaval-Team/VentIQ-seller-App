@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'cxc_orden_detalle_screen.dart';
 import '../config/app_colors.dart';
 import '../models/cxc_cliente.dart';
 import '../models/payment_method.dart';
@@ -283,6 +284,18 @@ class _ClienteCxcDetailScreenState extends State<ClienteCxcDetailScreen> {
             color: venta.esPagada ? Colors.green.shade700 : Colors.red.shade700,
           ),
         ),
+        onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => CxcOrdenDetalleScreen(
+                idOperacion: venta.idOperacion,
+                clienteNombre: widget.nombreCliente,
+              ),
+            ),
+          );
+          _loadData();
+        },
       ),
     );
   }

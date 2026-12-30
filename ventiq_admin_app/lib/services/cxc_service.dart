@@ -188,13 +188,14 @@ class CxcService {
     final ventas = await _supabase
         .from('app_dat_operacion_venta')
         .select(
-          'importe_total, id_operacion, created_at, app_dat_operaciones!inner(created_at)',
+          'importe_total, version_monetaria, id_operacion, created_at, app_dat_operaciones!inner(created_at)',
         )
         .eq('id_tpv', idTpv)
         .eq('es_pagada', false)
         .not('id_cliente_cxc', 'is', null);
     final ids = <int>[];
     final montos = <int, double>{};
+    final v1SinImporte = <int>[];
     for (final row in ventas as List) {
       if (row is! Map) continue;
       final op = row['app_dat_operaciones'];
@@ -206,9 +207,29 @@ class CxcService {
       final idOp = (row['id_operacion'] as num?)?.toInt();
       if (idOp == null) continue;
       ids.add(idOp);
-      montos[idOp] = (row['importe_total'] as num?)?.toDouble() ?? 0;
+      final importe = (row['importe_total'] as num?)?.toDouble() ?? 0;
+      montos[idOp] = importe;
+      if (row['version_monetaria'] == 'producto-v1' && importe <= 0) {
+        v1SinImporte.add(idOp);
+      }
     }
     if (ids.isEmpty) return 0;
+    if (v1SinImporte.isNotEmpty) {
+      final lineas = await _supabase
+          .from('app_dat_extraccion_productos')
+          .select('id_operacion, importe_neto_cup_equivalente, importe')
+          .inFilter('id_operacion', v1SinImporte);
+      for (final row in lineas as List) {
+        if (row is! Map) continue;
+        final idOp = (row['id_operacion'] as num?)?.toInt();
+        if (idOp == null) continue;
+        final neto =
+            (row['importe_neto_cup_equivalente'] as num?)?.toDouble() ??
+            (row['importe'] as num?)?.toDouble() ??
+            0;
+        montos[idOp] = (montos[idOp] ?? 0) + neto;
+      }
+    }
     final sols = await _supabase
         .from('app_dat_cxc_solicitud')
         .select('id_operacion, estado')
@@ -224,6 +245,171 @@ class CxcService {
       total += montos[id] ?? 0;
     }
     return total;
+  }
+
+  /// Detalle completo de una orden de CxC: cabecera, cliente, líneas y pagos.
+  /// Un fallo se propaga; no se completa con datos inventados.
+  static Future<Map<String, dynamic>> detalleOrden(int idOperacion) async {
+    final idTienda = await _prefsService.getIdTienda();
+    if (idTienda == null) {
+      throw Exception('No se encontró la tienda del usuario');
+    }
+
+    final operacion = await _supabase
+        .from('app_dat_operaciones')
+        .select('id, id_tienda, uuid, created_at, observaciones')
+        .eq('id', idOperacion)
+        .maybeSingle();
+    if (operacion == null) {
+      throw Exception('No se encontró la orden #$idOperacion');
+    }
+    if ((operacion['id_tienda'] as num?)?.toInt() != idTienda) {
+      throw Exception('La orden #$idOperacion no pertenece a esta tienda');
+    }
+
+    final venta = await _supabase
+        .from('app_dat_operacion_venta')
+        .select(
+          'id_operacion, id_tpv, denominacion, importe_total, es_pagada, '
+          'id_cliente, id_cliente_cxc, version_monetaria, codigo_promocion',
+        )
+        .eq('id_operacion', idOperacion)
+        .maybeSingle();
+    if (venta == null) {
+      throw Exception('La orden #$idOperacion no tiene registro de venta');
+    }
+
+    Map<String, dynamic>? tpv;
+    final idTpv = (venta['id_tpv'] as num?)?.toInt();
+    if (idTpv != null) {
+      tpv = await _supabase
+          .from('app_dat_tpv')
+          .select('id, denominacion')
+          .eq('id', idTpv)
+          .maybeSingle();
+    }
+
+    Map<String, dynamic>? clienteCxc;
+    final idClienteCxc = (venta['id_cliente_cxc'] as num?)?.toInt();
+    if (idClienteCxc != null) {
+      clienteCxc = await _supabase
+          .from('app_dat_cliente_cxc')
+          .select(
+            'id, codigo_cliente, nombre_completo, telefono, documento_identidad, bloqueado_cxc',
+          )
+          .eq('id', idClienteCxc)
+          .maybeSingle();
+    }
+
+    final lineasRaw = await _supabase
+        .from('app_dat_extraccion_productos')
+        .select(
+          'id, id_producto, cantidad, precio_unitario, importe, '
+          'moneda_venta, precio_unitario_nativo, precio_unitario_neto_nativo, '
+          'importe_neto_nativo, importe_neto_cup_equivalente, tasa_cambio_cup, '
+          'id_medio_pago_seleccionado, version_monetaria, '
+          'app_dat_producto(denominacion)',
+        )
+        .eq('id_operacion', idOperacion)
+        .order('id');
+    final lineas = <Map<String, dynamic>>[];
+    final medioIds = <int>{};
+    for (final row in lineasRaw as List) {
+      if (row is! Map) continue;
+      final linea = Map<String, dynamic>.from(row);
+      final producto = linea['app_dat_producto'];
+      if (producto is Map) {
+        linea['producto_nombre'] = producto['denominacion'];
+      }
+      final idMedio = (linea['id_medio_pago_seleccionado'] as num?)?.toInt();
+      if (idMedio != null) medioIds.add(idMedio);
+      lineas.add(linea);
+    }
+
+    final pagosRaw = await _supabase
+        .from('app_dat_pago_venta')
+        .select(
+          'id, monto, moneda, monto_cup_equivalente, referencia_pago, '
+          'fecha_pago, created_at, id_medio_pago, '
+          'app_nom_medio_pago(denominacion)',
+        )
+        .eq('id_operacion_venta', idOperacion)
+        .order('created_at');
+    final pagos = <Map<String, dynamic>>[];
+    for (final row in pagosRaw as List) {
+      if (row is! Map) continue;
+      final pago = Map<String, dynamic>.from(row);
+      final medio = pago['app_nom_medio_pago'];
+      if (medio is Map) {
+        pago['medio_pago'] = medio['denominacion'];
+      }
+      pagos.add(pago);
+    }
+
+    if (medioIds.isNotEmpty) {
+      final medios = await _supabase
+          .from('app_nom_medio_pago')
+          .select('id, denominacion')
+          .inFilter('id', medioIds.toList());
+      final porId = <int, String>{};
+      for (final medio in medios as List) {
+        if (medio is! Map) continue;
+        final id = (medio['id'] as num?)?.toInt();
+        if (id == null) continue;
+        porId[id] = medio['denominacion']?.toString() ?? '';
+      }
+      for (final linea in lineas) {
+        final idMedio = (linea['id_medio_pago_seleccionado'] as num?)?.toInt();
+        if (idMedio != null) linea['medio_pago'] = porId[idMedio];
+      }
+    }
+
+    Map<String, dynamic>? solicitud;
+    try {
+      solicitud = await _supabase
+          .from('app_dat_cxc_solicitud')
+          .select(
+            'id, estado, via, monto, autorizado_por_nombre, autorizado_en, '
+            'motivo_denegacion, created_at',
+          )
+          .eq('id_operacion', idOperacion)
+          .maybeSingle();
+    } catch (e) {
+      throw Exception('No se pudo leer la solicitud de CxC: $e');
+    }
+
+    final estados = await _supabase
+        .from('app_dat_estado_operacion')
+        .select('estado, created_at')
+        .eq('id_operacion', idOperacion)
+        .order('created_at', ascending: false)
+        .limit(1);
+    Map<String, dynamic>? estadoActual;
+    if (estados.isNotEmpty) {
+      estadoActual = Map<String, dynamic>.from(estados.first);
+    }
+
+    Map<String, dynamic>? vendedor;
+    final uuid = operacion['uuid']?.toString();
+    if (uuid != null && uuid.isNotEmpty) {
+      vendedor = await _supabase
+          .from('app_dat_trabajadores')
+          .select('nombres, apellidos')
+          .eq('uuid', uuid)
+          .maybeSingle();
+    }
+
+    return {
+      'operacion': Map<String, dynamic>.from(operacion),
+      'venta': Map<String, dynamic>.from(venta),
+      'tpv': tpv,
+      'cliente_cxc': clienteCxc,
+      'lineas': lineas,
+      'pagos': pagos,
+      'solicitud': solicitud,
+      'estado': estadoActual,
+      'vendedor': vendedor,
+    };
   }
 
   /// Saldo de la venta nueva, separado por moneda. Un fallo no se informa como cero.

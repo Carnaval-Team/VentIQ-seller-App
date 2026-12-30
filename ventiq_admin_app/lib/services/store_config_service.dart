@@ -81,7 +81,6 @@ class StoreConfigService {
     List<String>? ticketsAImprimir,
     Map<String, int>? copiasPorTicket,
     bool? autocompletarCantidadRealConteo,
-    bool? vendedoresPuedenCrearCxc,
     bool? mostrarMetodoPagoTicket,
     bool? modoRestaurante,
     bool? cocinaActiva,
@@ -234,12 +233,6 @@ class StoreConfigService {
         );
       }
 
-      if (vendedoresPuedenCrearCxc != null) {
-        updateData['vendedores_pueden_crear_cxc'] = vendedoresPuedenCrearCxc;
-        print(
-          '  - vendedores_pueden_crear_cxc: $vendedoresPuedenCrearCxc',
-        );
-      }
       if (mostrarMetodoPagoTicket != null) {
         updateData['mostrar_metodo_pago_ticket'] = mostrarMetodoPagoTicket;
         print('  - mostrar_metodo_pago_ticket: $mostrarMetodoPagoTicket');
@@ -670,27 +663,6 @@ class StoreConfigService {
     Map<String, int> value,
   ) async {
     await updateStoreConfig(storeId, copiasPorTicket: value);
-  }
-
-  /// Obtiene si los vendedores pueden crear ventas a pago pendiente (cuentas
-  /// por cobrar) libremente. Si es false, solo gerente/supervisor pueden
-  /// hacerlo desde el TPV.
-  static Future<bool> getVendedoresPuedenCrearCxc(int storeId) async {
-    try {
-      final config = await getStoreConfig(storeId);
-      return config['vendedores_pueden_crear_cxc'] ?? false;
-    } catch (e) {
-      print('❌ Error al obtener vendedores_pueden_crear_cxc: $e');
-      return false;
-    }
-  }
-
-  /// Actualiza vendedores_pueden_crear_cxc
-  static Future<void> updateVendedoresPuedenCrearCxc(
-    int storeId,
-    bool value,
-  ) async {
-    await updateStoreConfig(storeId, vendedoresPuedenCrearCxc: value);
   }
 
   /// Si el ticket debe incluir el método / desglose de pago de la orden.

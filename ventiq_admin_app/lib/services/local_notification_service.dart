@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:local_notifier/local_notifier.dart';
 import '../models/notification_model.dart';
+import 'device_notification.dart';
 
 /// Servicio para gestionar notificaciones push locales
 class LocalNotificationService {
@@ -20,23 +23,34 @@ class LocalNotificationService {
     try {
       print('📱 Inicializando LocalNotificationService...');
 
-      // Configuración para Android
-      // Usar icono específico para notificaciones (debe ser monocromático)
-      const AndroidInitializationSettings androidSettings = AndroidInitializationSettings('@drawable/ic_notification');
+      if (kIsWeb) {
+        await pedirPermisoNotificacionWeb();
+      } else if (defaultTargetPlatform == TargetPlatform.windows) {
+        await localNotifier.setup(
+          appName: 'Inventtia Gestión',
+          shortcutPolicy: ShortcutPolicy.requireCreate,
+        );
+      } else {
+        const androidSettings =
+            AndroidInitializationSettings('@drawable/ic_notification');
+        const darwinSettings = DarwinInitializationSettings();
+        const linuxSettings = LinuxInitializationSettings(
+          defaultActionName: 'Abrir',
+        );
+        const initSettings = InitializationSettings(
+          android: androidSettings,
+          iOS: darwinSettings,
+          macOS: darwinSettings,
+          linux: linuxSettings,
+        );
 
-      // Configuración de inicialización
-      const InitializationSettings initSettings = InitializationSettings(
-        android: androidSettings,
-      );
+        await _notificationsPlugin.initialize(
+          initSettings,
+          onDidReceiveNotificationResponse: _onNotificationTapped,
+        );
 
-      // Inicializar plugin
-      await _notificationsPlugin.initialize(
-        initSettings,
-        onDidReceiveNotificationResponse: _onNotificationTapped,
-      );
-
-      // Solicitar permisos en Android 13+
-      await _requestPermissions();
+        await _requestPermissions();
+      }
 
       _initialized = true;
       print('✅ LocalNotificationService inicializado correctamente');
@@ -118,18 +132,42 @@ class LocalNotificationService {
         number: notification.isUrgent ? 1 : null,
       );
 
-      final NotificationDetails notificationDetails = NotificationDetails(
-        android: androidDetails,
-      );
+      if (kIsWeb) {
+        await mostrarNotificacionWeb(
+          titulo: notification.titulo,
+          mensaje: notification.mensaje,
+        );
+      } else if (defaultTargetPlatform == TargetPlatform.windows) {
+        final toast = LocalNotification(
+          identifier: '${notification.id}',
+          title: notification.titulo,
+          body: notification.mensaje,
+        );
+        await toast.show();
+      } else {
+        final notificationDetails = NotificationDetails(
+          android: androidDetails,
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+          macOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+          linux: const LinuxNotificationDetails(),
+        );
 
-      // Mostrar notificación
-      await _notificationsPlugin.show(
-        notification.id, // ID único de la notificación
-        notification.titulo,
-        notification.mensaje,
-        notificationDetails,
-        payload: notification.accion, // Para navegación al tocar
-      );
+        await _notificationsPlugin.show(
+          notification.id,
+          notification.titulo,
+          notification.mensaje,
+          notificationDetails,
+          payload: notification.accion,
+        );
+      }
 
       print('✅ Notificación local mostrada: ${notification.titulo}');
     } catch (e) {

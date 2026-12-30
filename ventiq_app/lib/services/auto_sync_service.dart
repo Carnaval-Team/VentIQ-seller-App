@@ -4536,11 +4536,6 @@ class AutoSyncService {
   }
 
   bool _ordenTieneCxC(Map<String, dynamic> orderData) {
-    final version = (orderData['version_monetaria'] ??
-            orderData['versionMonetaria'] ??
-            '')
-        .toString();
-    if (version == 'producto-v1') return false;
     final desglose = orderData['desglose_pagos'];
     if (desglose is List) {
       for (final raw in desglose) {
@@ -4556,6 +4551,12 @@ class AutoSyncService {
       if (raw is Map &&
           _asInt(raw['id_medio_pago']) == pm.PaymentMethod.pagoPendienteId) {
         return true;
+      }
+      if (raw is Map && raw['seleccion'] is Map) {
+        final cobro = (raw['seleccion'] as Map)['seleccion_cobro'];
+        if (cobro is Map && cobro['tipo']?.toString() == 'pendiente') {
+          return true;
+        }
       }
     }
     return false;
@@ -4946,42 +4947,60 @@ class AutoSyncService {
             final idClienteCxcRaw =
                 orderData['id_cliente_cxc'] ?? orderData['idClienteCxc'];
             var idClienteCxc = _asInt(idClienteCxcRaw);
-            try {
-              await Supabase.instance.client.rpc(
-                'fn_m01_marcar_venta_cxc',
-                params: {
-                  'p_client_uuid': UuidGenerator.v4(),
-                  'p_id_operacion': operationId,
-                  'p_id_cliente_cxc': idClienteCxc,
-                },
-              );
-            } catch (e) {
-              if (!_isRpcUnavailable(e, functionName: 'fn_m01_marcar_venta_cxc')) rethrow;
-              await Supabase.instance.client
-                  .from('app_dat_operacion_venta')
-                  .update({
-                    'es_pagada': false,
-                    if (idClienteCxc != null) 'id_cliente_cxc': idClienteCxc,
-                  })
-                  .eq('id_operacion', operationId);
-            }
             if (idClienteCxc == null) {
-              final idTienda = _asInt(orderData['id_tienda']);
-              final nombre = (orderData['buyer_name'] ??
-                      orderData['buyerName'] ??
-                      '')
-                  .toString();
-              if (idTienda != null && nombre.trim().isNotEmpty) {
-                idClienteCxc = await CxcSolicitudService.asegurarCliente(
-                  idTienda: idTienda,
-                  nombre: nombre,
-                  telefono: (orderData['buyer_phone'] ?? '').toString(),
-                );
-              } else {
+              print(
+                '    ⚠️ CxC sync sin id_cliente_cxc en orden local '
+                '(op=$operationId) — la venta no se asocia a cartera',
+              );
+            } else {
+              var cache = await CxcSolicitudService.clientesCache();
+              var local = CxcSolicitudService.clienteEnCache(
+                cache,
+                idClienteCxc,
+              );
+              if (local == null) {
+                try {
+                  await CxcSolicitudService.syncClientes();
+                  cache = await CxcSolicitudService.clientesCache();
+                  local = CxcSolicitudService.clienteEnCache(
+                    cache,
+                    idClienteCxc,
+                  );
+                } catch (_) {}
+              }
+              if (local == null) {
                 print(
-                  '    ⚠️ CxC sync sin id_cliente_cxc en orden local '
-                  '(op=$operationId) — no aparecerá en cartera hasta asociarlo',
+                  '    ⚠️ CxC sync con cliente $idClienteCxc fuera del padrón '
+                  'sincronizado (op=$operationId)',
                 );
+                idClienteCxc = null;
+              } else if (local['bloqueado_cxc'] == true) {
+                print(
+                  '    ⚠️ CxC sync con cliente $idClienteCxc bloqueado '
+                  '(op=$operationId)',
+                );
+                idClienteCxc = null;
+              }
+            }
+            if (idClienteCxc != null) {
+              try {
+                await Supabase.instance.client.rpc(
+                  'fn_m01_marcar_venta_cxc',
+                  params: {
+                    'p_client_uuid': UuidGenerator.v4(),
+                    'p_id_operacion': operationId,
+                    'p_id_cliente_cxc': idClienteCxc,
+                  },
+                );
+              } catch (e) {
+                if (!_isRpcUnavailable(e, functionName: 'fn_m01_marcar_venta_cxc')) rethrow;
+                await Supabase.instance.client
+                    .from('app_dat_operacion_venta')
+                    .update({
+                      'es_pagada': false,
+                      'id_cliente_cxc': idClienteCxc,
+                    })
+                    .eq('id_operacion', operationId);
               }
             }
             final idTpv = _asInt(orderData['id_tpv'] ?? orderData['idTpv']);

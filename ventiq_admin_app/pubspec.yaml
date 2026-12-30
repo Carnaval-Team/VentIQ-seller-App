@@ -18,6 +18,7 @@ dependencies:
   # UI & Icons
   cupertino_icons: ^1.0.8
   flutter_local_notifications: ^17.2.3
+  local_notifier: ^0.1.6
   
   # Supabase backend
   supabase_flutter: ^2.5.6
