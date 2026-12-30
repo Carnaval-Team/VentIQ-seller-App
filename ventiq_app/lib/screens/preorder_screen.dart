@@ -1354,11 +1354,11 @@ class _PreorderScreenState extends State<PreorderScreen> {
       return;
     }
 
-    final tienePagoPendiente =
-        currentOrder.versionMonetaria != 'producto-v1' &&
-        currentOrder.items.any(
-          (item) => item.paymentMethod?.esPagoPendiente ?? false,
-        );
+    final tienePagoPendiente = currentOrder.items.any(
+      (item) =>
+          (item.paymentMethod?.esPagoPendiente ?? false) ||
+          item.seleccion?.tipoCobro == 'pendiente',
+    );
     if (tienePagoPendiente && !await CxcSolicitudService.tpvPuedeCrear()) {
       AppSnackBar.showPersistent(
         context,
@@ -1368,6 +1368,10 @@ class _PreorderScreenState extends State<PreorderScreen> {
         backgroundColor: VentiqHomeTheme.danger,
       );
       return;
+    }
+    if (tienePagoPendiente) {
+      if (!await exigirClienteCxc(context)) return;
+      if (!mounted) return;
     }
     if (tienePagoPendiente && useOfflinePath) {
       final auth = await pedirAutorizacionCxcOffline(context);
@@ -2497,7 +2501,7 @@ class _PreorderScreenState extends State<PreorderScreen> {
       modoActivo: politica.modoActivo,
       bloqueaOrdenNueva: politica.bloqueaOrdenNueva,
     )) {
-      return order;
+      return ContratoVentaOperacion.sincronizarMedios(order);
     }
     final medios = await PaymentMethodService.getPaymentMethodsWithCache(
       isOfflineModeEnabled: offline,
@@ -2626,6 +2630,41 @@ class _PreorderScreenState extends State<PreorderScreen> {
           );
         }
 
+        if (operationId is int &&
+            CxcSolicitudService.ordenTieneCxc(
+              versionMonetaria: updatedOrder.versionMonetaria,
+              methods: updatedOrder.items.map((item) => item.paymentMethod),
+              pagos: updatedOrder.pagos,
+              paymentMethod: updatedOrder.paymentMethod,
+            )) {
+          if (CxcSolicitudService.pendingCliente == null) {
+            // La venta ya existe: si se cancela, sigue al detalle, donde
+            // queda «Enviar solicitud».
+            await exigirClienteCxc(context);
+          }
+          if (CxcSolicitudService.pendingCliente != null && mounted) {
+            try {
+              await crearYEsperarSolicitudCxc(
+                context,
+                idOperacion: operationId,
+                idClienteCxc: CxcSolicitudService.pendingCliente?.id,
+              );
+            } catch (e) {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'La venta quedó registrada, pero no se pudo crear la solicitud de CxC: $e',
+                    ),
+                    backgroundColor: VentiqHomeTheme.danger,
+                  ),
+                );
+              }
+            }
+          }
+        }
+
+        if (!mounted) return;
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(
@@ -2730,8 +2769,14 @@ class _PreorderScreenState extends State<PreorderScreen> {
       'estado_final': 'completada',
       'is_pending_sync': true,
       'created_offline_at': nowServerCorrected.toIso8601String(),
-      'buyer_name': order.buyerName ?? 'Cliente',
-      'buyer_phone': order.buyerPhone ?? '',
+      'buyer_name':
+          CxcSolicitudService.pendingCliente?.nombre ??
+          order.buyerName ??
+          'Cliente',
+      'buyer_phone':
+          CxcSolicitudService.pendingCliente?.telefono ??
+          order.buyerPhone ??
+          '',
       'extra_contacts': '',
       'items': await Future.wait(
         order.items.map((item) async {
@@ -2764,6 +2809,8 @@ class _PreorderScreenState extends State<PreorderScreen> {
         'cxc_autorizado_por_nombre': CxcSolicitudService.pendingNombreOffline,
       if (CxcSolicitudService.pendingHashOffline != null)
         'cxc_llave_hash': CxcSolicitudService.pendingHashOffline,
+      if (CxcSolicitudService.pendingCliente != null)
+        'id_cliente_cxc': CxcSolicitudService.pendingCliente!.id,
     };
     ContratoPendiente.aplicar(
       pending: pending,

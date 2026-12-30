@@ -3,7 +3,7 @@ import '../models/order.dart';
 import '../services/moneda_venta_service.dart';
 import '../utils/price_utils.dart';
 
-enum PaymentFilter { all, cash, digital, transfer }
+enum PaymentFilter { all, cash, digital, transfer, cxc }
 
 class FilteredOrdersScreen extends StatelessWidget {
   final PaymentFilter filter;
@@ -101,6 +101,10 @@ class FilteredOrdersScreen extends StatelessWidget {
     print('📋 Total órdenes a filtrar: ${orders.length}');
     
     final filtered = orders.where((order) {
+      if (filter == PaymentFilter.cxc) {
+        return true;
+      }
+
       // Verificar que la orden tenga pagos
       if (order.pagos == null || (order.pagos as List).isEmpty) {
         print('❌ Orden ${order.id} sin pagos - excluida');
@@ -113,7 +117,12 @@ class FilteredOrdersScreen extends StatelessWidget {
       switch (filter) {
         case PaymentFilter.cash:
           // Solo órdenes con pagos en efectivo
-          final efectivo = pagos.any((pago) => pago['es_efectivo'] == true);
+          final efectivo = pagos.any((pago) {
+            final mapa = PriceUtils.asPaymentMap(pago);
+            return mapa != null &&
+                mapa['es_efectivo'] == true &&
+                !PriceUtils.paymentIsPending(mapa);
+          });
           print('💸 Orden ${order.id} tiene pagos en efectivo: $efectivo');
           return efectivo;
 
@@ -133,6 +142,8 @@ class FilteredOrdersScreen extends StatelessWidget {
           return transfer;
 
         case PaymentFilter.all:
+          return true;
+        case PaymentFilter.cxc:
           return true;
       }
     }).toList();

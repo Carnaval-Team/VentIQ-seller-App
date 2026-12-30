@@ -1,3 +1,4 @@
+import '../money/contrato_venta_operacion.dart';
 import '../money/offline_readiness.dart';
 import '../money/politica_moneda.dart';
 import '../money/politica_moneda_store.dart';
@@ -1181,8 +1182,20 @@ class OrderService extends ChangeNotifier {
       (item) => item.id == itemId,
     );
     if (itemIndex != -1) {
-      _currentOrder!.items[itemIndex] = _currentOrder!.items[itemIndex]
-          .copyWith(paymentMethod: paymentMethod);
+      final actual = _currentOrder!.items[itemIndex];
+      var seleccion = actual.seleccion;
+      if (seleccion != null && paymentMethod != null) {
+        seleccion = paymentMethod.esPagoPendiente
+            ? seleccion.copyWith(tipoCobro: 'pendiente', limpiarMedio: true)
+            : seleccion.copyWith(
+                tipoCobro: 'medio_pago',
+                idMedioPago: paymentMethod.id,
+              );
+      }
+      _currentOrder!.items[itemIndex] = actual.copyWith(
+        paymentMethod: paymentMethod,
+        seleccion: seleccion,
+      );
 
       // Recalcular total ya que el precio puede cambiar según el método de pago
       _updateOrderTotal(_currentOrder!);
@@ -1673,11 +1686,34 @@ class OrderService extends ChangeNotifier {
   /// ("Pago Pendiente"). Para órdenes ya sincronizadas consulta
   /// `es_pagada` en el servidor; para órdenes locales/offline lo deduce del
   /// desglose de pagos guardado (id_medio_pago sentinel 998).
-  Future<bool> isVentaPendienteDePago(Order order) async {
-    if (order.versionMonetaria == ProductCurrencySeleccion.version) {
-      return order.items.any((item) =>
-          item.cantidad > 0 && item.seleccion?.tipoCobro == 'pendiente');
+  ///
+  /// En producto-v1 `es_pagada=false` no basta: una pendiente de cobro no es
+  /// cartera. Hace falta la selección 998, el cliente CxC o el rótulo local.
+  bool ordenEsCxcLocal(Order order) {
+    final method = (order.paymentMethod ?? '').toLowerCase();
+    if (method.contains('cuenta por cobrar') || method.contains('pendiente')) {
+      return true;
     }
+    if (order.items.any(
+      (item) =>
+          item.cantidad > 0 &&
+          (item.seleccion?.tipoCobro == 'pendiente' ||
+              (item.paymentMethod?.esPagoPendiente ?? false)),
+    )) {
+      return true;
+    }
+    final rawPayments = order.pagos;
+    if (rawPayments == null) return false;
+    return rawPayments.any((raw) {
+      final pago = PriceUtils.asPaymentMap(raw);
+      return pago != null && PriceUtils.paymentIsPending(pago);
+    });
+  }
+
+  Future<bool> isVentaPendienteDePago(Order order) async {
+    if (ordenEsCxcLocal(order)) return true;
+
+    final esV1 = order.versionMonetaria == ProductCurrencySeleccion.version;
     final operationId = order.operationId;
     final userPrefs = UserPreferencesService();
     final useLocal = await userPrefs.shouldUseLocalData();
@@ -1687,11 +1723,18 @@ class OrderService extends ChangeNotifier {
         final response =
             await Supabase.instance.client
                 .from('app_dat_operacion_venta')
-                .select('es_pagada')
+                .select('es_pagada, id_cliente_cxc')
                 .eq('id_operacion', operationId)
                 .maybeSingle();
         if (response != null) {
-          return response['es_pagada'] == false;
+          final clienteCxc = response['id_cliente_cxc'];
+          if (clienteCxc != null && response['es_pagada'] != true) {
+            return true;
+          }
+          // Legacy: una venta no cobrada sigue siendo cuenta por cobrar.
+          // producto-v1 pendiente de cobro no entra por esta vía.
+          if (!esV1 && response['es_pagada'] == false) return true;
+          return false;
         }
       } catch (e) {
         print(
@@ -1700,18 +1743,13 @@ class OrderService extends ChangeNotifier {
       }
     }
 
-    // Fallback local: revisar el desglose de pagos guardado en la orden o
-    // el método de pago de sus ítems.
-    final rawPayments = order.pagos;
-    if (rawPayments != null) {
-      final tienePendienteEnPagos = rawPayments.whereType<Map>().any(
-        (p) => p['id_medio_pago'] == PaymentMethod.pagoPendienteId,
-      );
-      if (tienePendienteEnPagos) return true;
-    }
-    return order.items.any(
-      (item) => item.paymentMethod?.esPagoPendiente ?? false,
-    );
+    return false;
+  }
+
+  /// Tras aprobar la CxC la venta deja de bloquear el cierre. El cobro
+  /// sigue en administración (`es_pagada=false`).
+  Future<Map<String, dynamic>> completarOrdenCxcAprobada(int operationId) {
+    return updateOrderStatus('ORD-$operationId', OrderStatus.completada);
   }
 
   /// La venta nueva sale antes del registro anterior. Sin version sigue igual.
@@ -1823,13 +1861,14 @@ class OrderService extends ChangeNotifier {
         );
       }
 
+      final ordenV1 = ContratoVentaOperacion.sincronizarMedios(order);
       final rutaV1 = await _rutaProductoV1(
-        orderId: order.id,
-        version: order.versionMonetaria,
+        orderId: ordenV1.id,
+        version: ordenV1.versionMonetaria,
         orderData: orderData,
-        mesa: order.idMesa != null,
+        mesa: ordenV1.idMesa != null,
         selecciones: [
-          for (final item in order.items) item.seleccion?.toJson(),
+          for (final item in ordenV1.items) item.seleccion?.toJson(),
         ],
       );
       if (rutaV1 != null) return rutaV1;
@@ -2914,6 +2953,14 @@ class OrderService extends ChangeNotifier {
         // Extraer items de la respuesta
         List<OrderItem> orderItems = [];
         final detalles = supabaseOrder['detalles'];
+        final especificos =
+            detalles is Map ? detalles['detalles_especificos'] : null;
+        final idClienteCxc = especificos is Map
+            ? especificos['id_cliente_cxc']
+            : (detalles is Map ? detalles['id_cliente_cxc'] : null);
+        final esCxcServidor = idClienteCxc != null &&
+            '$idClienteCxc'.trim().isNotEmpty &&
+            '$idClienteCxc' != 'null';
         if (detalles != null && detalles['items'] != null) {
           final items = detalles['items'] as List<dynamic>;
 
@@ -3102,6 +3149,9 @@ class OrderService extends ChangeNotifier {
                       as String?,
               presentacionFactor:
                   (item['presentacion_factor'] as num?)?.toDouble(),
+              paymentMethod: seleccion?.tipoCobro == 'pendiente'
+                  ? PaymentMethod.pagoPendiente()
+                  : null,
               seleccion: seleccion,
             );
 
@@ -3192,7 +3242,7 @@ class OrderService extends ChangeNotifier {
           buyerName: clienteNombre,
           buyerPhone: clienteTelefono,
           extraContacts: '', // String vacío por defecto
-          paymentMethod: 'Efectivo', // Valor por defecto
+          paymentMethod: esCxcServidor ? 'Cuenta por cobrar' : 'Efectivo',
           notas: supabaseOrder['observaciones'] ?? '',
           operationId: supabaseOrder['id_operacion'],
           pagos: pagos,
@@ -3342,11 +3392,17 @@ class OrderService extends ChangeNotifier {
                     }
                   }
                   // El medio de pago elegido en el checkout: sin él el detalle
-                  // offline no sabe cómo se cobró la línea.
+                  // offline no sabe cómo se cobró la línea. Una CxC v1 deja
+                  // el medio vacío y marca la selección como pendiente.
                   final idMedioLinea =
-                      (itemData['id_medio_pago'] as num?)?.toInt() ?? seleccion?.idMedioPago;
+                      seleccion?.tipoCobro == 'pendiente'
+                          ? PaymentMethod.pagoPendienteId
+                          : ((itemData['id_medio_pago'] as num?)?.toInt() ??
+                              seleccion?.idMedioPago);
                   PaymentMethod? medioLinea;
-                  if (idMedioLinea != null) {
+                  if (idMedioLinea == PaymentMethod.pagoPendienteId) {
+                    medioLinea = PaymentMethod.pagoPendiente();
+                  } else if (idMedioLinea != null) {
                     final nombreMedio = nombresOrden[idMedioLinea];
                     if (nombreMedio != null) {
                       medioLinea = PaymentMethod(
@@ -3435,6 +3491,13 @@ class OrderService extends ChangeNotifier {
           operationId: opId,
           versionMonetaria: esV1 ? ProductCurrencySeleccion.version : null,
           clientUuid: orderData['client_uuid']?.toString(),
+          paymentMethod: items.any(
+                (item) =>
+                    item.seleccion?.tipoCobro == 'pendiente' ||
+                    (item.paymentMethod?.esPagoPendiente ?? false),
+              )
+              ? 'Cuenta por cobrar'
+              : orderData['paymentMethod']?.toString(),
           pagos: PriceUtils.normalizePayments(
             orderData['pagos'] ?? orderData['desglose_pagos'],
           ),

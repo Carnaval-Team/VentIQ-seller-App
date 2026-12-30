@@ -361,6 +361,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
     BuildContext? detailContext,
     VoidCallback? onDiscountApplied,
   }) {
+    if (_ordenBloqueaCambiosCxc(order)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Una cuenta por cobrar no se edita ni se descuenta desde el TPV.',
+          ),
+        ),
+      );
+      return;
+    }
     final baseTotal = order.total;
     final TextEditingController valueController = TextEditingController();
     int selectedType = 1; // 1 = %
@@ -1401,6 +1411,37 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             ),
                           ),
                         ],
+                        if (_ordenTarjetaEsCxc(order)) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: VentiqHomeTheme.warning.withValues(
+                                alpha: 0.10,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                VentiqHomeTheme.radiusChip,
+                              ),
+                              border: Border.all(
+                                color: VentiqHomeTheme.warning.withValues(
+                                  alpha: 0.24,
+                                ),
+                              ),
+                            ),
+                            child: const Text(
+                              'CxC',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.3,
+                                color: VentiqHomeTheme.warning,
+                              ),
+                            ),
+                          ),
+                        ],
                         if (_getPackageNumber(order) != null) ...[
                           const SizedBox(width: 6),
                           Container(
@@ -1758,6 +1799,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
     return match?.group(1);
   }
 
+  bool _ordenEsCxcLocal(Order order) {
+    if (order.items.any((item) =>
+        (item.paymentMethod?.esPagoPendiente ?? false) ||
+        item.seleccion?.tipoCobro == 'pendiente')) {
+      return true;
+    }
+    final pagos = order.pagos;
+    if (pagos == null) return false;
+    return pagos.whereType<Map>().any(
+      (p) => p['id_medio_pago'] == PaymentMethod.pagoPendienteId,
+    );
+  }
+
+  bool _ordenBloqueaCambiosCxc(Order order) => _ordenTarjetaEsCxc(order);
+
+  bool _ordenTarjetaEsCxc(Order order) {
+    if (_ordenEsCxcLocal(order)) return true;
+    return (order.paymentMethod ?? '').toLowerCase().contains(
+      'cuenta por cobrar',
+    );
+  }
+
   /// Devuelve el número de paquete si la orden es de paquetería, null si no.
   String? _getPackageNumber(Order order) {
     final paq = order.paqueteria;
@@ -1833,6 +1896,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
     int smsBannerRefreshKey = 0;
     Order currentOrder = order;
     Future<bool>? isCuentaPorCobrarFuture;
+    Future<Map<String, dynamic>?>? solicitudCxcFuture;
+    Future<List<dynamic>>? cxcDetalleFuture;
     final detailScrollController = ScrollController();
 
     Navigator.push(
@@ -1844,6 +1909,26 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 order = currentOrder;
                 isCuentaPorCobrarFuture ??= _orderService
                     .isVentaPendienteDePago(order);
+                solicitudCxcFuture ??= order.operationId == null
+                    ? Future<Map<String, dynamic>?>.value(null)
+                    : CxcSolicitudService.porOperacion(order.operationId!)
+                        .then<Map<String, dynamic>?>(
+                        (v) async {
+                          if (v?['estado']?.toString() == 'aprobada' &&
+                              order.status != OrderStatus.completada) {
+                            await _orderService.completarOrdenCxcAprobada(
+                              order.operationId!,
+                            );
+                          }
+                          return v;
+                        },
+                        onError: (e) => {'_error': e.toString()},
+                      );
+                cxcDetalleFuture ??= Future.wait([
+                  isCuentaPorCobrarFuture ?? Future.value(false),
+                  solicitudCxcFuture ??
+                      Future<Map<String, dynamic>?>.value(null),
+                ]);
 
                 void refreshPaymentBreakdown() {
                   setDetailState(() {
@@ -1883,6 +1968,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               : refreshed.copyWith(pagos: currentOrder.pagos);
                       isCuentaPorCobrarFuture = _orderService
                           .isVentaPendienteDePago(currentOrder);
+                      solicitudCxcFuture = currentOrder.operationId == null
+                          ? Future<Map<String, dynamic>?>.value(null)
+                          : CxcSolicitudService.porOperacion(
+                              currentOrder.operationId!,
+                            ).then<Map<String, dynamic>?>(
+                              (v) async {
+                                if (v?['estado']?.toString() == 'aprobada' &&
+                                    currentOrder.status !=
+                                        OrderStatus.completada) {
+                                  await _orderService.completarOrdenCxcAprobada(
+                                    currentOrder.operationId!,
+                                  );
+                                }
+                                return v;
+                              },
+                              onError: (e) => {'_error': e.toString()},
+                            );
+                      cxcDetalleFuture = Future.wait([
+                        isCuentaPorCobrarFuture ?? Future.value(false),
+                        solicitudCxcFuture ??
+                            Future<Map<String, dynamic>?>.value(null),
+                      ]);
                     }
                   });
                 }
@@ -1950,14 +2057,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             borderRadius: BorderRadius.circular(VentiqHomeTheme.radiusChip),
                             border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
                           ),
-                          child: Text(
-                            order.status.displayName,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.2,
-                            ),
+                          child: FutureBuilder<bool>(
+                            future: isCuentaPorCobrarFuture,
+                            builder: (context, snapshot) {
+                              final esCxc = snapshot.data == true ||
+                                  _ordenEsCxcLocal(order);
+                              return Text(
+                                esCxc
+                                    ? 'CxC pendiente'
+                                    : order.status.displayName,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.2,
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -2047,102 +2163,194 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         ),
 
                         // ── Cuenta por Cobrar ─────────────────────────────────
-                        FutureBuilder<bool>(
-                          future: isCuentaPorCobrarFuture,
+                        FutureBuilder<List<dynamic>>(
+                          future: cxcDetalleFuture,
                           builder: (context, snapshot) {
-                            if (snapshot.connectionState == ConnectionState.waiting) {
+                            final esCxc = snapshot.data?[0] == true ||
+                                hasLocalPagoPendiente ||
+                                _ordenEsCxcLocal(order);
+                            final sol = snapshot.data?[1];
+                            final data = sol is Map
+                                ? Map<String, dynamic>.from(sol)
+                                : null;
+                            final errorSol = data?['_error']?.toString();
+                            final tieneSolicitud = data != null &&
+                                errorSol == null &&
+                                data['estado'] != null;
+                            if (snapshot.connectionState ==
+                                    ConnectionState.waiting &&
+                                !esCxc) {
                               return const SizedBox.shrink();
                             }
-                            if (snapshot.hasData && snapshot.data == true) {
-                              final montoPendiente = order.items
-                                  .where((item) => item.paymentMethod?.esPagoPendiente ?? false)
-                                  .fold<double>(0.0, (sum, item) => sum + item.subtotal);
-                              return Column(
-                                children: [
-                                  _buildDetailSection(
-                                    title: 'Cuenta por Cobrar',
-                                    icon: Icons.account_balance_wallet_outlined,
-                                    child: Column(
-                                      children: [
+                            if (!esCxc && !tieneSolicitud) {
+                              return const SizedBox.shrink();
+                            }
+                            final estado = data?['estado']?.toString();
+                            final mensaje = CxcSolicitudService.mensajeDetalle(
+                              esCxc: esCxc || tieneSolicitud,
+                              solicitud: tieneSolicitud ? data : null,
+                            );
+                            final montoItems = order.items
+                                .where(
+                                  (item) =>
+                                      item.paymentMethod?.esPagoPendiente ??
+                                      false,
+                                )
+                                .fold<double>(
+                                  0.0,
+                                  (sum, item) => sum + item.subtotal,
+                                );
+                            final montoPendiente =
+                                montoItems > 0 ? montoItems : order.total;
+                            return Column(
+                              children: [
+                                _buildDetailSection(
+                                  title: 'Cuenta por Cobrar',
+                                  icon: Icons.account_balance_wallet_outlined,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        mensaje,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: estado == 'denegada'
+                                              ? VentiqHomeTheme.danger
+                                              : VentiqHomeTheme.warning,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      _buildDetailRowNew(
+                                        'Estado',
+                                        CxcSolicitudService.textoEstado(
+                                          estado ?? 'pendiente',
+                                        ),
+                                        valueStyle: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: VentiqHomeTheme.warning,
+                                        ),
+                                      ),
+                                      if ((data?['autorizado_por_nombre']
+                                                  ?.toString() ??
+                                              '')
+                                          .isNotEmpty)
                                         _buildDetailRowNew(
-                                          'Estado',
-                                          'Pago pendiente',
+                                          'Autorizó',
+                                          data!['autorizado_por_nombre']
+                                              .toString(),
+                                        ),
+                                      if ((data?['motivo_denegacion']
+                                                  ?.toString() ??
+                                              '')
+                                          .isNotEmpty)
+                                        _buildDetailRowNew(
+                                          'Motivo',
+                                          data!['motivo_denegacion']
+                                              .toString(),
+                                        ),
+                                      if (errorSol != null &&
+                                          errorSol.isNotEmpty)
+                                        _buildDetailRowNew(
+                                          'Solicitud',
+                                          'No se pudo leer el estado de aprobación.',
+                                        ),
+                                      if (montoPendiente > 0)
+                                        _buildDetailRowNew(
+                                          'Monto pendiente',
+                                          MonedaVentaService.formatearPrecio(
+                                            montoPendiente,
+                                            conSimbolo: true,
+                                          ),
                                           valueStyle: TextStyle(
                                             fontSize: 14,
                                             fontWeight: FontWeight.bold,
-                                            color: VentiqHomeTheme.warning,
+                                            color: VentiqHomeTheme.danger,
                                           ),
                                         ),
-                                        if (order.operationId != null)
-                                          FutureBuilder<Map<String, dynamic>?>(
-                                            future: CxcSolicitudService.porOperacion(
-                                              order.operationId!,
-                                            ),
-                                            builder: (context, sol) {
-                                              final data = sol.data;
-                                              if (data == null) {
-                                                return const SizedBox.shrink();
-                                              }
-                                              return Column(
-                                                children: [
-                                                  _buildDetailRowNew(
-                                                    'Solicitud',
-                                                    data['estado']?.toString() ??
-                                                        'pendiente',
-                                                  ),
-                                                  if ((data['autorizado_por_nombre']
-                                                              ?.toString() ??
-                                                          '')
-                                                      .isNotEmpty)
-                                                    _buildDetailRowNew(
-                                                      'Autorizó',
-                                                      data['autorizado_por_nombre']
-                                                          .toString(),
-                                                    ),
-                                                  if (data['estado'] ==
-                                                      'pendiente')
-                                                    TextButton(
-                                                      onPressed: () {
-                                                        Navigator.push(
-                                                          context,
-                                                          MaterialPageRoute(
-                                                            builder: (_) =>
-                                                                CxcSolicitudEsperaScreen(
-                                                              idOperacion: order
-                                                                  .operationId!,
-                                                            ),
-                                                          ),
-                                                        );
-                                                      },
-                                                      child: const Text(
-                                                        'Ver aprobación',
-                                                      ),
-                                                    ),
-                                                ],
+                                      if (order.operationId != null &&
+                                          estado == null &&
+                                          errorSol == null)
+                                        TextButton(
+                                          onPressed: () async {
+                                            if (!await exigirClienteCxc(
+                                              context,
+                                            )) {
+                                              return;
+                                            }
+                                            try {
+                                              await CxcSolicitudService
+                                                  .crearTrasVentaOnline(
+                                                idOperacion: order.operationId!,
+                                                idClienteCxc:
+                                                    CxcSolicitudService
+                                                        .pendingCliente
+                                                        ?.id,
                                               );
-                                            },
+                                              if (!context.mounted) return;
+                                              setDetailState(() {
+                                                solicitudCxcFuture =
+                                                    CxcSolicitudService
+                                                        .porOperacion(
+                                                  order.operationId!,
+                                                ).then<Map<String, dynamic>?>(
+                                                  (v) => v,
+                                                  onError: (e) => {
+                                                    '_error': e.toString(),
+                                                  },
+                                                );
+                                                cxcDetalleFuture = Future.wait([
+                                                  isCuentaPorCobrarFuture ??
+                                                      Future.value(false),
+                                                  solicitudCxcFuture ??
+                                                      Future<
+                                                        Map<String, dynamic>?
+                                                      >.value(null),
+                                                ]);
+                                              });
+                                            } catch (e) {
+                                              if (!context.mounted) return;
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(
+                                                SnackBar(
+                                                  content: Text(
+                                                    'No se pudo crear la solicitud de CxC: $e',
+                                                  ),
+                                                ),
+                                              );
+                                            }
+                                          },
+                                          child: const Text(
+                                            'Enviar solicitud',
                                           ),
-                                        if (montoPendiente > 0)
-                                          _buildDetailRowNew(
-                                            'Monto pendiente',
-                                            MonedaVentaService.formatearPrecio(
-                                              montoPendiente,
-                                              conSimbolo: true,
-                                            ),
-                                            valueStyle: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.bold,
-                                              color: VentiqHomeTheme.danger,
-                                            ),
+                                        ),
+                                      if (order.operationId != null &&
+                                          estado == 'pendiente')
+                                        TextButton(
+                                          onPressed: () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    CxcSolicitudEsperaScreen(
+                                                  idOperacion:
+                                                      order.operationId!,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          child: const Text(
+                                            'Ver aprobación',
                                           ),
-                                      ],
-                                    ),
+                                        ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 12),
-                                ],
-                              );
-                            }
-                            return const SizedBox.shrink();
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                            );
                           },
                         ),
 
@@ -3408,7 +3616,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
           if (_allowSellerMakeOrderModifications &&
               order.status == OrderStatus.enviada &&
               order.operationId != null &&
-              !_isOfflineMode) ...[
+              !_isOfflineMode &&
+              !_ordenBloqueaCambiosCxc(order)) ...[
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -3434,17 +3643,31 @@ class _OrdersScreenState extends State<OrdersScreen> {
             const SizedBox(height: 8),
           ],
           // Botones: descuento + contar billetes, cancelar, confirmar pago
-          FutureBuilder<List<bool>>(
+          FutureBuilder<List<dynamic>>(
             future: Future.wait([
               _hasEffectivoPayment(order),
               _orderService.isVentaPendienteDePago(order),
+              order.operationId == null
+                  ? Future<Map<String, dynamic>?>.value(null)
+                  : CxcSolicitudService.porOperacion(order.operationId!)
+                      .then<Map<String, dynamic>?>(
+                      (v) => v,
+                      onError: (_) => null,
+                    ),
             ]),
             builder: (context, snapshot) {
-              final hasEfectivo = snapshot.data?[0] ?? false;
+              final hasEfectivo = snapshot.data?[0] == true;
               // Órdenes con saldo a "Pago Pendiente" (cuenta por cobrar) no
               // se confirman desde el TPV: la cartera se gestiona en
               // administración. El botón queda como aviso, sin acción.
-              final esPagoPendiente = snapshot.data?[1] ?? false;
+              final solicitud = snapshot.data?[2];
+              final estadoCxc = solicitud is Map
+                  ? solicitud['estado']?.toString()
+                  : null;
+              final esPagoPendiente = snapshot.data?[1] == true ||
+                  _ordenBloqueaCambiosCxc(order) ||
+                  estadoCxc == 'pendiente' ||
+                  estadoCxc == 'aprobada';
               final confirmLabel =
                   esPagoPendiente ? 'Cuenta por Cobrar' : 'Confirmar Pago';
               const confirmMessage =
@@ -3453,9 +3676,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   esPagoPendiente
                       ? Icons.account_balance_wallet_outlined
                       : Icons.payment;
+              final avisoCxc = estadoCxc == 'aprobada'
+                  ? 'Esta cuenta por cobrar ya está aprobada. El cobro se registra en administración.'
+                  : estadoCxc == 'denegada'
+                      ? 'Esta cuenta por cobrar fue denegada.'
+                      : 'Esta venta es una cuenta por cobrar y está esperando confirmación de administración.';
 
-              final showDiscount =
-                  _allowDiscountOnVendedor && _isPendingForDiscount(order);
+              final showDiscount = _allowDiscountOnVendedor &&
+                  _isPendingForDiscount(order) &&
+                  !esPagoPendiente;
 
               final topRowChildren = <Widget>[
                 if (showDiscount)
@@ -3544,10 +3773,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       onPressed:
                           esPagoPendiente
                               ? () => ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Las cuentas por cobrar se gestionan desde administración.',
-                                  ),
+                                SnackBar(
+                                  content: Text(avisoCxc),
                                 ),
                               )
                               : order.versionMonetaria == 'producto-v1'
@@ -4351,7 +4578,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   bool _canEditPaymentBreakdown(Order order) {
-    return _isPendingForDiscount(order);
+    return _isPendingForDiscount(order) && !_ordenBloqueaCambiosCxc(order);
   }
 
   int _resolvePaymentMethodId(Map<String, dynamic> payment) {
@@ -5987,6 +6214,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Para editar esta orden necesitas conexión y que esté sincronizada.'),
+        ),
+      );
+      return;
+    }
+    if (_ordenBloqueaCambiosCxc(order)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Una cuenta por cobrar no se edita ni se descuenta desde el TPV.',
+          ),
         ),
       );
       return;

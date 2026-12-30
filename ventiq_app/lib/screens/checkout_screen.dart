@@ -2168,10 +2168,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // con tasa cacheada es válida. Las que no tengan tasa ya quedaron
     // bloqueadas por el chequeo `sinTasa` de arriba.
 
-    final tienePagoPendiente = !_esV1 &&
-        widget.order.items.any(
-          (item) => item.paymentMethod?.esPagoPendiente ?? false,
-        );
+    final tienePagoPendiente = widget.order.items.any(
+      (item) =>
+          (item.paymentMethod?.esPagoPendiente ?? false) ||
+          item.seleccion?.tipoCobro == 'pendiente',
+    );
     if (tienePagoPendiente && !await CxcSolicitudService.tpvPuedeCrear()) {
       _showErrorMessage(
         'Este TPV no puede crear solicitudes de cuenta por cobrar. '
@@ -2179,10 +2180,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
       return;
     }
-    if (tienePagoPendiente &&
-        _buyerNameController.text.trim().isEmpty) {
-      _showErrorMessage('Indica el nombre del cliente para la cuenta por cobrar.');
-      return;
+    if (tienePagoPendiente) {
+      if (!await exigirClienteCxc(context)) return;
+      if (!mounted) return;
+      final cliente = CxcSolicitudService.pendingCliente;
+      if (cliente != null) {
+        _buyerNameController.text = cliente.nombre;
+        if ((cliente.telefono ?? '').trim().isNotEmpty) {
+          _buyerPhoneController.text = cliente.telefono!.trim();
+        }
+      }
     }
     final isOfflineCxc =
         widget.order.isOfflineOrder ||
@@ -2282,7 +2289,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     Map<String, double> breakdown,
   ) async {
     try {
-      final conMedios = _conMediosEditados(widget.order);
+      final sincronizada =
+          ContratoVentaOperacion.sincronizarMedios(widget.order);
+      final conMedios = _conMediosEditados(sincronizada);
       if (conMedios == null) return;
 
       // Obtener datos del usuario
@@ -2460,6 +2469,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           'cxc_autorizado_por_nombre': CxcSolicitudService.pendingNombreOffline,
         if (CxcSolicitudService.pendingHashOffline != null)
           'cxc_llave_hash': CxcSolicitudService.pendingHashOffline,
+        if (CxcSolicitudService.pendingCliente != null)
+          'id_cliente_cxc': CxcSolicitudService.pendingCliente!.id,
       };
       ContratoPendiente.aplicar(
         pending: orderData,
@@ -2629,7 +2640,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       modoActivo: politica.modoActivo,
       bloqueaOrdenNueva: politica.bloqueaOrdenNueva,
     )) {
-      return order;
+      return ContratoVentaOperacion.sincronizarMedios(order);
     }
     final offline = await _userPreferencesService.shouldUseLocalData();
     final medios = await PaymentMethodService.getPaymentMethodsWithCache(
@@ -2741,41 +2752,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         final operationId = result['operationId'];
         if (operationId is int) {
           await _persistSmsConfirmation(operationId);
-          final esCxc = !_esV1 &&
-              widget.order.items.any(
-                (item) => item.paymentMethod?.esPagoPendiente ?? false,
-              );
+          final esCxc = CxcSolicitudService.ordenTieneCxc(
+            versionMonetaria: orderParaEnviar.versionMonetaria,
+            methods: orderParaEnviar.items.map((item) => item.paymentMethod),
+            pagos: orderParaEnviar.pagos,
+            paymentMethod: orderParaEnviar.paymentMethod,
+          );
           if (esCxc) {
-            final idTienda = await _userPreferencesService.getIdTienda();
-            final idTpv = await _userPreferencesService.getIdTpv();
-            if (idTienda != null && idTpv != null) {
-              try {
-                final idClienteCxc = await CxcSolicitudService.asegurarCliente(
-                  idTienda: idTienda,
-                  nombre: _buyerNameController.text.trim(),
-                  telefono: _buyerPhoneController.text.trim(),
-                );
-                await CxcSolicitudService.crearOnline(
-                  idOperacion: operationId,
-                  idClienteCxc: idClienteCxc,
-                  idTpv: idTpv,
-                );
-                CxcSolicitudService.pendingNombreOffline = null;
-                CxcSolicitudService.pendingHashOffline = null;
-                if (mounted) {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          CxcSolicitudEsperaScreen(idOperacion: operationId),
-                    ),
-                  );
-                }
-              } catch (e) {
-                _showErrorMessage(
-                  'La venta quedó registrada, pero no se pudo crear la solicitud de CxC: $e',
-                );
-              }
+            try {
+              await crearYEsperarSolicitudCxc(
+                context,
+                idOperacion: operationId,
+                idClienteCxc: CxcSolicitudService.pendingCliente?.id,
+              );
+            } catch (e) {
+              _showErrorMessage(
+                'La venta quedó registrada, pero no se pudo crear la solicitud de CxC: $e',
+              );
             }
           }
           await _userPreferencesService.guardarPagosVenta(

@@ -4,6 +4,7 @@ import '../widgets/admin_drawer.dart';
 import '../models/cxc_cliente.dart';
 import '../services/cxc_service.dart';
 import 'cliente_cxc_detail_screen.dart';
+import 'cxc_orden_detalle_screen.dart';
 import '../widgets/admin_navigation_chrome.dart';
 
 class CuentasPorCobrarScreen extends StatefulWidget {
@@ -19,6 +20,7 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
   String? _errorMessage;
   List<CxcCliente> _clientes = [];
   List<Map<String, dynamic>> _solicitudes = [];
+  String? _solicitudesError;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -45,15 +47,17 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
     try {
       final clientes = await CxcService.listarClientesConSaldo();
       List<Map<String, dynamic>> solicitudes = [];
+      String? solicitudesError;
       try {
         solicitudes = await CxcService.listarSolicitudesPendientes();
-      } catch (_) {
-        solicitudes = [];
+      } catch (e) {
+        solicitudesError = 'No se pudieron cargar las solicitudes pendientes: $e';
       }
       if (!mounted) return;
       setState(() {
         _clientes = clientes;
         _solicitudes = solicitudes;
+        _solicitudesError = solicitudesError;
         _isLoading = false;
       });
     } catch (e) {
@@ -179,7 +183,6 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
   }
 
   Widget _buildSolicitudes() {
-    if (_solicitudes.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Column(
@@ -190,6 +193,23 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
+          if (_solicitudesError != null)
+            Card(
+              color: Colors.red.shade50,
+              child: ListTile(
+                leading: Icon(Icons.error_outline, color: Colors.red.shade700),
+                title: Text(_solicitudesError!),
+              ),
+            )
+          else if (_solicitudes.isEmpty)
+            const Card(
+              child: ListTile(
+                title: Text('No hay solicitudes pendientes'),
+                subtitle: Text(
+                  'Cuando un TPV registre una cuenta por cobrar, aparecerá aquí para aprobarla o denegarla.',
+                ),
+              ),
+            ),
           for (final s in _solicitudes)
             Card(
               child: ListTile(
@@ -210,11 +230,31 @@ class _CuentasPorCobrarScreenState extends State<CuentasPorCobrarScreen> {
                     ),
                   ],
                 ),
+                onTap: () => _abrirDetalleOrden(
+                  (s['id_operacion'] as num).toInt(),
+                  clienteNombre: s['cliente_nombre']?.toString(),
+                ),
               ),
             ),
         ],
       ),
     );
+  }
+
+  Future<void> _abrirDetalleOrden(
+    int idOperacion, {
+    String? clienteNombre,
+  }) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CxcOrdenDetalleScreen(
+          idOperacion: idOperacion,
+          clienteNombre: clienteNombre,
+        ),
+      ),
+    );
+    _loadData();
   }
 
   Future<void> _resolverSolicitud(

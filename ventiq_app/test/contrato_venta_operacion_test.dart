@@ -3,6 +3,8 @@ import 'package:ventiq_app/models/order.dart';
 import 'package:ventiq_app/models/payment_method.dart';
 import 'package:ventiq_app/models/product.dart';
 import 'package:ventiq_app/money/contrato_venta_operacion.dart';
+import 'package:ventiq_app/money/detalle_moneda.dart';
+import 'package:ventiq_app/money/product_currency_order.dart';
 
 Product _producto(int id) =>
     Product.fromJson({'id': id, 'denominacion': 'P$id', 'precio': 25});
@@ -108,5 +110,47 @@ void main() {
       medios: [_efectivo()],
     );
     expect(preparado.order, same(order));
+  });
+
+  test('producto-v1 copia el 998 a la seleccion como pendiente', () {
+    final efectivo = _efectivo();
+    final order = Order(
+      id: 'o1',
+      fechaCreacion: DateTime(2026, 12, 8),
+      items: [
+        OrderItem(
+          id: 'i1',
+          producto: _producto(7),
+          cantidad: 2,
+          precioUnitario: 25,
+          ubicacionAlmacen: 'caja',
+          paymentMethod: PaymentMethod.pagoPendiente(),
+          seleccion: DetalleMoneda.seleccion(
+            idProducto: 7,
+            cantidad: 2,
+            moneda: 'USD',
+            precio: '2.50',
+            tasa: '850.00',
+            idMedioPago: efectivo.id,
+          ),
+        ),
+      ],
+      total: 50,
+      status: OrderStatus.borrador,
+      versionMonetaria: ProductCurrencySeleccion.version,
+    );
+    final preparado = ContratoVentaOperacion.preparar(
+      order: order,
+      modoActivo: true,
+      bloqueaOrdenNueva: false,
+      origen: 'preorden',
+      medios: [efectivo],
+    );
+    expect(preparado.error, isNull);
+    final linea = preparado.order!.items.single.seleccion!;
+    expect(linea.tipoCobro, 'pendiente');
+    expect(linea.idMedioPago, isNull);
+    expect(linea.monedaVenta, 'USD');
+    expect(linea.precioUnitarioNativo, '2.50');
   });
 }

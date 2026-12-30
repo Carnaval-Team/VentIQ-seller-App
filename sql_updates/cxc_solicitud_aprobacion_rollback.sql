@@ -17,6 +17,7 @@ DROP FUNCTION IF EXISTS public.fn_cxc_tpv_configurar(bigint, boolean, text);
 DROP FUNCTION IF EXISTS public.fn_cxc_hash_llave(text);
 DROP FUNCTION IF EXISTS public.fn_cxc_venta_en_cartera(bigint);
 DROP FUNCTION IF EXISTS public.fn_cxc_puede_configurar_tpv(bigint);
+DROP FUNCTION IF EXISTS public.fn_cxc_usuario_tpv_tienda(bigint);
 DROP FUNCTION IF EXISTS public.fn_cxc_puede_aprobar(bigint);
 
 DROP TABLE IF EXISTS public.app_dat_cxc_solicitud;
