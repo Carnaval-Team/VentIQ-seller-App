@@ -1,7 +1,8 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 import '../widgets/admin_bottom_navigation.dart';
 import 'expense_categories_management_screen.dart';
 import 'cost_types_management_screen.dart';
@@ -119,19 +120,13 @@ title: const Text(
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
-          const EndDrawerButton(),
+          const FinancialMenuWidget(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _checkInitializationStatus,
             tooltip: 'Actualizar',
           ),
-          Builder(
-            builder: (context) => IconButton(
-              icon: const Icon(Icons.menu, color: Colors.white),
-              onPressed: () => Scaffold.of(context).openEndDrawer(),
-              tooltip: 'Menú',
-            ),
-          ),
+          const EndDrawerButton(),
         ],
       ),
       body: _isLoading ? _buildLoadingState() : _buildContent(),

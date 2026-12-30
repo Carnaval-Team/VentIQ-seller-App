@@ -4,6 +4,7 @@ import '../config/app_colors.dart';
 import '../services/store_selector_service.dart';
 import '../widgets/admin_drawer.dart';
 import '../widgets/admin_navigation_chrome.dart';
+import '../widgets/financial_menu_widget.dart';
 import '../widgets/store_selector_widget.dart';
 import 'finanzas/gastos_tab.dart';
 import 'finanzas/salidas_caja_tab.dart';
@@ -80,35 +81,35 @@ class _FinancialExpensesScreenState extends State<FinancialExpensesScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: AppColors.textPrimary,
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        leading: const AdminBackButton(color: AppColors.textPrimary),
+        leading: const AdminBackButton(color: Colors.white),
         titleSpacing: 0,
         title: Text(
           compact ? 'Gastos' : 'Gastos y salidas de caja',
           style: TextStyle(
             fontSize: compact ? 19 : 20,
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            color: Colors.white,
           ),
         ),
-        actions: const [
-          AppBarStoreSelectorWidget(
-            showStoreName: true,
-            foregroundColor: AppColors.textPrimary,
-            backgroundColor: Colors.white,
-            borderColor: AppColors.border,
-          ),
-          EndDrawerButton(),
-          SizedBox(width: 2),
+        actions: [
+          if (compact)
+            const AppBarStoreSelectorWidget()
+          else
+            const AppBarStoreSelectorWidget(
+              showStoreName: true,
+              foregroundColor: Colors.white,
+              backgroundColor: Color(0x33FFFFFF),
+              borderColor: Color(0x55FFFFFF),
+            ),
+          const FinancialMenuWidget(),
+          const EndDrawerButton(),
+          const SizedBox(width: 2),
         ],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: AppColors.border),
-        ),
       ),
       endDrawer: const AdminDrawer(),
       body: Center(
@@ -215,9 +216,7 @@ class _SegmentedTabs extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: activo ? FontWeight.w700 : FontWeight.w600,
-                    color: activo
-                        ? AppColors.primary
-                        : AppColors.textSecondary,
+                    color: activo ? AppColors.primary : AppColors.textSecondary,
                   ),
                 ),
               ),

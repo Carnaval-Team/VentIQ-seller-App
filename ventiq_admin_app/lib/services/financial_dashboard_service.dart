@@ -25,11 +25,14 @@ class FinancialDashboardService {
     bool includeComparison = true,
   }) async {
     try {
-      final response = await _supabase.rpc('fn_fin_resumen', params: {
-        'p_id_tienda': storeId,
-        'p_desde': startDate,
-        'p_hasta': endDate,
-      });
+      final response = await _supabase.rpc(
+        'fn_fin_resumen',
+        params: {
+          'p_id_tienda': storeId,
+          'p_desde': startDate,
+          'p_hasta': endDate,
+        },
+      );
 
       final resumen = _mapa(response);
       if (resumen.isEmpty) {
@@ -39,18 +42,42 @@ class FinancialDashboardService {
         };
       }
 
+      final gastosOperativos = _num(resumen['gastos_operativos']);
+      final gastosNoOperativos = _num(resumen['gastos_no_operativos']);
+      final gastos = _num(resumen['gastos']);
+      final ingresos = _num(resumen['ingresos']);
+      final utilidadBruta = _num(resumen['utilidad_bruta']);
+      final utilidadOperativa = _num(resumen['utilidad_operativa']);
+      final utilidadNeta = _num(resumen['utilidad_neta']);
+
       return {
         'disponible': true,
         'store_id': storeId,
         'start_date': startDate,
         'end_date': endDate,
-        'revenue': resumen['ingresos'] ?? 0,
-        'cost_of_goods_sold': resumen['costo_ventas'] ?? 0,
-        'expenses': resumen['gastos'] ?? 0,
-        'gross_profit': resumen['utilidad_bruta'] ?? 0,
-        'net_profit': resumen['utilidad_neta'] ?? 0,
-        'gross_margin': resumen['margen_pct'] ?? 0,
-        'net_margin': resumen['margen_pct'] ?? 0,
+        'revenue': ingresos,
+        'cost_of_goods_sold': _num(resumen['costo_ventas']),
+        'expenses': gastos,
+        'operational_expenses': gastosOperativos,
+        'non_operating_expenses': gastosNoOperativos,
+        'cost_of_sales_expenses': _num(resumen['gastos_costo_ventas']),
+        'distribution_expenses': _num(resumen['gastos_distribucion']),
+        'administrative_expenses': _num(resumen['gastos_administracion']),
+        'other_operating_expenses': _num(resumen['gastos_otros_operativos']),
+        'fixed_expenses': _num(resumen['gastos_fijos']),
+        'variable_expenses': _num(resumen['gastos_variables']),
+        'gross_profit': utilidadBruta,
+        'operating_profit': utilidadOperativa,
+        'net_profit': utilidadNeta,
+        // R9: el margen bruto usa utilidad bruta / ingresos, no el margen neto.
+        'gross_margin': _num(resumen['margen_bruto_pct']),
+        'operating_margin': _num(resumen['margen_operativo_pct']),
+        'net_margin': _num(resumen['margen_pct']),
+        'expenses_by_nature': _lista(resumen['gastos_por_naturaleza']),
+        'expenses_by_function': _lista(resumen['gastos_por_funcion']),
+        'expenses_by_behavior': _lista(resumen['gastos_por_comportamiento']),
+        'expenses_by_relation': _lista(resumen['gastos_por_relacion']),
+        'inventory': _mapa(resumen['inventario']),
         'resumen': resumen,
       };
     } catch (e) {
@@ -67,13 +94,24 @@ class FinancialDashboardService {
     try {
       final dates = _getPeriodDates(period);
 
-      final response = await _supabase.rpc('fn_fin_resumen', params: {
-        'p_id_tienda': storeId,
-        'p_desde': dates['start'],
-        'p_hasta': dates['end'],
-      });
+      final response = await _supabase.rpc(
+        'fn_fin_resumen',
+        params: {
+          'p_id_tienda': storeId,
+          'p_desde': dates['start'],
+          'p_hasta': dates['end'],
+        },
+      );
 
       final resumen = _mapa(response);
+      if (resumen.isEmpty) {
+        return {
+          'period': period,
+          'store_id': storeId,
+          'disponible': false,
+          'motivo': 'La tienda no tiene movimientos en el periodo',
+        };
+      }
       final revenue = _num(resumen['ingresos']);
       final expenses = _num(resumen['gastos']);
       final costo = _num(resumen['costo_ventas']);
@@ -87,18 +125,21 @@ class FinancialDashboardService {
         'revenue': revenue,
         'expenses': expenses,
         'gross_profit': _num(resumen['utilidad_bruta']),
+        'operating_profit': _num(resumen['utilidad_operativa']),
         'net_profit': utilidadNeta,
-        'gross_margin': _num(resumen['margen_pct']),
+        'gross_margin': _num(resumen['margen_bruto_pct']),
+        'operating_margin': _num(resumen['margen_operativo_pct']),
         'net_margin': _num(resumen['margen_pct']),
         'ticket_promedio': _num(resumen['ticket_promedio']),
         'total_ventas': _num(resumen['total_ventas']),
         'productos_vendidos': _num(resumen['productos_vendidos']),
         // ROI solo tiene sentido si hubo costo o gasto registrado.
-        'roi': (costo + expenses) > 0 ? utilidadNeta / (costo + expenses) * 100 : 0.0,
+        'roi': (costo + expenses) > 0
+            ? utilidadNeta / (costo + expenses) * 100
+            : 0.0,
         'cash_flow': utilidadNeta,
         'expense_ratio': revenue > 0 ? expenses / revenue * 100 : 0.0,
-        // Se conserva el inventario tal cual lo devuelve la RPC; no se inventa
-        // un ratio de rotación que nadie calcula.
+        // R2: se conserva el inventario real; no se fabrica rotación.
         'inventario': inventario,
         'updated_at': DateTime.now().toIso8601String(),
       };
@@ -119,27 +160,38 @@ class FinancialDashboardService {
   }) async {
     try {
       final dates = _getPeriodDates(period);
-      final response = await _supabase.rpc('fn_fin_rentabilidad_productos', params: {
-        'p_id_tienda': storeId,
-        'p_desde': dates['start'],
-        'p_hasta': dates['end'],
-        'p_limit': limit,
-      });
+      final response = await _supabase.rpc(
+        'fn_fin_rentabilidad_productos',
+        params: {
+          'p_id_tienda': storeId,
+          'p_desde': dates['start'],
+          'p_hasta': dates['end'],
+          'p_limit': limit,
+        },
+      );
 
       final productos = _lista(_mapa(response)['productos']);
       final ordenados = [...productos];
       switch (sortBy) {
         case 'total_profit':
-          ordenados.sort((a, b) =>
-              _num(b['ganancia_cup']).compareTo(_num(a['ganancia_cup'])));
+          ordenados.sort(
+            (a, b) =>
+                _num(b['ganancia_cup']).compareTo(_num(a['ganancia_cup'])),
+          );
           break;
         case 'revenue':
-          ordenados.sort((a, b) =>
-              _num(b['precio_venta_cup']).compareTo(_num(a['precio_venta_cup'])));
+          ordenados.sort(
+            (a, b) => _num(
+              b['precio_venta_cup'],
+            ).compareTo(_num(a['precio_venta_cup'])),
+          );
           break;
         default:
-          ordenados.sort((a, b) => _num(b['porcentaje_ganancia_cup'])
-              .compareTo(_num(a['porcentaje_ganancia_cup'])));
+          ordenados.sort(
+            (a, b) => _num(
+              b['porcentaje_ganancia_cup'],
+            ).compareTo(_num(a['porcentaje_ganancia_cup'])),
+          );
       }
       return ordenados;
     } catch (e) {
@@ -171,8 +223,7 @@ class FinancialDashboardService {
       acumulado['productos'] = (acumulado['productos'] as int) + 1;
     }
     final lista = porCategoria.values.toList()
-      ..sort((a, b) =>
-          _num(b['ganancia']).compareTo(_num(a['ganancia'])));
+      ..sort((a, b) => _num(b['ganancia']).compareTo(_num(a['ganancia'])));
     return lista;
   }
 
@@ -187,22 +238,27 @@ class FinancialDashboardService {
 
     try {
       final presupuesto = _mapa(
-        await _supabase.rpc('fn_fin_presupuesto_vs_real', params: {
-          'p_id_tienda': storeId,
-          'p_periodo': null,
-        }),
+        await _supabase.rpc(
+          'fn_fin_presupuesto_vs_real',
+          params: {'p_id_tienda': storeId, 'p_periodo': null},
+        ),
       );
       for (final fila in _lista(presupuesto['filas'])) {
         final real = _num(fila['real']);
         final planeado = _num(fila['presupuesto']);
         if (planeado > 0 && real > planeado) {
+          final nombre =
+              (fila['subcategoria'] ??
+                      fila['centro'] ??
+                      fila['tipo'] ??
+                      'Centro de costo')
+                  .toString();
           alertas.add({
             'tipo': 'presupuesto',
             'severidad': real > planeado * 1.2 ? 'alta' : 'media',
             'titulo': 'Presupuesto superado',
             'mensaje':
-                '${(fila['centro'] ?? fila['tipo'] ?? 'Centro de costo')}: '
-                'gastado ${real.toStringAsFixed(2)} de '
+                '$nombre: gastado ${real.toStringAsFixed(2)} de '
                 '${planeado.toStringAsFixed(2)}',
           });
         }
@@ -213,12 +269,15 @@ class FinancialDashboardService {
 
     try {
       final rentabilidad = _mapa(
-        await _supabase.rpc('fn_fin_rentabilidad_productos', params: {
-          'p_id_tienda': storeId,
-          'p_desde': null,
-          'p_hasta': null,
-          'p_limit': 5,
-        }),
+        await _supabase.rpc(
+          'fn_fin_rentabilidad_productos',
+          params: {
+            'p_id_tienda': storeId,
+            'p_desde': null,
+            'p_hasta': null,
+            'p_limit': 5,
+          },
+        ),
       );
       for (final p in _lista(rentabilidad['utilidad_negativa'])) {
         alertas.add({
@@ -246,15 +305,18 @@ class FinancialDashboardService {
     int monthsAhead = 6,
   }) async {
     try {
-      final response = await _supabase.rpc('fn_fin_flujo_caja', params: {
-        'p_id_tienda': storeId,
-        'p_dias': monthsAhead * 30,
-        'p_meses_atras': 3,
-      });
+      final response = await _supabase.rpc(
+        'fn_fin_flujo_caja',
+        params: {
+          'p_id_tienda': storeId,
+          'p_dias': monthsAhead * 30,
+          'p_meses_atras': 3,
+        },
+      );
       return _mapa(response);
     } catch (e) {
       print('❌ Error obteniendo flujo de caja: $e');
-      return {};
+      return {'disponible': false, 'motivo': '$e'};
     }
   }
 
@@ -266,28 +328,35 @@ class FinancialDashboardService {
     int monthsBack = 12,
   }) async {
     try {
-      final response = await _supabase.rpc('fn_fin_tendencias', params: {
-        'p_id_tienda': storeId,
-        'p_meses': monthsBack,
-      });
-      return _mapa(response);
+      final response = await _supabase.rpc(
+        'fn_fin_tendencias',
+        params: {'p_id_tienda': storeId, 'p_meses': monthsBack},
+      );
+      final mapa = _mapa(response);
+      if (mapa.isEmpty) {
+        return {
+          'disponible': false,
+          'motivo': 'Sin historial para la tienda en el periodo',
+        };
+      }
+      return {'disponible': true, ...mapa};
     } catch (e) {
       print('❌ Error obteniendo tendencias: $e');
-      return {};
+      return {'disponible': false, 'motivo': '$e'};
     }
   }
 
   /// Presupuesto del periodo frente al gasto real.
   Future<Map<String, dynamic>> getBudgetVariance({required int storeId}) async {
     try {
-      final response = await _supabase.rpc('fn_fin_presupuesto_vs_real', params: {
-        'p_id_tienda': storeId,
-        'p_periodo': null,
-      });
+      final response = await _supabase.rpc(
+        'fn_fin_presupuesto_vs_real',
+        params: {'p_id_tienda': storeId, 'p_periodo': null},
+      );
       return _mapa(response);
     } catch (e) {
       print('❌ Error obteniendo presupuesto: $e');
-      return {};
+      return {'disponible': false, 'motivo': '$e'};
     }
   }
 

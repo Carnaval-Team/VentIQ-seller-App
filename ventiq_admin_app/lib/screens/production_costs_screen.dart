@@ -313,6 +313,7 @@ class _ProductionCostsScreenState extends State<ProductionCostsScreen>
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const FinancialMenuWidget(),
           const EndDrawerButton(),
           IconButton(
             icon: Icon(

@@ -7,6 +7,7 @@ import '../services/payment_method_service.dart';
 import '../services/server_time_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/caja_disponible_service.dart';
+import '../services/expense_subcategory_service.dart';
 import '../services/rpc_m01.dart';
 import '../money/caja_disponible.dart';
 import '../money/fondo_caja_moneda.dart';
@@ -39,6 +40,14 @@ class _EgresoScreenState extends State<EgresoScreen> {
   bool _contabilizarFondoCaja = false;
   bool _isLoadingCashFund = true;
 
+  /// Clasificación opcional del egreso como gasto. Por defecto el egreso no se
+  /// clasifica y llega a la bandeja del Admin como siempre.
+  List<Map<String, dynamic>> _subcategoriasGasto = const [];
+  bool _isLoadingSubcategorias = true;
+  String? _errorSubcategorias;
+  bool _esGasto = false;
+  int? _idSubcategoria;
+
   /// Dinero que hay en la caja del turno. Null mientras se calcula o si no se
   /// pudo calcular; sin él no se deja registrar ningún egreso.
   CajaDisponible? _caja;
@@ -61,6 +70,7 @@ class _EgresoScreenState extends State<EgresoScreen> {
     _loadPaymentMethods();
     _loadDefaultCashFund();
     _loadDivisasCaja();
+    _loadSubcategoriasGasto();
   }
 
   @override
@@ -378,6 +388,81 @@ class _EgresoScreenState extends State<EgresoScreen> {
     }
   }
 
+  /// Carga las categorías de gasto: primero la caché offline y, si está vacía
+  /// y hay red, las descarga y las guarda. Si no hay nada, el egreso puede
+  /// registrarse igualmente como «No / clasificar después».
+  Future<void> _loadSubcategoriasGasto() async {
+    try {
+      final service = ExpenseSubcategoryService();
+      final cache = await service.leerCache();
+      if (!mounted) return;
+      if (cache.isNotEmpty) {
+        setState(() {
+          _subcategoriasGasto = cache;
+          _isLoadingSubcategorias = false;
+          _errorSubcategorias = null;
+        });
+        return;
+      }
+
+      final idTienda = await _userPrefs.getIdTienda();
+      final isOffline = await _userPrefs.isOfflineModeEnabled();
+      final hasNetwork = await ConnectivityService().performImmediateCheck();
+      if (idTienda != null && !isOffline && hasNetwork) {
+        try {
+          final lista = await service.descargar(idTienda);
+          await service.guardarCache(lista);
+          if (!mounted) return;
+          setState(() {
+            _subcategoriasGasto = lista;
+            _isLoadingSubcategorias = false;
+            _errorSubcategorias = null;
+          });
+          return;
+        } catch (e) {
+          if (mounted) {
+            setState(() {
+              _errorSubcategorias =
+                  'No se pudieron cargar las categorías de gasto: $e';
+            });
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() => _isLoadingSubcategorias = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingSubcategorias = false;
+        _errorSubcategorias =
+            'No se pudieron cargar las categorías de gasto: $e';
+      });
+      print('Error cargando categorías de gasto del TPV: $e');
+    }
+  }
+
+  Map<String, dynamic>? get _subcategoriaSeleccionada {
+    final id = _idSubcategoria;
+    if (id == null) return null;
+    for (final s in _subcategoriasGasto) {
+      if ((s['id'] as num?)?.toInt() == id) return s;
+    }
+    return null;
+  }
+
+  void _seleccionarEsGasto(bool value) {
+    if (_isProcessing) return;
+    setState(() {
+      _esGasto = value;
+      if (value) {
+        // Un egreso que entra al Fondo de Caja es un traslado, no un gasto.
+        _contabilizarFondoCaja = false;
+      } else {
+        _idSubcategoria = null;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -549,6 +634,10 @@ class _EgresoScreenState extends State<EgresoScreen> {
 
                       const SizedBox(height: 20),
 
+                      _buildClasificacionGastoCard(),
+
+                      const SizedBox(height: 20),
+
                       Container(
                         decoration: BoxDecoration(
                           color: Colors.white,
@@ -561,10 +650,14 @@ class _EgresoScreenState extends State<EgresoScreen> {
                               _defaultCashFund != null &&
                                       !_isLoadingCashFund &&
                                       _rechazoFondo == null
-                                  ? (value) => setState(
-                                    () =>
-                                        _contabilizarFondoCaja = value ?? false,
-                                  )
+                                  ? (value) => setState(() {
+                                      _contabilizarFondoCaja = value ?? false;
+                                      if (_contabilizarFondoCaja) {
+                                        // Entrar al Fondo de Caja es un traslado.
+                                        _esGasto = false;
+                                        _idSubcategoria = null;
+                                      }
+                                    })
                                   : null,
                           title: const Text('Contabilizar en Fondo de Caja'),
                           subtitle: Text(
@@ -693,6 +786,270 @@ class _EgresoScreenState extends State<EgresoScreen> {
                 ),
               ),
     ));
+  }
+
+  Widget _buildClasificacionGastoCard() {
+    final seleccionada = _subcategoriaSeleccionada;
+    final aviso = (seleccionada?['aviso'] ?? '').toString().trim();
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: VentiqHomeTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.receipt_long,
+                color: VentiqHomeTheme.primary,
+                size: 24,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '¿Es un gasto?',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: VentiqHomeTheme.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Si lo es, elige la categoría. El sistema completa las demás '
+            'dimensiones y el Administrador podrá corregirla.',
+            style: TextStyle(
+              fontSize: 12,
+              color: VentiqHomeTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _opcionEsGasto(
+                  false,
+                  'No / clasificar después',
+                  Icons.schedule,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _opcionEsGasto(
+                  true,
+                  'Sí, es un gasto',
+                  Icons.receipt_long,
+                ),
+              ),
+            ],
+          ),
+          if (_contabilizarFondoCaja) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.blue.shade100),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 18, color: Colors.blue[700]),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Se contabilizará en Fondo de Caja: se registrará como '
+                      'traslado, no como gasto.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.blue[800],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (_esGasto) ...[
+            const SizedBox(height: 14),
+            if (_isLoadingSubcategorias)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(),
+              )
+            else if (_subcategoriasGasto.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'No hay categorías de gasto descargadas.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.orange[900],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Sincronice con conexión para descargarlas o elija '
+                      '«No / clasificar después»: el egreso llegará a la '
+                      'bandeja del Administrador.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.orange[900],
+                      ),
+                    ),
+                    if (_errorSubcategorias != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _errorSubcategorias!,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.red[700],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _isProcessing
+                          ? null
+                          : () {
+                              setState(() {
+                                _isLoadingSubcategorias = true;
+                                _errorSubcategorias = null;
+                              });
+                              _loadSubcategoriasGasto();
+                            },
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              DropdownButtonFormField<int>(
+                value: _idSubcategoria,
+                isExpanded: true,
+                menuMaxHeight: 380,
+                decoration: InputDecoration(
+                  labelText: 'Categoría del gasto',
+                  prefixIcon: const Icon(Icons.category_outlined),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                ),
+                items: _subcategoriasGasto.map((s) {
+                  final id = (s['id'] as num).toInt();
+                  return DropdownMenuItem<int>(
+                    value: id,
+                    child: Text(
+                      ExpenseSubcategoryService.etiqueta(s),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }).toList(),
+                onChanged: _isProcessing
+                    ? null
+                    : (value) => setState(() {
+                        _idSubcategoria = value;
+                        _errorSubcategorias = null;
+                      }),
+              ),
+              if (aviso.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: Text(
+                    aviso,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.orange[900],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              const Text(
+                'El Administrador podrá corregir esta clasificación desde '
+                'Gastos o desde Salidas de caja.',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: VentiqHomeTheme.textSecondary,
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _opcionEsGasto(bool value, String label, IconData icon) {
+    final selected = _esGasto == value;
+    final color = value ? VentiqHomeTheme.primary : Colors.blueGrey;
+    return InkWell(
+      onTap: _isProcessing ? null : () => _seleccionarEsGasto(value),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.08) : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? color : VentiqHomeTheme.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 22,
+              color: selected ? color : VentiqHomeTheme.textSecondary,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight:
+                    selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? color : VentiqHomeTheme.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Moneda (primero) y medio de pago (segundo) del egreso.
@@ -946,6 +1303,23 @@ class _EgresoScreenState extends State<EgresoScreen> {
     if (!_formKey.currentState!.validate()) {
       return;
     }
+    if (_esGasto && !_contabilizarFondoCaja) {
+      if (_subcategoriasGasto.isEmpty) {
+        _showErrorMessage(
+          'No hay categorías de gasto descargadas. Sincronice con conexión o '
+          'elija «No / clasificar después».',
+        );
+        return;
+      }
+      if (_idSubcategoria == null) {
+        _showErrorMessage(
+          'Seleccione la categoría del gasto o elija «No / clasificar después».',
+        );
+        return;
+      }
+    }
+    final idSubcategoriaEnvio =
+        _esGasto && !_contabilizarFondoCaja ? _idSubcategoria : null;
 
     setState(() {
       _isProcessing = true;
@@ -1010,6 +1384,7 @@ class _EgresoScreenState extends State<EgresoScreen> {
           nombreAutoriza: nombreAutoriza,
           nombreRecibe: nombreRecibe,
           contabilizarFondoCaja: _contabilizarFondoCaja,
+          idSubcategoria: idSubcategoriaEnvio,
         );
       } else {
         print('🌐 Modo online - Registrando egreso en servidor...');
@@ -1049,6 +1424,7 @@ class _EgresoScreenState extends State<EgresoScreen> {
               motivo: motivo,
               nombreAutoriza: nombreAutoriza,
               nombreRecibe: nombreRecibe,
+              idSubcategoria: idSubcategoriaEnvio,
             );
           }
 
@@ -1068,6 +1444,7 @@ class _EgresoScreenState extends State<EgresoScreen> {
               nombreAutoriza: nombreAutoriza,
               nombreRecibe: nombreRecibe,
               contabilizarFondoCaja: _contabilizarFondoCaja,
+              idSubcategoria: idSubcategoriaEnvio,
               clientUuid: clientUuid,
             );
           } else {
@@ -1113,6 +1490,21 @@ class _EgresoScreenState extends State<EgresoScreen> {
                 Text('Motivo: ${_motivoController.text}'),
                 Text('Autoriza: ${_nombreAutorizaController.text}'),
                 Text('Recibe: ${_nombreRecibeController.text}'),
+                if (result['clasificado'] == true)
+                  Text(
+                    result['estado_gasto'] == 'pendiente_aprobacion'
+                        ? 'Clasificación: gasto (pendiente de aprobación)'
+                        : 'Clasificación: gasto',
+                  )
+                else if (result['clasificacion_error'] != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'El egreso se registró, pero no se pudo clasificar como '
+                    'gasto: ${result['clasificacion_error']}. El Administrador '
+                    'podrá clasificarlo.',
+                    style: TextStyle(fontSize: 12, color: Colors.orange[800]),
+                  ),
+                ],
                 _buildInfoRow('Fecha:', _formatDate(DateTime.now().toLocal())),
                 _buildInfoRow('Hora:', _formatTime(DateTime.now().toLocal())),
               ],
@@ -1142,6 +1534,7 @@ class _EgresoScreenState extends State<EgresoScreen> {
     required String motivo,
     required String nombreAutoriza,
     required String nombreRecibe,
+    int? idSubcategoria,
   }) async {
     final userId = await _userPrefs.getUserId();
     final params = <String, dynamic>{
@@ -1157,27 +1550,39 @@ class _EgresoScreenState extends State<EgresoScreen> {
     dynamic response;
     try {
       response = await RpcM01.call(
-        'fn_registrar_egreso_offline_v2',
-        params: {...params, 'p_moneda': _selectedDivisa},
+        'fn_registrar_egreso_offline_v3',
+        params: {
+          ...params,
+          'p_moneda': _selectedDivisa,
+          'p_id_subcategoria': idSubcategoria,
+        },
       );
     } catch (e) {
-      if (!_egresoRpcAusente(e, 'fn_registrar_egreso_offline_v2')) rethrow;
+      if (!_egresoRpcAusente(e, 'fn_registrar_egreso_offline_v3')) rethrow;
       try {
         response = await RpcM01.call(
-          'fn_registrar_egreso_offline',
-          params: params,
+          'fn_registrar_egreso_offline_v2',
+          params: {...params, 'p_moneda': _selectedDivisa},
         );
       } catch (e2) {
-        if (!_egresoRpcAusente(e2, 'fn_registrar_egreso_offline')) rethrow;
-        return TurnoService.registrarEgresoParcial(
-          idTurno: idTurno,
-          montoEntrega: monto,
-          motivoEntrega: motivo,
-          nombreAutoriza: nombreAutoriza,
-          nombreRecibe: nombreRecibe,
-          idMedioPago: _selectedPaymentMethod?.id,
-          moneda: _selectedDivisa,
-        );
+        if (!_egresoRpcAusente(e2, 'fn_registrar_egreso_offline_v2')) rethrow;
+        try {
+          response = await RpcM01.call(
+            'fn_registrar_egreso_offline',
+            params: params,
+          );
+        } catch (e3) {
+          if (!_egresoRpcAusente(e3, 'fn_registrar_egreso_offline')) rethrow;
+          return TurnoService.registrarEgresoParcial(
+            idTurno: idTurno,
+            montoEntrega: monto,
+            motivoEntrega: motivo,
+            nombreAutoriza: nombreAutoriza,
+            nombreRecibe: nombreRecibe,
+            idMedioPago: _selectedPaymentMethod?.id,
+            moneda: _selectedDivisa,
+          );
+        }
       }
     }
     if (response is Map) return Map<String, dynamic>.from(response);
@@ -1220,6 +1625,7 @@ class _EgresoScreenState extends State<EgresoScreen> {
     required String nombreAutoriza,
     required String nombreRecibe,
     required bool contabilizarFondoCaja,
+    int? idSubcategoria,
     String? clientUuid,
   }) async {
     try {
@@ -1241,6 +1647,7 @@ class _EgresoScreenState extends State<EgresoScreen> {
         'es_digital': _selectedPaymentMethod?.esDigital ?? false,
         'medio_pago': _selectedPaymentMethod?.denominacion ?? 'Efectivo',
         'contabilizar_fondo_caja': contabilizarFondoCaja,
+        if (idSubcategoria != null) 'id_subcategoria_gasto': idSubcategoria,
         if (clientUuid != null) 'client_uuid': clientUuid,
       };
 
@@ -1269,6 +1676,7 @@ class _EgresoScreenState extends State<EgresoScreen> {
           'offline_id': offlineId,
           'created_offline_at': egresoData['created_offline_at'],
           'pending_sync': true,
+          if (idSubcategoria != null) 'id_subcategoria_gasto': idSubcategoria,
         });
         await _userPrefs.saveEgresosCache(updatedCache);
         print('💾 Egreso offline agregado al cache de egresos');
@@ -1354,6 +1762,13 @@ class _EgresoScreenState extends State<EgresoScreen> {
                         'Método de pago:',
                         _selectedPaymentMethod?.denominacion ?? 'N/A',
                       ),
+                      if (_esGasto && _subcategoriaSeleccionada != null)
+                        _buildDialogInfoRow(
+                          'Gasto:',
+                          ExpenseSubcategoryService.etiqueta(
+                            _subcategoriaSeleccionada!,
+                          ),
+                        ),
                       _buildDialogInfoRow(
                         'Estado:',
                         'Pendiente de sincronización',

@@ -41,6 +41,7 @@ class DeviceOfflinePrepService {
     // Obligatoria: sin esta caché el TPV bloquea la venta (D11).
     SyncModule.priceList,
     SyncModule.categories,
+    SyncModule.expenseSubcategories,
     SyncModule.products,
     SyncModule.layouts,
     SyncModule.orders,

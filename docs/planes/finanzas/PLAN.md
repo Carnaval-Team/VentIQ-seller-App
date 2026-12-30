@@ -17,19 +17,22 @@ x# Módulo de Finanzas del Admin: plan para completarlo
 | `lib/sql/finanzas/03_gastos_en_reportes.sql` (reportes solo con confirmados, en CUP) | Aplicado en newa |
 | `lib/sql/finanzas/04_salidas_fdi.sql` (gastos directos del Fondo en la bandeja) | Aplicado en newa; `_gasto_egresos` incluye movimientos `gasto` del FDI con id negativo; clasificar no mueve saldo; reclasificar anula sin devolver; anular un gasto manual del Fondo sí devuelve; anular un gasto creado desde un movimiento existente lo devuelve a la bandeja sin mover dinero (regla fijada en 05) |
 | `lib/sql/finanzas/05_aprobaciones.sql` (límite y aprobaciones) | Aplicado en newa: tabla `app_cont_config_financiera`, límite por tienda, `fn_gasto_limite_leer/guardar`, gastos/egresos sobre límite en `pendiente_aprobacion`, `fn_fin_resolver_aprobacion` corregida (confirma/descuenta o rechaza), RLS y permisos; sin escritura directa de clientes |
+| `lib/sql/finanzas/06_dashboard_reportes_presupuesto.sql` (Fase 5) | Aplicado en newa: `fn_fin_guardia` alineada con la ruta (dueño/gerente/auditor/superadmin), `_fin_resumen_base` con las cuatro dimensiones, utilidad bruta/operativa/neta y márgenes separados; `fn_fin_tendencias` y `fn_fin_flujo_caja` con costo de ventas; presupuesto por subcategoría con `fn_fin_presupuesto_guardar`, `fn_fin_presupuesto_copiar` y `fn_fin_presupuesto_vs_real`; RLS de presupuesto sin escritura directa |
+| `verify/06_dashboard_reportes_presupuesto_rollback.sql` | Ejecutado en newa con ROLLBACK: **21 comprobaciones del script OK** (identidades contables, suma de las cuatro dimensiones, auditor permitido, supervisor rechazado, guardar/editar/quitar, copia sin duplicar, RLS) más **3 comprobaciones de cruce** listado/dashboard/presupuesto (100,00 CUP en la tienda 44). Sin datos persistidos |
 | `verify/02_pruebas_newa_rollback.sql` | Ejecutado en newa antes de esta sesión: **54 comprobaciones OK**, todo revertido. Ahora incluye además el cambio de plan de la tienda 44 para el bloque FDI; **no se re-ejecutó completo**. El plan del Fondo se verificó aparte en `verify/04` (3 OK) y el flujo TPV tras `04` con 9 comprobaciones focalizadas (OK) |
 | `verify/03_salidas_fdi_rollback.sql` | Ejecutado en newa: **12 comprobaciones OK**, todo revertido |
 | `verify/04_plan_fondo_rollback.sql` | Ejecutado en newa: **3 comprobaciones OK**, todo revertido |
 | `verify/05_aprobaciones_rollback.sql` | Ejecutado en newa: **30 comprobaciones OK**, todo revertido (límite, pendiente sin descontar, gerente sin permiso, saldo insuficiente, aprobar/rechazar TPV y FDI, sin escritura directa) |
 | `verify/01_estructura_solo_lectura.sql` | Ejecutado en newa: **17/17 OK** |
 | `test/gastos_sql_contract_test.dart` | Ejecutado: **9/9 OK** |
-| Fase 4.1: rediseño visual de `/financial` y Gastos con Google Stitch | **Implementado en código; pendiente recorrido visual en la app real**: proyecto Stitch `2838417235159678433`, sistema de diseño "Inventtia Finanzas" (`assets/17011824390508782910`), pantallas escritorio y móvil aplicadas. `analyze` sin errores y **30/30 pruebas** (incluye `finance_ui_layout_test`). La inspección con CUA de Firefox no se pudo completar por falta de permiso |
+| `test/finanzas_fase5_sql_contract_test.dart` | Ejecutado: **5/5 OK** (contrato del SQL de la Fase 5: guardia, dimensiones, márgenes, tendencias con costo, presupuesto por categoría y ROLLBACK) |
+| Fase 4.1: rediseño visual de `/financial` y Gastos con Google Stitch | **Implementado en código; pendiente recorrido visual en la app real**: proyecto Stitch `2838417235159678433`, sistema de diseño "Inventtia Finanzas" (`assets/17011824390508782910`), pantallas escritorio y móvil aplicadas. `analyze` sin errores y **30/30 pruebas** (incluye `finance_ui_layout_test`). La inspección con CUA de Firefox no se pudo completar por falta de permiso. **Ajuste posterior (2026-12-30):** AppBar en `AppColors.primary` en todo el módulo Finanzas y `FinancialMenuWidget` + `EndDrawerButton` en todas sus pantallas |
 | `99_rollback.sql` (reversión) | Escrito y probado en newa con `ROLLBACK`: restaura funciones, trigger, permisos y RLS; guarda si hay gastos |
 | `fn_gasto_cuentas` / `fn_gasto_registrar`: plan Avanzado para el Fondo | Aplicado en newa y probado con rollback (3 comprobaciones) |
-| Pantallas Flutter | Fases 2 a 4 implementadas: `GastosTab`, `SalidasCajaTab`, formulario, filtros, historial, anulación, exportación Excel/PDF, clasificación individual y en lote, `LimiteGastoCard` en Configuración Financiera y `GastosAprobarDialog`; Reportes oculta aprobar/rechazar a quien no es dueño/superadmin. `gastos_fase2_test.dart` 15/15, contrato 9/9, `app_compile_test`, `no_mock_data_contract_test` y `finance_ui_layout_test` 4/4 OK (**30/30**). Rediseño 4.1 aplicado. **Falta recorrido manual web/Android** |
+| Pantallas Flutter | Fases 2 a 5 implementadas: `GastosTab`, `SalidasCajaTab`, formulario, filtros, historial, anulación, exportación Excel/PDF, clasificación individual y en lote, `LimiteGastoCard` en Configuración Financiera y `GastosAprobarDialog`; Reportes oculta aprobar/rechazar a quien no es dueño/superadmin. Dashboard Financiero rediseñado con estado de resultados, composición de gastos, análisis por cuatro dimensiones, tendencias con costo de ventas y productos rentables; Reportes con selector de mes, rentabilidad, proyecciones, presupuesto editable/copiable y aprobaciones; Historial con filtro corregido. `gastos_fase2_test.dart` 15/15, `gastos_sql_contract_test.dart` 9/9, `finanzas_fase5_sql_contract_test.dart` 5/5, `finance_ui_layout_test.dart` 4/4, `app_compile_test` y `no_mock_data_contract_test` OK (**36/36**). Rediseño 4.1 mantenido. **Falta recorrido manual web/Android y pase a main con reversión** |
 | Main | Sin tocar |
 
-**Newa:** Gastos ya guarda, edita y anula mediante RPC y respeta el límite/aprobaciones; los clientes no escriben directamente en las tablas. Falta el recorrido manual en web y Android y la fase 5 (dashboard, reportes y presupuesto).
+**Newa:** Gastos ya guarda, edita y anula mediante RPC y respeta el límite/aprobaciones; los clientes no escriben directamente en las tablas. La Fase 5 (dashboard, reportes y presupuesto) está aplicada y verificada en newa. Falta el recorrido manual en web y Android, el pase a main con su reversión y la Fase 6.
 
 ## 1. Resultado esperado
 
@@ -258,14 +261,14 @@ Sustituye a «Operaciones pendientes».
 **Listo cuando:** `/financial` y Gastos se ven consistentes, elegantes y sin desbordes en escritorio y móvil, conservan todas las funciones y reglas actuales y pasan las verificaciones.
 
 ### Fase 5. Dashboard, reportes y presupuesto
-- [ ] Estado de resultados del apartado 5, por función y por naturaleza (R1), y gráfico corregido (R3).
-- [ ] Análisis de gastos fijos y variables, y de operativos y no operativos.
-- [ ] Tendencias con costo de ventas (R7), margen bruto correcto (R9) y lectura segura de números (R8).
-- [ ] Quitar la rotación de inventario hasta que haya un cálculo real (R2).
-- [ ] Crear, editar y copiar presupuestos del mes anterior, por categoría (R4).
-- [ ] Selector de periodo en reportes, filtro del historial (R6) y acceso del auditor (R10).
+- [x] Estado de resultados del apartado 5, por función y por naturaleza (R1), y gráfico corregido (R3): `fn_fin_resumen` devuelve las cuatro dimensiones y utilidades; el dashboard muestra el estado de resultados completo y una dona de composición de gastos por función (sin restar dos veces el costo de ventas).
+- [x] Análisis de gastos fijos y variables, y de operativos y no operativos: escalares y arreglos por comportamiento/relación en `fn_fin_resumen`, con tarjetas de análisis en el dashboard.
+- [x] Tendencias con costo de ventas (R7), margen bruto correcto (R9) y lectura segura de números (R8): `fn_fin_tendencias` y `fn_fin_flujo_caja` usan `_fin_resumen_base`; `gross_margin` usa `margen_bruto_pct`; el dashboard convierte todo con `_num`.
+- [x] Quitar la rotación de inventario hasta que haya un cálculo real (R2): se retiró el KPI; el inventario real sigue disponible en la RPC.
+- [x] Crear, editar y copiar presupuestos del mes anterior, por categoría (R4): presupuesto por subcategoría, RPC `fn_fin_presupuesto_guardar`/`fn_fin_presupuesto_copiar`, pestaña Presupuesto con agregar/editar/quitar/copiar y comparación con gasto real por categoría.
+- [x] Selector de periodo en reportes, filtro del historial (R6) y acceso del auditor (R10): selector de mes en Reportes; `getActivityHistory` aplica el filtro a los datos y a la paginación; `fn_fin_guardia` acepta dueño/gerente/auditor/superadmin y `ProfitGate` usa `financial.view` en dashboard/reportes.
 
-**Listo cuando:** el gasto del periodo coincide en listado, dashboard, reportes y presupuesto, y la suma de cada dimensión da el mismo total.
+**Listo cuando:** el gasto del periodo coincide en listado, dashboard, reportes y presupuesto, y la suma de cada dimensión da el mismo total. **Verificado en newa:** 100,00 CUP coinciden en `fn_gasto_listar`, `fn_fin_resumen` y `fn_fin_presupuesto_vs_real`; las sumas por naturaleza, función, comportamiento y relación dan el mismo total (script `verify/06` + 3 cruces). **Pendiente:** recorrido visual manual web/Android y script de reversión de la Fase 5 para el pase a main (la base de main sigue sin tocar).
 
 ### Fase 6. Clasificación en el TPV
 - [ ] Preguntar al vendedor «¿es un gasto?» y, si lo es, la subcategoría. No se le piden las cuatro dimensiones.
@@ -313,6 +316,6 @@ Los scripts irán en `ventiq_admin_app/lib/sql/finanzas/`, numerados. Los fallos
 Por indicación del usuario se continuó el plan: fases 0 a 4 implementadas en newa y en el Admin (código + pruebas locales). Pendiente:
 1. Completar el recorrido visual manual web/móvil de `/financial` y Gastos; el rediseño de la fase 4.1 ya está implementado y con análisis/pruebas en verde. Revisar acabados finos (iconografía, espaciados) y corregir lo que aparezca.
 2. Recorrido manual con dueño, gerente y auditor en web y Android (apartado 9) antes de dar por cerradas las fases 2 a 4.
-3. Fase 5 (Dashboard, reportes y presupuesto): estado de resultados por función y naturaleza, gastos fijos/variables, operativos/no operativos, tendencias con costo de ventas, márgenes correctos, presupuesto por categoría y acceso del auditor.
+3. Fase 5 (Dashboard, reportes y presupuesto): implementada en newa y con pruebas locales en verde. Falta el recorrido visual manual web/Android, el script de reversión y el pase a main.
 4. Confirmar o cambiar P1 a P6, P8 y P9 (apartado 3). Lo ya aplicado en newa se ajusta si cambias algo. En particular, la bandeja quedó por defecto en «Todo el historial» (P1 proponía desde el mes de activación).
 5. Primer pase a main al terminar la fase 4.1/5, con `01` a `05`, `verify/01`, `verify/02`, `verify/03`, `verify/04`, `verify/05` y `99_rollback.sql` (main sigue sin tocar; el MCP de producción es de solo lectura).

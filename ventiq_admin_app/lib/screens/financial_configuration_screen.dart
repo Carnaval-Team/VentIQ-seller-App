@@ -9,6 +9,7 @@ import 'cost_assignments_management_screen.dart';
 import 'finanzas/limite_gasto_card.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 
 class FinancialConfigurationScreen extends StatefulWidget {
   const FinancialConfigurationScreen({Key? key}) : super(key: key);
@@ -61,12 +62,13 @@ class _FinancialConfigurationScreenState extends State<FinancialConfigurationScr
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
-          const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadConfigurationStats,
             tooltip: 'Actualizar',
           ),
+          const FinancialMenuWidget(),
+          const EndDrawerButton(),
         ],
       ),
       endDrawer: const AdminDrawer(),

@@ -3,6 +3,7 @@ import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 
 class CostAuditScreen extends StatefulWidget {
   const CostAuditScreen({Key? key}) : super(key: key);
@@ -136,6 +137,7 @@ class _CostAuditScreenState extends State<CostAuditScreen> {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const FinancialMenuWidget(),
           const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.filter_list),

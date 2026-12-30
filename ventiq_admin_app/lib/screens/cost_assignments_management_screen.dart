@@ -3,6 +3,7 @@ import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 
 class CostAssignmentsManagementScreen extends StatefulWidget {
   const CostAssignmentsManagementScreen({super.key});
@@ -100,6 +101,7 @@ class _CostAssignmentsManagementScreenState extends State<CostAssignmentsManagem
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          const FinancialMenuWidget(),
           const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),

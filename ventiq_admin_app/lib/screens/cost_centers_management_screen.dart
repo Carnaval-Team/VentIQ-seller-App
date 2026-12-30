@@ -3,6 +3,7 @@ import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 
 class CostCentersManagementScreen extends StatefulWidget {
   const CostCentersManagementScreen({Key? key}) : super(key: key);
@@ -43,7 +44,7 @@ class _CostCentersManagementScreenState extends State<CostCentersManagementScree
     return Scaffold(
       appBar: AppBar(
         leading: const AdminBackButton(color: Colors.white),
-        actions: const [EndDrawerButton()],
+        actions: const [FinancialMenuWidget(), EndDrawerButton()],
         title: const Text('Centros de Costo'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

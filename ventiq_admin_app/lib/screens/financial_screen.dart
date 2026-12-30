@@ -42,6 +42,7 @@ class _FinancialScreenState extends State<FinancialScreen>
   List<Map<String, dynamic>> _recentActivities = [];
   bool _canEditFinancial = false;
   bool _canViewGanancias = false;
+  bool _canViewReports = false;
 
   @override
   void initState() {
@@ -70,11 +71,14 @@ class _FinancialScreenState extends State<FinancialScreen>
     final results = await Future.wait([
       NavigationGuard.canPerformAction('financial.edit'),
       PermissionsService().canViewGanancias(),
+      NavigationGuard.canPerformAction('financial.view'),
+      PermissionsService().isSuperAdmin(),
     ]);
     if (!mounted) return;
     setState(() {
       _canEditFinancial = results[0];
       _canViewGanancias = results[1];
+      _canViewReports = results[2] || results[3];
     });
   }
 
@@ -82,8 +86,7 @@ class _FinancialScreenState extends State<FinancialScreen>
     if (inicial && mounted) {
       setState(() => _isLoading = true);
     }
-    _idTiendaCargada =
-        _storeService.selectedStore?.id ?? _idTiendaCargada;
+    _idTiendaCargada = _storeService.selectedStore?.id ?? _idTiendaCargada;
     await _checkConfigurationStatus();
     await _loadPendingOperationsCount();
     await _loadRecentActivities();
@@ -109,8 +112,8 @@ class _FinancialScreenState extends State<FinancialScreen>
 
   Future<void> _loadPendingOperationsCount() async {
     try {
-      final count =
-          await _financialService.getPendingOperationsCountOptimized();
+      final count = await _financialService
+          .getPendingOperationsCountOptimized();
       if (!mounted) return;
       setState(() {
         _pendingOperationsCount = count;
@@ -127,9 +130,7 @@ class _FinancialScreenState extends State<FinancialScreen>
 
   Future<void> _loadRecentActivities() async {
     try {
-      final activities = await _financialService.getRecentActivities(
-        limit: 5,
-      );
+      final activities = await _financialService.getRecentActivities(limit: 5);
       if (!mounted) return;
       setState(() {
         _recentActivities = activities;
@@ -173,7 +174,10 @@ class _FinancialScreenState extends State<FinancialScreen>
     }
   }
 
-  Future<void> _abrirGastos({int initialTab = 0, bool abrirNuevo = false}) async {
+  Future<void> _abrirGastos({
+    int initialTab = 0,
+    bool abrirNuevo = false,
+  }) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -194,9 +198,7 @@ class _FinancialScreenState extends State<FinancialScreen>
   Future<void> _abrirHistorial() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => const FinancialActivityHistoryScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => const FinancialActivityHistoryScreen()),
     );
     if (mounted) await _loadData();
   }
@@ -214,19 +216,19 @@ class _FinancialScreenState extends State<FinancialScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: AppColors.textPrimary,
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        leading: const AdminBackButton(color: AppColors.textPrimary),
+        leading: const AdminBackButton(color: Colors.white),
         titleSpacing: 0,
         title: Text(
           compact ? 'Finanzas' : 'Módulo Financiero',
           style: TextStyle(
             fontSize: compact ? 19 : 20,
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            color: Colors.white,
           ),
         ),
         actions: [
@@ -235,21 +237,19 @@ class _FinancialScreenState extends State<FinancialScreen>
             onPressed: _isLoading ? null : () => _loadData(),
             tooltip: 'Actualizar',
           ),
-          const AppBarStoreSelectorWidget(
-            showStoreName: true,
-            foregroundColor: AppColors.textPrimary,
-            backgroundColor: Colors.white,
-            borderColor: AppColors.border,
-          ),
-          if (!compact)
-            const FinancialMenuWidget(iconColor: AppColors.textPrimary),
+          if (compact)
+            const AppBarStoreSelectorWidget()
+          else
+            const AppBarStoreSelectorWidget(
+              showStoreName: true,
+              foregroundColor: Colors.white,
+              backgroundColor: Color(0x33FFFFFF),
+              borderColor: Color(0x55FFFFFF),
+            ),
+          const FinancialMenuWidget(),
           const EndDrawerButton(),
           const SizedBox(width: 2),
         ],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, thickness: 1, color: AppColors.border),
-        ),
       ),
       endDrawer: const AdminDrawer(),
       body: _isLoading ? _buildLoading() : _buildBody(compact),
@@ -324,8 +324,7 @@ class _FinancialScreenState extends State<FinancialScreen>
   }
 
   Widget _buildHero(bool compact) {
-    final storeName =
-        _storeService.selectedStore?.denominacion ?? 'tu tienda';
+    final storeName = _storeService.selectedStore?.denominacion ?? 'tu tienda';
     final statusColor = _isConfigured
         ? AppColors.success
         : (_configError != null ? AppColors.error : AppColors.warning);
@@ -528,9 +527,7 @@ class _FinancialScreenState extends State<FinancialScreen>
     final pendientesConError = _pendingCountError != null;
     final pendientesColor = pendientesConError
         ? AppColors.error
-        : (_pendingOperationsCount > 0
-              ? AppColors.warning
-              : AppColors.success);
+        : (_pendingOperationsCount > 0 ? AppColors.warning : AppColors.success);
     final pendientes = FinanceKpiCard(
       label: 'Salidas pendientes',
       value: pendientesConError ? '—' : '$_pendingOperationsCount',
@@ -552,15 +549,12 @@ class _FinancialScreenState extends State<FinancialScreen>
       onAction: pendientesConError
           ? _loadPendingOperationsCount
           : () => _abrirGastos(initialTab: 1),
-      onTap: pendientesConError
-          ? null
-          : () => _abrirGastos(initialTab: 1),
+      onTap: pendientesConError ? null : () => _abrirGastos(initialTab: 1),
     );
 
     final actividad = FinanceKpiCard(
       label: 'Actividad reciente',
-      value:
-          _activitiesError != null ? '—' : '${_recentActivities.length}',
+      value: _activitiesError != null ? '—' : '${_recentActivities.length}',
       icon: Icons.history,
       accent: AppColors.primary,
       valueColor: AppColors.primary,
@@ -570,7 +564,9 @@ class _FinancialScreenState extends State<FinancialScreen>
       actionLabel: _activitiesError != null
           ? 'Reintentar'
           : (_recentActivities.isNotEmpty ? 'Ver todo' : null),
-      onAction: _activitiesError != null ? _loadRecentActivities : _abrirHistorial,
+      onAction: _activitiesError != null
+          ? _loadRecentActivities
+          : _abrirHistorial,
       onTap: _activitiesError != null ? null : _abrirHistorial,
     );
 
@@ -647,12 +643,12 @@ class _FinancialScreenState extends State<FinancialScreen>
   Widget _buildModules(bool compact) {
     final pendientesBadge =
         _pendingCountError == null && _pendingOperationsCount > 0
-            ? (compact
-                  ? '$_pendingOperationsCount'
-                  : '$_pendingOperationsCount pendientes')
-            : null;
+        ? (compact
+              ? '$_pendingOperationsCount'
+              : '$_pendingOperationsCount pendientes')
+        : null;
     final modules = <_FinanceModule>[
-      if (_canViewGanancias)
+      if (_canViewReports)
         const _FinanceModule(
           title: 'Dashboard',
           subtitle: 'KPIs y métricas en tiempo real',
@@ -660,7 +656,7 @@ class _FinancialScreenState extends State<FinancialScreen>
           color: AppColors.primary,
           route: '/financial-dashboard',
         ),
-      if (_canViewGanancias)
+      if (_canViewReports)
         const _FinanceModule(
           title: 'Reportes',
           subtitle: 'Análisis y proyecciones',
@@ -701,7 +697,9 @@ class _FinancialScreenState extends State<FinancialScreen>
             final double cardWidth;
             final double cardHeight;
             if (n == 1) {
-              cardWidth = compact ? maxWidth : maxWidth.clamp(0, 380).toDouble();
+              cardWidth = compact
+                  ? maxWidth
+                  : maxWidth.clamp(0, 380).toDouble();
               cardHeight = compact ? 132.0 : 96.0;
             } else if (compact || maxWidth / n < 270) {
               cardWidth = (maxWidth - 12) / 2;
@@ -726,8 +724,7 @@ class _FinancialScreenState extends State<FinancialScreen>
                       accent: module.color,
                       badge: module.badge,
                       compact: usarCompacto,
-                      onTap: module.onTap ??
-                          () => _abrirRuta(module.route!),
+                      onTap: module.onTap ?? () => _abrirRuta(module.route!),
                     ),
                   ),
               ],
@@ -787,11 +784,7 @@ class _FinancialScreenState extends State<FinancialScreen>
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
             child: Column(
               children: [
-                Icon(
-                  Icons.history,
-                  size: 42,
-                  color: Colors.grey.shade400,
-                ),
+                Icon(Icons.history, size: 42, color: Colors.grey.shade400),
                 const SizedBox(height: 10),
                 const Text(
                   'No hay actividades recientes',
@@ -836,8 +829,7 @@ class _FinancialScreenState extends State<FinancialScreen>
 
   Widget _buildActivityRow(Map<String, dynamic> activity, bool compact) {
     final tipo = activity['tipo_actividad'] as String? ?? 'unknown';
-    final descripcion =
-        activity['descripcion'] as String? ?? 'Sin descripción';
+    final descripcion = activity['descripcion'] as String? ?? 'Sin descripción';
     final fecha = activity['fecha_actividad'] != null
         ? DateTime.tryParse(activity['fecha_actividad'].toString()) ??
               DateTime.now()
@@ -847,9 +839,7 @@ class _FinancialScreenState extends State<FinancialScreen>
         ? rawMonto
         : num.tryParse(rawMonto?.toString() ?? '');
     final metadata = activity['metadata'];
-    final moneda = metadata is Map
-        ? metadata['moneda']?.toString()
-        : null;
+    final moneda = metadata is Map ? metadata['moneda']?.toString() : null;
 
     final visual = _activityVisual(tipo);
     final amountText = monto == null ? null : formatoMonto(monto, moneda);
@@ -862,11 +852,7 @@ class _FinancialScreenState extends State<FinancialScreen>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          FinanceIconTile(
-            icon: visual.icon,
-            accent: visual.color,
-            size: 36,
-          ),
+          FinanceIconTile(icon: visual.icon, accent: visual.color, size: 36),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -914,10 +900,7 @@ class _FinancialScreenState extends State<FinancialScreen>
                     ),
                   )
                 else
-                  FinanceStatusPill(
-                    label: visual.label,
-                    color: visual.color,
-                  ),
+                  FinanceStatusPill(label: visual.label, color: visual.color),
                 if (amountText != null) ...[
                   const SizedBox(height: 2),
                   Text(
@@ -955,11 +938,7 @@ class _FinancialScreenState extends State<FinancialScreen>
         );
       case 'gasto_anulado':
       case 'gasto_eliminado':
-        return const _ActivityVisual(
-          Icons.block,
-          AppColors.error,
-          'Anulado',
-        );
+        return const _ActivityVisual(Icons.block, AppColors.error, 'Anulado');
       case 'egreso_clasificado':
         return const _ActivityVisual(
           Icons.swap_horiz,

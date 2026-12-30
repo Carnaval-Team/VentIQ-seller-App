@@ -2174,7 +2174,10 @@ class FinancialService {
     String? tipoActividad,
   }) async {
     try {
-      final storeId = await _getStoreId();
+      final storeId = await _userPrefs.getIdTienda();
+      if (storeId == null) {
+        throw Exception('No hay una tienda seleccionada');
+      }
       final offset = (page - 1) * limit;
 
       var query = _supabase
@@ -2188,21 +2191,21 @@ class FinancialService {
       }
 
       // Obtener actividades con paginación
-      final response = await _supabase
-          .from('app_cont_historial_actividades')
-          .select('*')
-          .eq('id_tienda', storeId)
+      final response = await query
           .order('fecha_actividad', ascending: false)
           .range(offset, offset + limit - 1);
 
       final activities = List<Map<String, dynamic>>.from(response);
 
-      // Verificar si hay más actividades
-      final nextPageResponse = await _supabase
+      // Verificar si hay más actividades aplicando el mismo filtro.
+      var nextQuery = _supabase
           .from('app_cont_historial_actividades')
           .select('id')
-          .eq('id_tienda', storeId)
-          .range(offset + limit, offset + limit);
+          .eq('id_tienda', storeId);
+      if (tipoActividad != null && tipoActividad != 'all') {
+        nextQuery = nextQuery.eq('tipo_actividad', tipoActividad);
+      }
+      final nextPageResponse = await nextQuery.range(offset + limit, offset + limit);
 
       final hasMore = nextPageResponse.isNotEmpty;
 
@@ -2214,12 +2217,7 @@ class FinancialService {
       };
     } catch (e) {
       print('❌ Error obteniendo historial de actividades: $e');
-      return {
-        'data': <Map<String, dynamic>>[],
-        'hasMore': false,
-        'page': page,
-        'limit': limit,
-      };
+      rethrow;
     }
   }
 
