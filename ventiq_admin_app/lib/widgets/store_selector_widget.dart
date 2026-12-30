@@ -306,7 +306,18 @@ class _StoreSelectorWidgetState extends State<StoreSelectorWidget> {
 
 /// Widget especializado para usar en AppBar
 class AppBarStoreSelectorWidget extends StatefulWidget {
-  const AppBarStoreSelectorWidget({super.key});
+  final bool showStoreName;
+  final Color foregroundColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
+
+  const AppBarStoreSelectorWidget({
+    super.key,
+    this.showStoreName = false,
+    this.foregroundColor = Colors.white,
+    this.backgroundColor,
+    this.borderColor,
+  });
 
   @override
   State<AppBarStoreSelectorWidget> createState() =>
@@ -561,12 +572,14 @@ class _AppBarStoreSelectorWidgetState extends State<AppBarStoreSelectorWidget> {
     if (storeService.isLoading) {
       return Container(
         margin: const EdgeInsets.only(right: 8),
-        child: const SizedBox(
+        child: SizedBox(
           width: 16,
           height: 16,
           child: CircularProgressIndicator(
             strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+            valueColor: AlwaysStoppedAnimation<Color>(
+              widget.foregroundColor,
+            ),
           ),
         ),
       );
@@ -575,8 +588,60 @@ class _AppBarStoreSelectorWidgetState extends State<AppBarStoreSelectorWidget> {
     final selectedStore = storeService.selectedStore;
     if (selectedStore == null) return const SizedBox.shrink();
 
+    if (widget.showStoreName) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: Material(
+          color: widget.backgroundColor ?? Colors.transparent,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: widget.borderColor ??
+                  widget.foregroundColor.withOpacity(0.25),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _showStoreSelectionDialog,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.storefront_outlined,
+                    size: 16,
+                    color: widget.foregroundColor,
+                  ),
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 110),
+                    child: Text(
+                      selectedStore.denominacion,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: widget.foregroundColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: widget.foregroundColor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return IconButton(
-      icon: const Icon(Icons.store, color: Colors.white),
+      icon: Icon(Icons.store, color: widget.foregroundColor),
       onPressed: _showStoreSelectionDialog,
       tooltip: 'Seleccionar Tienda: ${selectedStore.denominacion}',
     );

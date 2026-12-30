@@ -5,6 +5,7 @@ import '../services/currency_display_service.dart';
 import '../widgets/currency_converter_widget.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 
 /// Pantalla para visualizar tasas de cambio (solo lectura)
 class ExchangeRatesScreen extends StatefulWidget {
@@ -83,6 +84,7 @@ class _ExchangeRatesScreenState extends State<ExchangeRatesScreen> {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
+          const FinancialMenuWidget(),
           const EndDrawerButton(),
           IconButton(
             icon: const Icon(Icons.refresh),

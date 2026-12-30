@@ -864,6 +864,8 @@ class PermissionsService {
     // Finanzas
     'financial.view': [UserRole.gerente, UserRole.auditor],
     'financial.edit': [UserRole.gerente],
+    'financial.approve': [UserRole.dueno],
+    'financial.limit': [UserRole.dueno],
 
     // Configuración
     'settings.view': [UserRole.gerente, UserRole.supervisor],

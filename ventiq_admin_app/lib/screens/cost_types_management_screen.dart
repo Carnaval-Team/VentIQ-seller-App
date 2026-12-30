@@ -3,6 +3,8 @@ import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../services/permissions_service.dart';
 import '../services/user_preferences_service.dart';
+import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 
 /// Nomenclador global de tipos de costo adicional (Flete, Aduana, Importadora,
 /// Seguro...). Diseño: `docs/design/compras-costos-adicionales.png`
@@ -229,8 +231,11 @@ class _CostTypesManagementScreenState extends State<CostTypesManagementScreen> {
             tooltip: 'Actualizar',
             onPressed: !_isLoading ? _cargar : null,
           ),
+          const FinancialMenuWidget(),
+          const EndDrawerButton(),
         ],
       ),
+      endDrawer: const AdminDrawer(),
       body: !_accessChecked || _isLoading
           ? const Center(child: CircularProgressIndicator())
           : (!_isSuperAdmin && _idTienda == null)

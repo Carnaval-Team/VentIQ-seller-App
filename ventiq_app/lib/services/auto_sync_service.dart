@@ -9,6 +9,7 @@ import 'escrituras_en_vuelo.dart';
 import 'user_preferences_service.dart';
 import 'puntos_local_service.dart';
 import 'category_service.dart';
+import 'expense_subcategory_service.dart';
 import 'product_service.dart';
 import 'payment_method_service.dart';
 import '../models/payment_method.dart' as pm;
@@ -469,9 +470,11 @@ class AutoSyncService {
     final data = await _userPreferencesService.getOfflineData();
     final cats = data?['categories'];
     final products = data?['products'];
+    final expCats = data?['expense_subcategories'];
     final sinCategorias = cats is! List || cats.isEmpty;
     final sinProductos = products is! Map || products.isEmpty;
-    return sinCategorias || sinProductos;
+    final sinCategoriasGasto = expCats is! List || expCats.isEmpty;
+    return sinCategorias || sinProductos || sinCategoriasGasto;
   }
 
   /// Módulos de la pasada automática (respeta frecuencias periódicas).
@@ -498,6 +501,7 @@ class AutoSyncService {
       // Primera pasada post-login / wipe: no esperar al ciclo %3/%5.
       _syncCount = 0;
       modules.add(SyncModule.categories);
+      modules.add(SyncModule.expenseSubcategories);
       modules.add(SyncModule.products);
       modules.add(SyncModule.layouts);
       print(
@@ -506,6 +510,7 @@ class AutoSyncService {
     } else {
       if (_syncCount == 0 || _syncCount % 3 == 0) {
         modules.add(SyncModule.categories);
+        modules.add(SyncModule.expenseSubcategories);
       }
       if (_syncCount == 0 || _syncCount % 5 == 0) {
         modules.add(SyncModule.products);
@@ -541,6 +546,7 @@ class AutoSyncService {
     };
     if (await _offlineCatalogoVacio()) {
       modules.add(SyncModule.categories);
+      modules.add(SyncModule.expenseSubcategories);
       modules.add(SyncModule.products);
       modules.add(SyncModule.layouts);
     }
@@ -754,6 +760,14 @@ class AutoSyncService {
           },
         )
         .toList();
+  }
+
+  /// Categorías de gasto que el TPV puede usar sin conexión. Solo se ofrecen
+  /// las que mueven dinero (`sale_dinero = true`).
+  Future<List<Map<String, dynamic>>> _syncExpenseSubcategories() async {
+    final idTienda = await _userPreferencesService.getIdTienda();
+    if (idTienda == null) throw Exception('Sin id de tienda');
+    return ExpenseSubcategoryService().descargar(idTienda);
   }
 
   /// Sincronizar productos con detalles completos
@@ -5845,6 +5859,7 @@ class AutoSyncService {
         SyncModule.promotions,
         SyncModule.priceList,
         SyncModule.categories,
+        SyncModule.expenseSubcategories,
         SyncModule.products,
         SyncModule.layouts,
         SyncModule.turno,
@@ -6115,6 +6130,15 @@ class AutoSyncService {
       await run(SyncModule.categories, 'Categorías', () async {
         syncedData['categories'] = await _syncCategories();
       });
+
+      await run(
+        SyncModule.expenseSubcategories,
+        'Categorías de gasto',
+        () async {
+          syncedData['expense_subcategories'] =
+              await _syncExpenseSubcategories();
+        },
+      );
 
       await run(SyncModule.products, 'Productos', () async {
         syncedData['products'] = await _syncProducts();
@@ -6442,6 +6466,7 @@ enum SyncModule {
   /// caché.
   priceList,
   categories,
+  expenseSubcategories,
   products,
   layouts,
   orders,
@@ -6479,6 +6504,7 @@ abstract final class SyncModuleCatalog {
     SyncModule.promotions,
     SyncModule.priceList,
     SyncModule.categories,
+    SyncModule.expenseSubcategories,
     SyncModule.products,
     SyncModule.layouts,
     SyncModule.turno,
@@ -6536,6 +6562,7 @@ extension SyncModuleX on SyncModule {
     SyncModule.promotions => 'Promociones',
     SyncModule.priceList => 'Lista de precios del TPV',
     SyncModule.categories => 'Categorías',
+    SyncModule.expenseSubcategories => 'Categorías de gasto',
     SyncModule.products => 'Productos',
     SyncModule.layouts => 'Ubicaciones / layouts',
     SyncModule.orders => 'Órdenes',

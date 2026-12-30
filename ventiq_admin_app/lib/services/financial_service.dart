@@ -2148,7 +2148,10 @@ class FinancialService {
     int limit = 10,
   }) async {
     try {
-      final storeId = await _getStoreId();
+      final storeId = await _userPrefs.getIdTienda();
+      if (storeId == null) {
+        throw Exception('No hay una tienda seleccionada');
+      }
 
       final response = await _supabase
           .from('app_cont_historial_actividades')
@@ -2160,7 +2163,7 @@ class FinancialService {
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       print('❌ Error obteniendo actividades recientes: $e');
-      return [];
+      rethrow;
     }
   }
 
@@ -2171,7 +2174,10 @@ class FinancialService {
     String? tipoActividad,
   }) async {
     try {
-      final storeId = await _getStoreId();
+      final storeId = await _userPrefs.getIdTienda();
+      if (storeId == null) {
+        throw Exception('No hay una tienda seleccionada');
+      }
       final offset = (page - 1) * limit;
 
       var query = _supabase
@@ -2185,21 +2191,21 @@ class FinancialService {
       }
 
       // Obtener actividades con paginación
-      final response = await _supabase
-          .from('app_cont_historial_actividades')
-          .select('*')
-          .eq('id_tienda', storeId)
+      final response = await query
           .order('fecha_actividad', ascending: false)
           .range(offset, offset + limit - 1);
 
       final activities = List<Map<String, dynamic>>.from(response);
 
-      // Verificar si hay más actividades
-      final nextPageResponse = await _supabase
+      // Verificar si hay más actividades aplicando el mismo filtro.
+      var nextQuery = _supabase
           .from('app_cont_historial_actividades')
           .select('id')
-          .eq('id_tienda', storeId)
-          .range(offset + limit, offset + limit);
+          .eq('id_tienda', storeId);
+      if (tipoActividad != null && tipoActividad != 'all') {
+        nextQuery = nextQuery.eq('tipo_actividad', tipoActividad);
+      }
+      final nextPageResponse = await nextQuery.range(offset + limit, offset + limit);
 
       final hasMore = nextPageResponse.isNotEmpty;
 
@@ -2211,12 +2217,7 @@ class FinancialService {
       };
     } catch (e) {
       print('❌ Error obteniendo historial de actividades: $e');
-      return {
-        'data': <Map<String, dynamic>>[],
-        'hasMore': false,
-        'page': page,
-        'limit': limit,
-      };
+      rethrow;
     }
   }
 
@@ -2642,125 +2643,39 @@ class FinancialService {
     }
   }
 
-  /// Obtener el conteo optimizado de operaciones pendientes usando RPC
+  /// Contador único de pendientes (G7): usa la misma bandeja que
+  /// `fn_gasto_pendientes` y `fn_gasto_clasificar_egresos`.
+  /// No hay cálculo alternativo en el cliente: si la RPC falla se propaga el
+  /// error para que la pantalla lo muestre en vez de enseñar un cero falso.
   Future<int> getPendingOperationsCountOptimized({
     String? startDate,
     String? endDate,
   }) async {
-    try {
-      print('🔢 Obteniendo conteo de operaciones pendientes con RPC...');
-
-      final storeId = await _getStoreId();
-      final userId = _supabase.auth.currentUser?.id;
-
-      print('📊 Parámetros RPC:');
-      print('   - ID Tienda: $storeId');
-      print('   - Usuario UUID: $userId');
-      print('   - Fecha inicio: $startDate');
-      print('   - Fecha fin: $endDate');
-
-      // PRIORIDAD 1: Llamar función RPC optimizada
-      final response = await _supabase.rpc(
-        'fn_count_pending_operations_optimized',
-        params: {
-          'p_id_tienda': storeId,
-          'p_fecha_inicio': startDate,
-          'p_fecha_fin': endDate,
-          'p_user_uuid': userId,
-        },
+    final storeId = await _userPrefs.getIdTienda();
+    if (storeId == null) {
+      throw Exception('No hay una tienda seleccionada');
+    }
+    final userId = _supabase.auth.currentUser?.id;
+    final response = await _supabase.rpc(
+      'fn_count_pending_operations_optimized',
+      params: {
+        'p_id_tienda': storeId,
+        'p_fecha_inicio': startDate,
+        'p_fecha_fin': endDate,
+        'p_user_uuid': userId,
+      },
+    );
+    if (response == null || response is! Map) {
+      throw Exception('Respuesta inválida del contador de pendientes');
+    }
+    final result = Map<String, dynamic>.from(response);
+    if (result['success'] != true) {
+      throw Exception(
+        (result['error'] ?? 'No se pudo obtener el contador de pendientes')
+            .toString(),
       );
-
-      print('📥 Respuesta RPC recibida: $response');
-
-      // Validar respuesta de RPC
-      if (response != null) {
-        final result = response as Map<String, dynamic>;
-
-        print('🔍 Analizando resultado RPC:');
-        print('   - Success: ${result['success']}');
-        print('   - Error: ${result['error']}');
-        print('   - Error Detail: ${result['error_detail']}');
-        print('   - Debug Info: ${result['debug_info']}');
-
-        if (result['success'] == true) {
-          final totalCount = result['total_count'] as int? ?? 0;
-          final recepcionesCount = result['recepciones_count'] as int? ?? 0;
-          final entregasCount = result['entregas_count'] as int? ?? 0;
-
-          print(
-            '✅ RPC exitosa - Total: $totalCount (Recepciones: $recepcionesCount, Entregas: $entregasCount)',
-          );
-          return totalCount;
-        } else {
-          final errorMsg = result['error'] ?? 'Error desconocido';
-          final errorDetail = result['error_detail'] ?? '';
-          final debugInfo = result['debug_info'] ?? '';
-
-          print('⚠️ RPC falló:');
-          print('   - Error: $errorMsg');
-          print('   - Detalle: $errorDetail');
-          print('   - Debug: $debugInfo');
-          print('   - SQL State: ${result['error_code']}');
-        }
-      } else {
-        print('⚠️ RPC retornó null - posible error de conexión o permisos');
-      }
-    } catch (e, stackTrace) {
-      print('❌ Error en RPC: $e');
-      print('📍 Stack trace: $stackTrace');
-
-      // Verificar si es un error específico de Supabase
-      if (e.toString().contains('PostgrestException')) {
-        print('🔍 Error de PostgreSQL detectado');
-      } else if (e.toString().contains('SocketException')) {
-        print('🔍 Error de conexión de red detectado');
-      } else if (e.toString().contains('TimeoutException')) {
-        print('🔍 Error de timeout detectado');
-      }
     }
-
-    // PRIORIDAD 2: Fallback simple si RPC falla
-    print('🔄 Usando fallback simplificado...');
-    return await _getSimplePendingCount();
-  }
-
-  /// Fallback simplificado para conteo de operaciones pendientes
-  Future<int> _getSimplePendingCount() async {
-    try {
-      final storeId = await _getStoreId();
-
-      // Conteo simple: solo recepciones sin gastos registrados
-      final pendingReceptions = await _supabase
-          .from('app_dat_operacion_recepcion')
-          .select(
-            'id_operacion, app_dat_operaciones!inner(id, id_tienda, id_tipo_operacion)',
-          )
-          .eq('app_dat_operaciones.id_tienda', storeId)
-          .eq('app_dat_operaciones.id_tipo_operacion', 1);
-
-      // Obtener gastos ya registrados
-      final existingExpenses = await _supabase
-          .from('app_cont_gastos')
-          .select('id_referencia_origen')
-          .inFilter('tipo_origen', ['recepcion', 'operacion_recepcion'])
-          .not('id_referencia_origen', 'is', null);
-
-      final existingIds =
-          existingExpenses.map((e) => e['id_referencia_origen']).toSet();
-
-      // Filtrar recepciones pendientes
-      final pendingCount =
-          pendingReceptions
-              .where((r) => !existingIds.contains(r['id_operacion']))
-              .length;
-
-      print('✅ Fallback completado: $pendingCount operaciones pendientes');
-      return pendingCount;
-    } catch (e) {
-      print('❌ Error en fallback: $e');
-      print('✅ Contador de operaciones pendientes cargado: 0 (sin auditoría)');
-      return 0;
-    }
+    return (result['total_count'] as num?)?.toInt() ?? 0;
   }
 
   /// Obtener detalles del conteo de operaciones pendientes (para debugging)

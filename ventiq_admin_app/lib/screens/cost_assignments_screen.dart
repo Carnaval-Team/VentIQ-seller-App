@@ -3,6 +3,7 @@ import '../config/app_colors.dart';
 import '../services/financial_service.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 
 class CostAssignmentsScreen extends StatefulWidget {
   const CostAssignmentsScreen({Key? key}) : super(key: key);
@@ -272,7 +273,7 @@ class _CostAssignmentsScreenState extends State<CostAssignmentsScreen> {
     return Scaffold(
       appBar: AppBar(
         leading: const AdminBackButton(color: Colors.white),
-        actions: const [EndDrawerButton()],
+        actions: const [FinancialMenuWidget(), EndDrawerButton()],
         title: const Text('Configuración de Asignaciones de Costos'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

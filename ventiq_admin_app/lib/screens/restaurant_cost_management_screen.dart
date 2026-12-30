@@ -7,6 +7,7 @@ import '../models/restaurant_models.dart';
 import '../widgets/profit_gate.dart';
 import '../widgets/admin_navigation_chrome.dart';
 import '../widgets/admin_drawer.dart';
+import '../widgets/financial_menu_widget.dart';
 
 class RestaurantCostManagementScreen extends StatefulWidget {
   const RestaurantCostManagementScreen({Key? key}) : super(key: key);
@@ -98,7 +99,7 @@ class _RestaurantCostManagementScreenState extends State<RestaurantCostManagemen
     return Scaffold(
       appBar: AppBar(
         leading: const AdminBackButton(color: Colors.white),
-        actions: const [EndDrawerButton()],
+        actions: const [FinancialMenuWidget(), EndDrawerButton()],
         title: const Text('Gestión de Costos de Producción'),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

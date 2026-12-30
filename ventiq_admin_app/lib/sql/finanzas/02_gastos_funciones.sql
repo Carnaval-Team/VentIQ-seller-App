@@ -1,5 +1,10 @@
 -- Finanzas · Gastos (2/3): funciones. Requiere 01_gastos_estructura.sql.
 -- Los errores de negocio llevan un código estable en HINT para el cliente.
+-- IMPORTANTE: 04_salidas_fdi.sql reemplaza _gasto_egresos y
+-- fn_gasto_clasificar_egresos para incluir los gastos del Fondo de Inversión.
+-- 05_aprobaciones.sql reemplaza _gasto_anular, fn_gasto_registrar,
+-- fn_gasto_clasificar_egresos y fn_gasto_listar para añadir límite y aprobaciones.
+-- Si se vuelve a aplicar este script, aplicar 04 y 05 después, en ese orden.
 
 BEGIN;
 
@@ -167,6 +172,21 @@ BEGIN
   END IF;
 END $$;
 
+-- Plan de la tienda para el Fondo de Inversión (riesgo del apartado 8):
+-- Finanzas puede estar en un plan inferior; el Fondo solo se ofrece en Avanzado.
+-- Se resuelve por denominación de plan, nunca por id (main y newa difieren).
+CREATE OR REPLACE FUNCTION public._gasto_plan_avanzado(p_id_tienda bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.app_suscripciones s
+    JOIN public.app_suscripciones_plan p ON p.id = s.id_plan
+    WHERE s.id_tienda = p_id_tienda
+      AND s.estado = 1
+      AND (s.fecha_fin IS NULL OR s.fecha_fin > now())
+      AND (lower(p.denominacion) LIKE '%avanzado%' OR lower(p.denominacion) LIKE '%advanced%'));
+$$;
+
 -- Egresos de la tienda con su clasificación efectiva. NULL = pendiente. Lo que
 -- entró al Fondo de Caja es un traslado aunque nadie lo haya marcado.
 CREATE OR REPLACE FUNCTION public._gasto_egresos(p_id_tienda bigint, p_desde date, p_hasta date)
@@ -248,6 +268,10 @@ BEGIN
         USING ERRCODE = '22023', HINT = 'GASTO_MONEDA_CUENTA';
     END IF;
   ELSIF p_origen = 'fondo_inversion' THEN
+    IF NOT public._gasto_plan_avanzado(p_id_tienda) THEN
+      RAISE EXCEPTION 'El Fondo de Inversión requiere el plan Avanzado activo'
+        USING ERRCODE = '22023', HINT = 'GASTO_PLAN_SIN_FONDO';
+    END IF;
     SELECT id_inversor INTO v_inversor FROM public.fdi_dat_cuenta
     WHERE id = p_id_cuenta AND id_tienda = p_id_tienda AND activo;
     IF NOT FOUND THEN
@@ -601,7 +625,8 @@ BEGIN
       FROM public.fdi_dat_cuenta f JOIN public.fdi_dat_saldo s ON s.id_cuenta = f.id
       JOIN public.app_nom_medio_pago mp ON mp.id = s.id_medio_pago
       LEFT JOIN public.fdi_dat_inversor i ON i.id = f.id_inversor
-      WHERE f.id_tienda = p_id_tienda AND f.activo) c), '[]'::jsonb);
+      WHERE f.id_tienda = p_id_tienda AND f.activo
+        AND public._gasto_plan_avanzado(p_id_tienda)) c), '[]'::jsonb);
 END $$;
 
 -- G7: mismo contador que la bandeja. Conserva la firma que usan los clientes publicados.

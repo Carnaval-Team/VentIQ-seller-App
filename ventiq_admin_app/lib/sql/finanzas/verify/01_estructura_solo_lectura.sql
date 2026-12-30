@@ -1,4 +1,4 @@
--- Solo lectura: sirve en newa y en main después de aplicar 01, 02 y 03.
+-- Solo lectura: sirve en newa y en main después de aplicar 01 a 05.
 -- Todas las filas deben dar ok = true.
 
 SELECT 'subcategorías comunes con dimensiones (38)' AS prueba,
@@ -37,4 +37,33 @@ UNION ALL SELECT 'las funciones antiguas están cerradas',
 UNION ALL SELECT 'los reportes leen solo gastos confirmados',
        (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
          AND proname IN ('fn_fin_resumen', 'fn_fin_tendencias', 'fn_fin_presupuesto_vs_real', 'fn_fin_flujo_caja', 'obtener_analisis_tienda')
-         AND prosrc ~ 'app_v_gasto_confirmado' AND prosrc !~ 'app_cont_gastos') = 5;
+         AND prosrc ~ 'app_v_gasto_confirmado' AND prosrc !~ 'app_cont_gastos') = 5
+UNION ALL SELECT 'tabla de límite financiero con RLS y sin escritura de cliente',
+       EXISTS (SELECT 1 FROM pg_class
+         WHERE oid = 'public.app_cont_config_financiera'::regclass AND relrowsecurity)
+       AND NOT (has_table_privilege('authenticated', 'public.app_cont_config_financiera', 'INSERT')
+         OR has_table_privilege('authenticated', 'public.app_cont_config_financiera', 'UPDATE')
+         OR has_table_privilege('authenticated', 'public.app_cont_config_financiera', 'DELETE'))
+       AND NOT has_table_privilege('anon', 'public.app_cont_config_financiera', 'SELECT')
+UNION ALL SELECT 'aprobaciones sin escritura directa de cliente',
+       NOT (has_table_privilege('authenticated', 'public.app_cont_aprobacion_gastos', 'INSERT')
+         OR has_table_privilege('authenticated', 'public.app_cont_aprobacion_gastos', 'UPDATE')
+         OR has_table_privilege('authenticated', 'public.app_cont_aprobacion_gastos', 'DELETE'))
+UNION ALL SELECT 'resolver aprobación exige dueño/superadmin',
+       EXISTS (SELECT 1 FROM pg_proc
+         WHERE pronamespace = 'public'::regnamespace
+           AND proname = 'fn_fin_resolver_aprobacion'
+           AND prosecdef AND prosrc ~ 'fn_gasto_puede_aprobar')
+UNION ALL SELECT 'listar aprobaciones permite al auditor',
+       EXISTS (SELECT 1 FROM pg_proc
+         WHERE pronamespace = 'public'::regnamespace
+           AND proname = 'fn_fin_listar_aprobaciones'
+           AND prosrc ~ 'fn_gasto_puede_leer')
+UNION ALL SELECT 'gastos y egresos respetan el límite y exponen la aprobación',
+       (SELECT count(*) FROM pg_proc
+         WHERE pronamespace = 'public'::regnamespace
+           AND proname IN ('fn_gasto_registrar', 'fn_gasto_clasificar_egresos')
+           AND prosrc ~ '_gasto_limite_cup') = 2
+       AND EXISTS (SELECT 1 FROM pg_proc
+         WHERE pronamespace = 'public'::regnamespace
+           AND proname = 'fn_gasto_listar' AND prosrc ~ 'id_aprobacion');

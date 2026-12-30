@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../services/permissions_service.dart';
 
-/// Muestra [child] solo al rol Dueño. El resto ve un aviso, sin cifras.
+/// Muestra [child] solo a quien tiene permiso. Sin [action] exige el rol
+/// Dueño (ganancias); con [action] usa la matriz de acciones del Admin.
 class ProfitGate extends StatefulWidget {
-  const ProfitGate({super.key, required this.child, this.title});
+  const ProfitGate({super.key, required this.child, this.title, this.action});
 
   final Widget child;
   final String? title;
+  final String? action;
 
   @override
   State<ProfitGate> createState() => _ProfitGateState();
@@ -23,7 +25,11 @@ class _ProfitGateState extends State<ProfitGate> {
   }
 
   Future<void> _load() async {
-    final allowed = await PermissionsService().canViewGanancias();
+    final permissions = PermissionsService();
+    final allowed = widget.action == null
+        ? await permissions.canViewGanancias()
+        : await permissions.canPerformAction(widget.action!) ||
+              await permissions.isSuperAdmin();
     if (!mounted) return;
     setState(() => _allowed = allowed);
   }
@@ -49,7 +55,9 @@ class _ProfitGateState extends State<ProfitGate> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Solo el Dueño de la tienda puede ver ganancias, márgenes y rentabilidad.',
+              widget.action == null
+                  ? 'Solo el Dueño de la tienda puede ver ganancias, márgenes y rentabilidad.'
+                  : 'Tu rol no tiene permiso para ver esta sección financiera.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey.shade700),
             ),
